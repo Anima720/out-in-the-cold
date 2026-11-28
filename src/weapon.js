@@ -6,7 +6,7 @@ import { hand, gloveMats } from './hands.js';
 import { IN } from './indoor.js';
 import { W as WLD } from './world.js';
 import { raycast } from './physics.js';
-import { play, gunShot } from './audio.js';
+import { play, gunShot, A } from './audio.js';
 import { fireGL, GL, throwNade } from './grenade.js';
 import { buildAttachments, fitAttachments } from './attach.js';
 import { T } from './train.js';
@@ -641,7 +641,7 @@ export function fireDShK(player) {
   W.bloom = Math.min(1, W.bloom + 0.12);
   player.recoil(0.006 + Math.random() * 0.004, (Math.random() - 0.5) * 0.008);
   player.addShake(0.05);
-  play('dshk', { vol: 1, rev: 0.45, prio: true });
+  play('dshk', { vol: A.b?.dshk_rec ? 0.55 : 1, rev: 0.45, prio: true }); play('dshk_rec', { vol: 0.95, rate: 0.78, vary: 0.03, rev: 0.45, prio: true }); // recorded 7.62x54R pitched down under the synthetic 12.7 mm boom
 }
 
 export function startReload() {
@@ -810,9 +810,10 @@ export function updateViewmodel(dt, p) {
       // the gun's own magazine: hidden while the hand carries one; the pistol's empty one drops free first
       if (PI) { if (u > T1 && u < T6) { const f = (u - T1) * D; magY = -4.9 * f * f; magVis = u < T3; } }
       else magVis = !(u > T1 + 0.005 && u < T6);
-      if (W.rsnd === 0 && u > (PI ? T1 : T2)) { W.rsnd = 1; play('magout', { vol: 0.6, rev: 0.1 }); }
-      if (W.rsnd === 1 && u > T6 - 0.012) { W.rsnd = 2; play('magin', { vol: 0.7, rev: 0.1 }); }
-      if (W.rsnd === 2 && E && u > T6 + (PI ? 0.06 : 0.1)) { W.rsnd = 3; play('bolt', { vol: 0.6, rev: 0.1 }); rx -= 0.06; }
+      const fam = PI ? 'pistol' : RL.bolt === 'm4' ? 'ar' : 'ak', fs = (n) => (A.b?.[`${n}_${fam}`] ? `${n}_${fam}` : n); // recorded foley when loaded
+      if (W.rsnd === 0 && u > (PI ? T1 : T2)) { W.rsnd = 1; play(fs('magout'), { vol: 0.75, rev: 0.1 }); }
+      if (W.rsnd === 1 && u > T6 - 0.012) { W.rsnd = 2; play(fs('magin'), { vol: 0.85, rev: 0.1 }); }
+      if (W.rsnd === 2 && E && u > T6 + (PI ? 0.06 : 0.1)) { W.rsnd = 3; play(fam === 'ak' && A.b?.rack_ak ? 'rack_ak' : fs('bolt'), { vol: 0.75, rev: 0.1 }); rx -= 0.06; }
     } else { // launchers / belt boxes without a rig: tilt and dip
       const tilt = Math.sin(u * Math.PI);
       rz += tilt * 0.55; rx += tilt * 0.18; y -= tilt * 0.04; x -= tilt * 0.02;

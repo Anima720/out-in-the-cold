@@ -10,7 +10,7 @@ import { updateNades, NADES } from './grenade.js';
 import { buildTrain, buildDShK, updateTrain, T } from './train.js';
 import { initHumans, updateHumans } from './humans.js';
 import { initFX, updateFX } from './fx.js';
-import { initAudio, resumeAudio, suspendAudio, updateListener, loop, A, play, musicMode, loadVO, loadAllVO, loadMusic } from './audio.js';
+import { initAudio, resumeAudio, suspendAudio, updateListener, loop, A, play, musicMode, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
 import { initWeapon, renderViewmodel, WP } from './weapon.js';
 import { P, updatePlayer } from './player.js';
 import { updateAI } from './ai.js';
@@ -147,7 +147,7 @@ function startAmbience() {
 
 function begin(k) {
   if (G.cineRestore) G.cineRestore();
-  if (!A.ctx) { if (initAudio()) { startAmbience(); loadAllVO(window.__VO).then((n) => { window.__voLoaded = n; }); loadMusic(window.__MUSIC).then((n) => { window.__musicLoaded = n; }); } }
+  if (!A.ctx) { if (initAudio()) { startAmbience(); loadAllVO(window.__VO).then((n) => { window.__voLoaded = n; }); loadMusic(window.__MUSIC).then((n) => { window.__musicLoaded = n; }); loadSFX(window.__SFX).then((n) => { window.__sfxLoaded = n; }); } }
   resumeAudio();
   requestLock(canvas);
   input.enabled = true;

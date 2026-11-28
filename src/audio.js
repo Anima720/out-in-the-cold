@@ -268,6 +268,7 @@ function voice(buf, rate, v, dest, when) {
   const g = gain(v, dest); s.connect(g); A.voices++; s.onended = () => { A.voices--; }; s.start(when); g.src = s; return g;
 }
 const CLOSE_G = 0.6; // the v7 transients are denser than the old one-shot buffers: keep overall loudness where it was
+const REC_G = 0.75; // recorded shots are peak-normalised, energy in a short transient: per-class gains above put them ~2-3 dB under the old synth RMS, peaks < 1.3
 // o.self: the player's own gun (centred, with mechanics); otherwise o.pos (or a far-away default) gets distance treatment
 export function gunShot(cls, o = {}) {
   if (!A.on || !A.gun) return null;
@@ -282,13 +283,14 @@ export function gunShot(cls, o = {}) {
   if (o.pos) { const p = panner(o.pos, o.ref || 6, o.roll ?? 1); out.connect(p); out = p; }
   out.connect(A.sfx);
   if (o.rev !== 0) out.connect(gain(self ? 0.07 : (o.rev ?? 0.3) * 0.6, A.revSend));
+  const cg = B.g ? B.g * REC_G : CLOSE_G, cr = rate * (B.r || 1);
   if (self) {
-    voice(pickV(B.close, cls), rate, vol * CLOSE_G, pk, t0);
+    voice(pickV(B.close, cls), cr, vol * cg, pk, t0);
     if (C.mech) voice(pickV(A.mech[C.mech], 'm' + C.mech), rate * J(1, 0.04), vol * 0.22, A.sfx, t0 + 0.006 + Math.random() * 0.008);
   } else {
     const near = clamp(1 - d / 45, 0, 1);
-    if (near > 0.05) voice(pickV(B.close, cls), rate, vol * near * near * CLOSE_G, pk, t0);
-    voice(pickV(A.far[C.far], 'f' + C.far), rate, vol * clamp(0.25 + d / 35, 0.25, 1), pk, t0);
+    if (near > 0.05) voice(pickV(B.close, cls), cr, vol * near * near * cg, pk, t0);
+    voice(pickV(A.far[C.far], 'f' + C.far), rate, vol * clamp(0.25 + d / 35, 0.25, 1) * (A.farG || 1), pk, t0);
   }
   // reflections of the listener's space (diffuse: not panned)
   const tg = vol * C.tail * TAILG[sp] * (self ? 1 : 0.5 * clamp(1.2 - d / 110, 0.12, 1));
@@ -523,6 +525,39 @@ const CUEMAP = { intro: ['M_CHASE'], fight: ['M_TRAIN'], turret: ['M_TURRET'], b
   p5calm: ['M5_AWAKE', 'M_INTRO'], p5defend: ['M5_DEFEND', 'M_TRAIN'], p5jugg: ['M5_JUGG', 'M_TURRET'], p5loss: ['M5_LOSS'], p5final: ['M5_FINAL', 'M_BRIDGE'], p6end: ['M6_END', 'M_END'], credits: ['END_CREDITS'], p1dark: ['M5_AWAKE', 'M_INTRO'], p1fight: ['M1_BUILD', 'M5_DEFEND'], p2ride: ['M5_AWAKE', 'M_INTRO'], p2fight: ['M5_JUGG', 'M_TURRET'] };
 const ONCE = new Set(['M_END', 'M5_LOSS', 'M6_END', 'END_CREDITS']);
 let cue = null;
+// Recorded gunshots (CC0, The Free Firearm Sound Library, Still North Media / Ben Jaszczak): single shots cut from
+// the 'Prepared SFX' takes (tools/slice_sfx.py). They replace the synthetic close/far layers per weapon class once decoded;
+// the procedural mechanism clicks and the room/valley tails stay on top. Leading silence (encoder priming) is trimmed.
+const REC = { // class -> [close prefix, gain, rate]
+  m4: ['m4_c', 1.3, 1.0], ak: ['ak_c', 1.5, 1.0], ak12: ['ak_c', 1.4, 1.05], smg: ['smg_c', 1.6, 1.0], pistol: ['pistol_c', 1.3, 1.0],
+  saiga: ['shot_c', 1.9, 1.0], ubsg: ['shot_c', 1.6, 1.06], svd: ['heavy_c', 1.9, 1.0], pkm: ['heavy_c', 1.7, 1.07],
+};
+const RECF = { rifle: ['rifle_f', 'rifle_f2'], smg: ['smg_f'], shotgun: ['shot_f'], heavy: ['heavy_f'], pistol: ['pistol_f'] };
+function trimLead(buf) {
+  const d = buf.getChannelData(0); let i = 0; while (i < d.length && Math.abs(d[i]) < 0.02) i++;
+  i = Math.max(0, i - 48); if (i < 16) return buf;
+  const out = A.ctx.createBuffer(buf.numberOfChannels, buf.length - i, buf.sampleRate);
+  for (let c = 0; c < buf.numberOfChannels; c++) out.getChannelData(c).set(buf.getChannelData(c).subarray(i));
+  return out;
+}
+export async function loadSFX(map) {
+  if (!A.on || !map || !A.gun) return 0;
+  const got = {};
+  await Promise.all(Object.entries(map).map(async ([id, b64]) => {
+    try { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); got[id] = trimLead(await A.ctx.decodeAudioData(u.buffer)); }
+    catch (e) { console.warn('sfx decode failed', id); }
+  }));
+  const pre = (p) => Object.keys(got).filter((k) => k.startsWith(p) && /^\d+$/.test(k.slice(p.length))).sort().map((k) => got[k]);
+  for (const [cls, [p, g, r]] of Object.entries(REC)) { const L = pre(p); if (L.length && A.gun[cls]) { A.gun[cls].close = L; A.gun[cls].g = g; A.gun[cls].r = r; } }
+  for (const [k, ps] of Object.entries(RECF)) { const L = ps.flatMap(pre); if (L.length) A.far[k] = L; }
+  A.farG = 1.45;
+  const hv = pre('heavy_c'); if (hv.length) A.b.dshk_rec = hv;
+  // reload foley per family (AR-15 / AK-47 / 1911 masters): magout_*, magin_*, bolt_*, rack_ak
+  for (const f of ['ar', 'ak', 'pistol']) for (const s of ['magout', 'magin', 'bolt']) { const L = pre(`${s}_${f}`); if (L.length) A.b[`${s}_${f}`] = L; }
+  { const L = pre('rack_ak'); if (L.length) A.b.rack_ak = L; }
+  A.recorded = Object.keys(got).length;
+  return A.recorded;
+}
 export async function loadMusic(map) {
   if (!A.on || !map) return 0;
   let n = 0;
