@@ -166,7 +166,7 @@ function buildMine() {
   solid(-5.5, 4.5, -100, 5.5, 6, 2, 'rock', RK2, 'rock');
   solid(-5.5, 0, 2, 5.5, 4.5, 4, 'rock', RK2);                            // collapse behind the start
   for (let i = 0; i < 26; i++) B.sphere(rr(-3.2, 3.2), rr(0.2, 2.6), rr(0.6, 2.2), rr(0.5, 1.3), 'rock', RK, 1, rr(0.6, 1), 1, 7);
-  B.box(-3.5, -0.05, -100, 3.5, 0.02, 2, 'gravel', 0x77706a);
+  B.box(-3.5, -0.05, -100, 3.5, 0.02, 2, 'mfloor', 0xb0a89e);
   // rails + sleepers
   for (const x of [-0.62, 0.62]) B.box(x - 0.04, 0.02, -124, x + 0.04, 0.14, 1, 'steel', 0x6a6e70);
   for (let z = 0; z > -124; z -= 0.9) B.boxC(0, 0.04, z, 1.8, 0.07, 0.22, 'wood', 0x4e4032);
@@ -205,7 +205,7 @@ function buildMine() {
   solid(-11.5, 0, -127.5, 11.5, 7, -126, 'rock', RK); solid(-11.5, 0, -126, -10, 7, -100, 'rock', RK); solid(10, 0, -126, 11.5, 7, -100, 'rock', RK);
   solid(-11.5, 0, -101.5, -3.5, 7, -100, 'rock', RK); solid(3.5, 0, -101.5, 11.5, 7, -100, 'rock', RK);
   solid(-11.5, 7, -127.5, 11.5, 8.5, -100, 'rock', RK2);
-  B.box(-10, -0.05, -126, 10, 0.02, -100, 'gravel', 0x6f6862);
+  B.box(-10, -0.05, -126, 10, 0.02, -100, 'mfloor', 0xa69e94);
   for (const [x, z, r] of [[-5.5, -108, 1.1], [5.2, -111, 1.2], [-4.5, -118, 1.0], [6.2, -119.5, 1.1]]) { B.cyl(x, 3.5, z, r, r * 1.2, 7, 'rock', RK, 0, 0, 0, 10); CV.cols.push([x - r, 0, z - r, x + r, 7, z + r, 'rock']); cover(x, z - r - 0.6, 0, CV.coverB); }
   solid(-9.5, 1.0, -104.6, -2.5, 1.6, -103.6, 'steel', 0x585c5e, 'metal'); for (let x = -9; x < -2.5; x += 2) solid(x - 0.1, 0, -104.2, x + 0.1, 1.0, -104.0, 'steel', 0x484c4e, 'metal', true);
   cover(-6, -105.4, 0, CV.coverB);
@@ -343,7 +343,7 @@ function buildSurface() {
     sb.box(-SX - 0.4, yPrev, SZ0 - 0.4, SX + 0.4, y, SZ0, 'rock', RK);
     sb.box(-SX - 0.4, y, SZ0 - 0.4, -1.5, y + 3, SZ0, 'rock', RK); sb.box(1.5, y, SZ0 - 0.4, SX + 0.4, y + 3, SZ0, 'rock', RK);
     // station: short lit gallery, timber sets, rails, barrier, sign
-    sb.box(-1.5, y - 0.3, SZ0 - 6, 1.5, y, SZ0, 'gravel', 0x5f5a54); sb.box(-1.9, y + 3, SZ0 - 6, 1.9, y + 3.4, SZ0, 'rock', RK);
+    sb.box(-1.5, y - 0.3, SZ0 - 6, 1.5, y, SZ0, 'mfloor', 0x958d84); sb.box(-1.9, y + 3, SZ0 - 6, 1.9, y + 3.4, SZ0, 'rock', RK);
     sb.box(-1.9, y, SZ0 - 6, -1.5, y + 3, SZ0 - 0.4, 'rock', RK); sb.box(1.5, y, SZ0 - 6, 1.9, y + 3, SZ0 - 0.4, 'rock', RK); sb.box(-1.9, y, SZ0 - 6.4, 1.9, y + 3.4, SZ0 - 6, 'rock', 0x2a2622);
     for (let z = SZ0 - 1.2; z > SZ0 - 6; z -= 1.6) { sb.boxC(-1.38, y + 1.45, z, 0.2, 2.9, 0.2, 'wood', TB); sb.boxC(1.38, y + 1.45, z, 0.2, 2.9, 0.2, 'wood', TB); sb.boxC(0, y + 2.9, z, 3.0, 0.2, 0.22, 'wood', TB); }
     for (const x of [-0.62, 0.62]) sb.box(x - 0.04, y + 0.02, SZ0 - 6, x + 0.04, y + 0.12, SZ0 - 0.1, 'steel', 0x6a6e70);

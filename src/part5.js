@@ -326,7 +326,7 @@ G.startPart5 = (k, cont) => {
     setPower(true); S.dish.off = 0;
     for (const m of [t, g]) toPost(m, true);
     killTruck(t, true);
-    P5.ph = 'finale'; P5.up = 99; P5.hindDown = true; P5.truckDead = true;
+    P5.ph = 'finale'; P5.up = 99; P5.hindDown = true; P5.truckDead = true; P5.heloIn = true;
     D.ck = 7; G.saveCk?.(7);
     A.genLoop = loop('train', { pos: S.genPos.clone().setY(1), vol: 0.22, ref: 4, rate: 0.55 });
     startWake(P5, g);
@@ -345,7 +345,7 @@ G.startPart5 = (k, cont) => {
       musicMode('p5defend');
       spawnWave(5);
     } else { // k === 6: Truck is gone; get the Igla
-      P5.up = 92; P5.wave = 9; P5.rate = 0.35; P5.dishDone = true; P5.dishHit = true; P5.krasDone = true; P5.l25 = P5.l50 = true; P5.juggSpawned = P5.juggDone = true; P5.hindIn = P5.truckHit = P5.t5 = P5.truckDead = true;
+      P5.up = 92; P5.wave = 9; P5.rate = 0.35; P5.dishDone = true; P5.dishHit = true; P5.krasDone = true; P5.l25 = P5.l50 = true; P5.juggSpawned = P5.juggDone = true; P5.heloIn = true; P5.hindIn = P5.truckHit = P5.t5 = P5.truckDead = true;
       killTruck(t, true);
       new StationHind(); G.hind.pos.set(-60, 35, -80);
       enterIgla(true);
@@ -625,13 +625,13 @@ G.updatePart5 = (dt, rdt) => {
     }
     // ~58%, once the dish is back: two Mi-8s fast-rope a squad each outside the north fence (helo.js)
     if (P5.dishDone && !P5.heloIn && P5.up >= 58) {
-      P5.heloIn = true;
+      P5.heloIn = true; P5.heloT = D.t;
       sendHelos();
       say('P5_TRUCK_08', 3.0); say('P5_SAND_10', 0.4);
       after(3.5, () => HUD.toast('两架运输直升机从北面飞来——用楼顶 DShK 或 RPG 打它们'));
     }
     // juggernaut at 70%
-    if (P5.dishDone && !P5.juggSpawned && P5.up >= 69.5 && !helosBusy()) {
+    if (P5.dishDone && !P5.juggSpawned && P5.up >= 69.5 && (!helosBusy() || D.t - (P5.heloT ?? -1e9) > 50)) {
       P5.juggSpawned = true; P5.rate = 0.35; P5.juggKills = 0;
       sendJuggernauts(); // three, on foot from the north; Truck calls them when the first reaches the gate (G.p5JuggNear)
       if (G.bark) after(1.0, () => G.bark('RU_08', new THREE.Vector3(0, 1, -40), true));

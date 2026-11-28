@@ -137,6 +137,8 @@ class TroopHelo {
       face.set(0, this.hover.y, 0); maxSp = 3; k = 1.2;
       this.ropeK = Math.min(1, this.ropeK + dt / 1.1);
       if (this.ropeK >= 1) this.unload(dt);
+      // a crew that cannot get everyone down in time (the yard is full) pulls out with the rest still aboard
+      if (this.stT > 38 && this.landed >= this.exited) this.troops = this.exited;
       if (this.exited >= this.troops && this.landed >= this.troops && this.stT > 3) { this.state = 'leave'; this.stT = 0; this.dropRopes = 1.2; }
     } else { // leave: climb out to the side and away
       _a.copy(this.leave); face.copy(this.leave); maxSp = 45; k = 0.4;
@@ -188,7 +190,7 @@ class TroopHelo {
     for (let i = 0; i < 2; i++) {
       if ((this.next[i] -= dt) > 0 || this.exited >= this.troops) continue;
       let n = 0; for (const e of G.enemies) if (e.h.alive) n++;
-      if (n >= cap) { this.next[i] = 0.5; continue; }                // the next man waits in the door until there is room
+      if (n >= cap + 2) { this.next[i] = 0.5; continue; }            // the next man waits in the door until there is room (ropers get a little slack over the cap)
       this.next[i] = rr(1.25, 1.6);
       this.exited++; this.spawnRoper(i);
     }

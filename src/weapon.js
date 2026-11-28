@@ -76,7 +76,7 @@ function buildAK(o = {}) {
   const g = new THREE.Group(), b = new Builder(), lb = new Builder(), SY = 0.07, E = o.ext || 0, BR = o.barrel || 0.0105, MK = o.rail ? 'poly' : 'plum';
   b.boxC(0, 0, 0.03, 0.048, 0.07, 0.3, 'gun', 0, 0, 0, 0, 0.006);
   b.boxC(0, 0.04, 0.05, 0.044, 0.024, 0.25, 'gunW', 0, 0, 0, 0, 0.009);
-  for (let i = 0; i < 7; i++) b.boxC(0, 0.0535, -0.03 + i * 0.026, 0.04, 0.004, 0.006, 'gun', 0, 0, 0, 0, 0.001);
+  for (let i = 0; i < 7; i++) b.boxC(0, 0.0512, -0.03 + i * 0.026, 0.03, 0.0024, 0.005, 'gunW', 0, 0, 0, 0, 0.0009); // pressed stiffening ribs, ~1 mm proud
   b.boxC(0, 0.047, -0.128, 0.036, 0.03, 0.05, 'gun', 0, 0, 0, 0, 0.004);
   for (const s of [-1, 1]) b.boxC(s * 0.008, SY - 0.004, -0.12, 0.009, 0.012, 0.022, 'gun', 0, 0, 0, 0, 0.0015);
   b.cyl(0, 0.036, -0.34, 0.011, 0.011, 0.18, 'gun', 0xffffff, H);
@@ -136,7 +136,7 @@ function buildAK(o = {}) {
   const mount = !canOpt ? null : o.rail ? { y: 0.0645, cy: 0.094, z: 0.04 } : { y: 0.074, cy: 0.104, z: 0.03 };
   return reloadRig({ g, mag, lh, mount, bracket: canOpt && !o.rail ? doveBracket(g, mount.z) : null, ubm: o.ub ? { y: -0.03, z: -0.3 } : null, ak: true,
     magY0: o.mag ? 0 : -0.02, sightY: o.scope ? SY + 0.045 : SY, rearZ: o.scope ? 0.09 : -0.12, muzzle: new THREE.Vector3(0, 0.004, -0.69 - E), eject: new THREE.Vector3(0.03, 0.02, 0.04),
-    hip: [0.12, -0.135, -0.3], adsZ: o.scope ? -0.06 : -0.17, sprint: [0.07, -0.19, -0.28] }, LW_RIFLE, { rock: o.mag === 'box' ? 0.15 : 0.38, bolt: 'ak', none: o.mag === 'can' });
+    hip: [0.12, -0.135, -0.3], adsZ: o.scope ? -0.06 : -0.2, sprint: [0.07, -0.19, -0.28] }, LW_RIFLE, { rock: o.mag === 'box' ? 0.15 : 0.38, bolt: 'ak', none: o.mag === 'can' });
 }
 
 // M4A1 (SOPMOD-era Delta carbine): flat-top upper with a flip-up rear aperture, A-frame front sight base,
@@ -688,8 +688,12 @@ export function updateViewmodel(dt, p) {
   W.sun.position.set(-0.45, 1, 0.35).applyQuaternion(_viewQ.copy(G.camera.quaternion).invert()).multiplyScalar(5);
   { // the gun lives in its own scene: borrow the world's light level (mine, blizzard, interiors) so it never glows in a dark room
     const ind = IN.cam || 0, sk = clamp(WLD.sun.intensity / 1.9, 0, 1.2), hk = clamp(WLD.hemi.intensity / 0.6, 0.35, 1.3);
-    W.hemi.intensity = 0.55 * hk * lerp(1, 0.42, ind); W.sun.intensity = 1.6 * sk * (1 - ind * 0.78);
-    W.scene.environmentIntensity = (G.scene.environmentIntensity ?? 1) * lerp(1, 0.4, ind); W.fill.intensity = 0.25 + (1 - Math.min(1, sk)) * 0.3 + ind * 0.12;
+    // no sun to borrow (mine, the cage shaft): a dim warm key stands in for the work lamps so the gun still reads as metal, not a cut-out
+    const dark = 1 - Math.min(1, sk / 0.35);
+    W.hemi.intensity = 0.55 * Math.max(hk, 0.5) * lerp(1, 0.42, ind);
+    W.sun.intensity = Math.max(1.6 * sk * (1 - ind * 0.78), 0.55 * dark);
+    W.sun.color.setRGB(1, lerp(0.88, 0.62, dark), lerp(0.76, 0.38, dark)); // linear: 0xfff1e2 -> lamp amber
+    W.scene.environmentIntensity = (G.scene.environmentIntensity ?? 1) * lerp(1, 0.4, ind); W.fill.intensity = 0.25 + (1 - Math.min(1, sk)) * 0.4 + ind * 0.12;
   }
   // Cant the complete gun/optic around the eye's view axis, not the weapon's grip origin.
   W.root.rotation.z = W.inspect ? 0 : -(p.leanOff || 0) * 0.3 * (1 - W.adsT);   // hip: gun cants with the lean; ADS: rigid with the eye so sight/reticle stay on the crosshair

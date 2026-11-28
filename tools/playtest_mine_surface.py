@@ -42,7 +42,12 @@ async def main():
         assert await ev("__G.lvl===3 && !__D.cv.done && !__D.cv.yardGo"), 'live BTR did not block the handoff'
         await ev("__P.pos.set(5.3,0,-3.6); __input.pressed.add('KeyF'); __sim(1.5)"); print('rpg', await ev(S))
         assert await ev("__WP.cur==='rpg' && __WP.ammo===1"), 'RPG pickup failed'
-        await ev("(()=>{const t=__G.sleds.find(s=>s.kind==='btr'); if(!t) return; __P.pos.set(t.pos.x+12, 0.2, t.pos.z+14); })(); __sim(0.3)")
+        # stand somewhere with a clear line of fire (a container corner sits on the old fixed offset and could eat the rocket)
+        await ev("""(()=>{const t=__G.sleds.find(s=>s.kind==='btr'); if(!t) return;
+          const seg=(ax,ay,az,bx,by,bz)=>__G.boxes.some(b=>{ if(!b.enabled||b.inv) return false; let t0=0,t1=1; for(const [o,d,lo,hi] of [[ax,bx-ax,b.min.x,b.max.x],[ay,by-ay,b.min.y,b.max.y],[az,bz-az,b.min.z,b.max.z]]){ if(Math.abs(d)<1e-9){ if(o<lo||o>hi) return false; continue; } let a=(lo-o)/d,c=(hi-o)/d; if(a>c)[a,c]=[c,a]; t0=Math.max(t0,a); t1=Math.min(t1,c); if(t0>t1) return false; } return true; });
+          for (const [dx,dz] of [[12,14],[16,4],[-12,14],[16,10],[-16,6],[8,18],[-8,18]]) { const x=t.pos.x+dx, z=t.pos.z+dz;
+            if (!seg(x,1.4,z,t.pos.x,1.6,t.pos.z) && !seg(x,1.4,z,t.pos.x,1.6,t.pos.z+6)) { __P.pos.set(x,0.2,z); return; } }
+          __P.pos.set(t.pos.x+12,0.2,t.pos.z+14); })(); __sim(0.3)""")
         await ev("(()=>{const t=__G.sleds.find(s=>s.kind==='btr'); const c=__G.camera.position; const d=t.pos.clone().setY(t.pos.y+1.5).sub(c).normalize(); __P.yaw=Math.atan2(-d.x,-d.z); __P.pitch=Math.asin(d.y);})(); __sim(0.05); __input.lmb=true; __input.lmbPressed=true; __sim(0.05); __input.lmb=false; __sim(3)")
         print('hit1', await ev(S))
         await ev("(()=>{const t=__G.sleds.find(s=>s.kind==='btr'); const c=__G.camera.position; const d=t.pos.clone().setY(t.pos.y+1.5).sub(c).normalize(); __P.yaw=Math.atan2(-d.x,-d.z); __P.pitch=Math.asin(d.y);})(); __sim(0.05); __input.lmb=true; __input.lmbPressed=true; __sim(0.05); __input.lmb=false; __sim(4)")

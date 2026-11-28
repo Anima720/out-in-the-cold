@@ -116,7 +116,7 @@ const CHAPTERS = [
 // Title: MW-style left column (title, premise, a short vertical menu); the right side stays on the snowbound train until
 // a menu item opens its panel (difficulty for a new campaign, chapter select, settings and controls).
 function showTitle() {
-  const last = +(lsGet('tiema_ck') ?? 10), ckName = (k) => (CHAPTERS.find((c) => c[0] === k) || CHAPTERS.find((c) => c[0] <= k && k < 10) || [0, '', ''])[2];
+  const last = +(lsGet('tiema_ck') ?? 10), ckName = (k) => CHAPTERS[k >= 20 ? 1 : k >= 10 ? 0 : k >= 4 ? 3 : 2][2];
   const diffPanel = `<div class="m-side" data-panel="new"><div class="m-eyebrow">新战役</div><div class="m-h">选择难度</div>
     <div class="diffs">${Object.entries(DIFF).map(([k, d]) => `<button class="diff" data-go="${k}" aria-pressed="${G.diffKey === k}"><b>${d.name}</b><span>${DNOTE[k]}</span></button>`).join('')}</div></div>`;
   const chapPanel = `<div class="m-side" data-panel="chap"><div class="m-eyebrow">章节选择 · 难度：${G.diff.name}</div>

@@ -370,6 +370,7 @@ export function initHumans() {
       G.scene.add(im); meshes[part] = im;
     }
     HR.f[name] = { meshes, cap, free: Array.from({ length: cap }, (_, i) => cap - 1 - i), used: new Set(), list: Object.values(meshes), guns: GUNS.filter((g) => meshes[g]) };
+    fitCount(HR.f[name]);
   }
 }
 // third-person gun per h.gunKind: instanced part, length W0 -> muzzle (W1), trigger / support hand positions along the gun
@@ -386,7 +387,13 @@ function allocSlot(fname) {
     const corpse = G.humans.find((h) => h.faction === fname && !h.alive);
     if (corpse) corpse.remove(); else return -1;
   }
-  const s = f.free.pop(); f.used.add(s); return s;
+  const s = f.free.pop(); f.used.add(s); fitCount(f); return s;
+}
+// Draw only up to the highest slot in use: the pools are sized for the worst case (72 Russians), and zero-scaled spare
+// instances still cost vertex work in the main and shadow passes (~2.3 M triangles a pass with empty pools).
+function fitCount(f) {
+  let hi = 0; for (const s of f.used) if (s + 1 > hi) hi = s + 1;
+  for (const [part, im] of Object.entries(f.meshes)) im.count = PAIRS.includes(part) ? hi * 2 : hi;
 }
 
 // ---------- helpers ----------
@@ -444,7 +451,7 @@ export class Human {
   remove() {
     const f = HR.f[this.faction];
     this.writeZero();
-    if (this.slot >= 0) { f.used.delete(this.slot); f.free.push(this.slot); }
+    if (this.slot >= 0) { f.used.delete(this.slot); f.free.push(this.slot); f.free.sort((a, b) => b - a); fitCount(f); } // lowest slot is reused first
     this.slot = -1;
     const i = G.humans.indexOf(this); if (i >= 0) G.humans.splice(i, 1);
     this.removed = true;

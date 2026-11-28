@@ -159,6 +159,14 @@ export async function makePBR(renderer, onStep) {
     const a = (0.28 + tone * 0.22) * (0.55 + st * 0.45);
     o.r = lerp(a * 1.04, 0.9, sn); o.g = lerp(a, 0.92, sn); o.b = lerp(a * 0.95, 0.95, sn); o.rough = lerp(0.9, 0.75, sn); o.metal = 0;
   }, 2.2));
+  // underground floor: packed spoil and coal dust, damp where boots and water pool; no snow
+  add('mfloor', () => pbr(512, (u, v, o) => {
+    const [d1, d2] = cell(u, v, 26, 31), e = d2 - d1, st = sstep(0.0, 0.22, e), tone = VAL[PERM[((Math.floor(u * 26) * 5 + Math.floor(v * 26) * 11) & 255)]];
+    const mud = fbm(u, v, 4, 3, 3, 141), wet = sstep(0.58, 0.72, mud), dust = fbm(u, v, 5, 2, 18, 142);
+    o.h = 0.32 + st * 0.38 * (1 - wet * 0.7) + (dust - 0.5) * 0.12 - wet * 0.12;
+    const a = (0.2 + tone * 0.13) * (0.62 + st * 0.38) * (0.86 + (dust - 0.5) * 0.3) * (1 - wet * 0.35);
+    o.r = a * 1.05; o.g = a * 0.99; o.b = a * 0.92; o.rough = clamp(0.92 - wet * 0.5 + (dust - 0.5) * 0.1, 0.3, 1); o.metal = 0;
+  }, 2.0));
   add('wood', () => pbr(512, (u, v, o) => {
     const pl = Math.floor(v * 8), pv = v * 8 - pl, gap = 1 - sstep(0.0, 0.05, Math.min(pv, 1 - pv));
     const g = fbm(u + pl * 0.37, v, 4, 2, 60, 121 + pl), k = fbm(u, v, 4, 6, 6, 122), tone = VAL[(pl * 31) & 255];
@@ -254,6 +262,7 @@ export async function makePBR(renderer, onStep) {
   Object.assign(M, {
     snow: stdMat(TX.snow, { env: 0.6, ns: 0.8 }),
     gravel: stdMat(TX.gravel, { vc: true, ns: 1.2 }),
+    mfloor: stdMat(TX.mfloor, { vc: true, ns: 1.3 }),
     wood: stdMat(TX.wood, { vc: true }),
     crate: stdMat(TX.crate, { vc: true }),
     pGreen: stdMat(TX.pGreen, { vc: true }), pRed: stdMat(TX.pRed, { vc: true }), pRust: stdMat(TX.pRust, { vc: true }),
@@ -269,7 +278,7 @@ export async function makePBR(renderer, onStep) {
     burlap: stdMat(TX.burlap, { vc: true }), tarp: stdMat(TX.tarp, { vc: true }), bark: stdMat(TX.bark, { vc: true }),
   });
   Object.assign(TILE, {
-    snow: 6, gravel: 1.6, wood: 2.4, crate: 1.2, pGreen: 1.6, pRed: 1.6, pRust: 1.6, pOlive: 1.6, pGrey: 1.6, pBridge: 2.2, pWhite: 1.4,
+    snow: 6, gravel: 1.6, mfloor: 2.2, wood: 2.4, crate: 1.2, pGreen: 1.6, pRed: 1.6, pRust: 1.6, pOlive: 1.6, pGrey: 1.6, pBridge: 2.2, pWhite: 1.4,
     steel: 1.2, ore: 1.6, rock: 7, ice: 9, concrete: 3, gun: 0.25, gunW: 0.25, poly: 0.15, plum: 0.15, glove: 0.1, sleeve: 0.14,
     burlap: 0.5, tarp: 1.0, bark: 1.0, dark: 1.2, paint: 1.6,
   });

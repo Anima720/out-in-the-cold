@@ -25,11 +25,18 @@ const FRAG = `
 { vec3 inWP = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz; float inK = indoorK(inWP);
   reflectedLight.indirectDiffuse *= mix(1.0, uInK, inK); reflectedLight.indirectSpecular *= mix(1.0, uInK * 1.2, inK); }`;
 
+// The default Material.customProgramCacheKey is onBeforeCompile.toString(); read lazily it would return OUR wrapper's source,
+// so two materials with different earlier patches would share one program. Snapshot the earlier key at patch time instead.
+function baseKey(m) {
+  if (Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey')) return m.customProgramCacheKey.bind(m);
+  const k = m.onBeforeCompile ? m.onBeforeCompile.toString() : '';
+  return () => k;
+}
 // Lit materials: dim the indirect terms by the indoor factor of the shaded point (chains any existing onBeforeCompile).
 export function indoor(m) {
   if (!m || m.userData.indoor || !(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial)) return m;
   m.userData.indoor = true;
-  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey.bind(m);
+  const prev = m.onBeforeCompile, prevKey = baseKey(m);
   m.onBeforeCompile = (sh, r) => {
     if (prev) prev.call(m, sh, r);
     Object.assign(sh.uniforms, IN.u);
@@ -43,7 +50,7 @@ export function indoor(m) {
 export function indoorClip(m) {
   if (m.userData.indoor) return m;
   m.userData.indoor = true;
-  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey.bind(m);
+  const prev = m.onBeforeCompile, prevKey = baseKey(m);
   m.onBeforeCompile = (sh, r) => {
     if (prev) prev.call(m, sh, r);
     Object.assign(sh.uniforms, IN.u);

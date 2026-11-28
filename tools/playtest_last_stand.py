@@ -48,6 +48,15 @@ async def main():
         await ev("__sim(1.5)"); await ev(LOOKDISH); await snap("shots/p5_dish.png")
         await ev("__P.pos.set(9,4.3,-3.8); __P.yaw=Math.PI*0.75; __P.pitch=-0.25; __sim(0.2)")
         await snap("shots/p5_roof.png")
+        # 58%: two Mi-8s fast-rope troops in. Rifle fire must not hurt them; heavy hits (DShK / RPG) bring them down.
+        await ev("__p5().P5.up=58.2"); await ev("__sim(14)")
+        he = json.loads(await ev("JSON.stringify(__G.helos.map(h=>({st:h.state, hp:h.hp, y:+h.pos.y.toFixed(1)})))")); print("helos", he, flush=True)
+        assert len(he) == 2, "troop helicopters did not arrive at 58%"
+        hp0 = await ev("__G.helos[0].hp")
+        await ev("__G.helos[0].hurt(400,new __THREE.Vector3(0,0,-1),'body',0,{}); __sim(0.1)")
+        assert await ev(f"__G.helos[0].hp==={hp0}"), "rifle fire damaged a transport helicopter"
+        await ev("__G.helos.slice().forEach(h=>h.hurt(9000,new __THREE.Vector3(0,0,-1),'body',0,{heavy:true})); __sim(10)")
+        print("helos down", await ev("JSON.stringify({n:__G.helos.length, busy:__G.helos.some(h=>!h.dead)})"), flush=True)
         await ev("__p5().P5.up=69.4"); await ev("__sim(4)"); await st("jugg")
         for i in range(15):  # three Juggernauts walk in on foot, ~13 s apart
             await ev("__sim(4)")
