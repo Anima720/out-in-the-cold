@@ -71,6 +71,21 @@ export function pbr(N, fn, ns = 2) {
   return { map: texFrom(ca, true), normalMap: texFrom(cn, false), orm: texFrom(co, false) };
 }
 
+// Edge wear for weapon parts seen up close: where the interpolated normal turns fast between neighbouring pixels (bevels,
+// rims, ribs) the coating is rubbed through to bright steel, broken up by the texture's own grain. Only within ~1.5 m of the
+// eye (the viewmodel and a gun at your feet), so distant third-person guns do not glitter.
+export function gunWear(m, k, col = [0.46, 0.46, 0.47], rough = 0.3, metal = 1.0) {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+{ vec3 gN = normalize(vNormal);
+  float gE = clamp(length(fwidth(gN)) * 2.4 - 0.18, 0.0, 1.0) * smoothstep(1.6, 0.7, length(vViewPosition));
+  float gT = texture2D(roughnessMap, vRoughnessMapUv * 3.7).g;
+  gE *= smoothstep(0.3, 0.62, gT) * ${k.toFixed(2)};
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${col.map((c) => c.toFixed(3)).join(',')}), gE);
+  metalnessFactor = mix(metalnessFactor, ${metal.toFixed(2)}, gE); roughnessFactor = mix(roughnessFactor, ${rough.toFixed(2)}, gE); }`);
+  };
+  m.customProgramCacheKey = () => 'gunwear' + k + col.join() + rough + metal;
+}
 export function stdMat(t, o = {}) {
   const m = new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, roughnessMap: t.orm, metalnessMap: t.orm, roughness: o.rough ?? 1, metalness: o.metal ?? 1, vertexColors: !!o.vc });
   if (o.ns) m.normalScale.set(o.ns, o.ns);
@@ -209,14 +224,16 @@ export async function makePBR(renderer, onStep) {
     a *= (1 - seam * 0.35) * (1 - tie * 0.65) * (1 - pit * 0.25) * (1 - stk * 0.16);
     o.r = a * 1.02 + stk * 0.012; o.g = a * 1.0 + stk * 0.006; o.b = a * 0.965; o.rough = 0.86 + seam * 0.08 - stk * 0.06; o.metal = 0;
   }, 1.7));
-  const mkGun = (alb, met, seed) => pbr(512, (u, v, o) => {
-    const f = fbm(u, v, 3, 128, 128, seed), n = fbm(u, v, 5, 6, 6, seed + 1), w = sstep(0.62, 0.75, fbm(u, v, 5, 12, 12, seed + 2));
-    const a = alb + (n - 0.5) * 0.04 + w * 0.16; o.r = a; o.g = a * 1.01; o.b = a * 1.04; o.h = 0.5 + (f - 0.5) * 0.12 - w * 0.03;
-    o.rough = clamp(0.5 + (f - 0.5) * 0.25 - w * 0.2 + (n - 0.5) * 0.2, 0, 1); o.metal = met;
+  // gun finishes: an even anodised / parkerised coat with a fine grain and faint tooling streaks (no blotches); the bright
+  // worn steel only appears on edges, in the shader (gunWear below), where it belongs
+  const mkGun = (alb, met, seed, rough = 0.5) => pbr(512, (u, v, o) => {
+    const f = fbm(u, v, 3, 128, 128, seed), n = fbm(u, v, 5, 6, 6, seed + 1), st = fbm(u, v, 3, 3, 96, seed + 2);
+    const a = alb + (n - 0.5) * 0.012 + (f - 0.5) * 0.01; o.r = a; o.g = a * 1.01; o.b = a * 1.035; o.h = 0.5 + (f - 0.5) * 0.06 + (st - 0.5) * 0.02;
+    o.rough = clamp(rough + (f - 0.5) * 0.18 + (st - 0.5) * 0.1 + (n - 0.5) * 0.08, 0, 1); o.metal = met;
   }, 1.2);
-  add('gun', () => mkGun(0.11, 0.9, 141));
-  add('gunW', () => mkGun(0.19, 0.35, 151));
-  add('poly', () => pbr(256, (u, v, o) => { const s = vn(u * 128, v * 128, 128, 128, 161), n = fbm(u, v, 4, 6, 6, 162); const a = 0.08 + (n - 0.5) * 0.03; o.r = a; o.g = a; o.b = a * 1.05; o.h = 0.5 + (s - 0.5) * 0.5; o.rough = clamp(0.62 + (s - 0.5) * 0.25 + (n - 0.5) * 0.15, 0, 1); o.metal = 0; }, 1.6));
+  add('gun', () => mkGun(0.09, 0.5, 141, 0.48));
+  add('gunW', () => mkGun(0.12, 0.75, 151, 0.42));
+  add('poly', () => pbr(256, (u, v, o) => { const s = vn(u * 128, v * 128, 128, 128, 161), p = vn(u * 48, v * 48, 48, 48, 163), n = fbm(u, v, 4, 6, 6, 162); const a = 0.074 + (n - 0.5) * 0.014; o.r = a * 1.02; o.g = a; o.b = a * 0.98; o.h = 0.5 + (s - 0.5) * 0.45 + (p - 0.5) * 0.25; o.rough = clamp(0.72 + (s - 0.5) * 0.2 + (n - 0.5) * 0.1, 0, 1); o.metal = 0; }, 1.6)); // stippled polymer
   add('plum', () => pbr(256, (u, v, o) => { const s = vn(u * 96, v * 96, 96, 96, 171), n = fbm(u, v, 4, 6, 6, 172); o.r = 0.3 + (n - 0.5) * 0.05; o.g = 0.12; o.b = 0.08; o.h = 0.5 + (s - 0.5) * 0.3; o.rough = 0.5 + (s - 0.5) * 0.2; o.metal = 0; }, 1.2));
   add('glove', () => fabric([0.12, 0.12, 0.13], null, 181));
   add('sleeve', () => fabric([0.25, 0.29, 0.34], [[[0.2, 0.23, 0.27], 0.58, 6, 3]], 191));
@@ -257,5 +274,6 @@ export async function makePBR(renderer, onStep) {
     burlap: 0.5, tarp: 1.0, bark: 1.0, dark: 1.2, paint: 1.6,
   });
   M.dark = M.steel; M.paint = M.pOlive; M.cloth = M.tarp;
+  gunWear(M.gun, 1.0); gunWear(M.gunW, 0.8); gunWear(M.poly, 0.35, [0.16, 0.16, 0.16], 0.6, 0.0);
   return M;
 }
