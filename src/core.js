@@ -58,3 +58,14 @@ export const events = new Events();
 // track distance <-> train-frame z
 export const zOfD = (d) => G.s - d;
 export const dOfZ = (z) => G.s - z;
+
+// Difficulty (title / pause menu, saved in localStorage 'tiema_diff'): damage the player takes, how fast it heals,
+// how well the enemy shoots, and the near-death grace.
+export const DIFF = {
+  recruit: { name: '新兵', dmg: 0.5, acc: 0.7, regenDelay: 2.2, regen: 55, grace: 0.45 },
+  veteran: { name: '老兵', dmg: 1.0, acc: 1.0, regenDelay: 3.0, regen: 40, grace: 0.55 },
+  hardcore: { name: '骨灰', dmg: 1.7, acc: 1.3, regenDelay: 4.5, regen: 28, grace: 0.85 },
+};
+G.diffKey = 'veteran'; G.diff = DIFF.veteran;
+G.setDiff = (k) => { if (!DIFF[k]) return; G.diffKey = k; G.diff = DIFF[k]; try { localStorage.setItem('tiema_diff', k); } catch {} };
+try { const k = localStorage.getItem('tiema_diff'); if (DIFF[k]) { G.diffKey = k; G.diff = DIFF[k]; } } catch {}

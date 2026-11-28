@@ -37,7 +37,8 @@ P.recoil = (p, y) => { P.pitch += p * 0.45; P.recoilP += p * 0.55; P.yaw += y; }
 P.addShake = (s) => { P.shake = Math.min(1.5, P.shake + s); };
 P.damage = (amt, from, force) => {
   if (!P.alive || P.god || G.state !== 'play' || (P.shield && !force)) return;
-  if (P.health < 35) amt *= 0.55; // COD-style grace when nearly dead
+  amt *= G.diff?.dmg ?? 1;
+  if (P.health < 35) amt *= G.diff?.grace ?? 0.55; // COD-style grace when nearly dead
   P.health -= amt; P.lastHit = G.t;
   P.addShake(0.12);
   if (from && G.hud) {
@@ -359,7 +360,7 @@ export function updatePlayer(dt) {
     }
   }
   // health regen
-  if (P.alive && G.t - P.lastHit > 3.0) P.health = Math.min(100, P.health + 40 * dt);
+  if (P.alive && G.t - P.lastHit > (G.diff?.regenDelay ?? 3)) P.health = Math.min(100, P.health + (G.diff?.regen ?? 40) * dt);
   // camera rotation + shake
   const sh = P.shake * P.shake;
   if (sh > 0.0005) cam.position.add(_w.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(sh * 0.06));

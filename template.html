@@ -283,6 +283,24 @@ html,body { margin:0; height:100%; background:var(--ink); overflow:hidden; color
   .m-card { padding:16px 20px; min-width:0; max-width:90vw; max-height:90vh; overflow:auto; }
   .m-h { font-size:25px; }
 }
+/* ---- v8 title: left column + vertical menu; panels open on the right ---- */
+.menu.title .m-title { max-width:min(640px, 48vw); }
+.menu.title .m-word { font-size:clamp(52px, 8vw, 124px); white-space:nowrap; letter-spacing:.1em; margin:10px 0 14px; }
+.menu.title .m-premise { max-width:520px; }
+.m-nav { display:flex; flex-direction:column; align-items:flex-start; gap:2px; margin:8px 0 22px; }
+.nav { font-family:var(--f); font-size:clamp(18px, 2.6vh, 24px); font-weight:700; letter-spacing:.22em; color:var(--bone); background:none; border:0; padding:7px 0 7px 16px; cursor:pointer; position:relative; text-align:left; opacity:.82; transition:opacity .15s, padding .15s, color .15s; }
+.nav::before { content:''; position:absolute; left:0; top:50%; width:3px; height:0; background:var(--signal); transform:translateY(-50%); transition:height .15s; }
+.nav:hover, .nav.sel { opacity:1; padding-left:22px; color:#fff; }
+.nav:hover::before, .nav.sel::before { height:70%; }
+.nav small { display:inline-block; margin-left:14px; font-size:12px; font-weight:500; letter-spacing:.16em; color:var(--dim); }
+.m-side { position:absolute; right:5vw; top:50%; transform:translate(16px, -50%); width:min(560px, 44vw); max-height:86vh; overflow:auto; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; background:rgba(8,10,12,.72); border:1px solid var(--line); border-top:2px solid var(--signal); padding:22px 24px 20px; box-shadow:0 30px 80px rgba(0,0,0,.45); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
+.m-side.on { opacity:1; pointer-events:auto; transform:translate(0, -50%); }
+.m-side .chapters { grid-template-columns:1fr 1fr; margin-top:14px; }
+.diffs { display:flex; flex-direction:column; gap:8px; margin-top:14px; }
+.diff { text-align:left; font-family:var(--f); color:var(--bone); background:rgba(255,255,255,.03); border:1px solid var(--line); padding:12px 16px; cursor:pointer; transition:border-color .15s, background .15s; }
+.diff b { display:block; font-size:20px; letter-spacing:.2em; }
+.diff span { display:block; font-size:12.5px; color:var(--dim); margin-top:4px; letter-spacing:.04em; }
+.diff:hover, .diff[aria-pressed="true"] { border-color:var(--signal); background:rgba(255,179,71,.08); }
 /* ---- v8: failure quote, compass and big-card legibility on bright snow / sunset ---- */
 .m-fail { max-width:min(560px, 90vw); }
 .m-quote { margin:18px 0 6px; padding:2px 0 2px 16px; border-left:2px solid var(--faint); font-size:18px; line-height:1.75; color:var(--bone); letter-spacing:.04em; }

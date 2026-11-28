@@ -38,7 +38,7 @@ export function shootAtPlayer(muzzle, o = {}) {
   muzzle = _smz.copy(muzzle);
   const P = G.player;
   const dist = muzzle.distanceTo(P.eye);
-  let p = (o.pBase ?? clamp(0.4 - dist * 0.01, 0.06, 0.34)) * (o.acc || 1);
+  let p = (o.pBase ?? clamp(0.4 - dist * 0.01, 0.06, 0.34)) * (o.acc || 1) * (G.diff?.acc ?? 1);
   if (P.moving) p *= 0.75; if (P.crouched) p *= 0.75; if (P.sprinting) p *= 0.6;
   const visHead = los(muzzle, P.eye), visChest = los(muzzle, P.chest);
   if (!visHead && !visChest) p = 0; else if (!visChest) p *= 0.5;

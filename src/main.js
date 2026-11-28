@@ -1,4 +1,5 @@
-import { G, THREE, clamp, rr, lerp } from './core.js';
+import { G, THREE, clamp, rr, lerp, DIFF } from './core.js';
+const DNOTE = { recruit: '新兵：受到的伤害减半，敌人枪法差，回血快。', veteran: '老兵：标准难度。', hardcore: '骨灰：中弹几下就会倒，敌人枪法准，回血慢。' };
 import { input, initInput, requestLock, endFrame, hit } from './input.js';
 import { makeTextures } from './geom.js';
 import { gorge } from './physics.js';
@@ -88,13 +89,19 @@ function setQuality(name) {
 const CONTROLS = 'WASD 移动 · Shift 冲刺 · C 蹲伏 · 空格 跳跃/攀爬 · Q/E 侧身探头 · 左键 射击 · 右键 瞄准 · R 换弹 · 1/2/3 或滚轮 切换武器 · X 切换下挂武器 · G 手雷（脚边敌雷按 G 掷回） · F 互动/近战 · 4 阔剑地雷 · F11 全屏 · Esc 暂停';
 function settingsHTML() {
   const qn = Q.name;
-  return `<div class="m-set"><span>画质</span><div class="seg">${['low', 'medium', 'high'].map((k, i) => `<button data-q="${k}" aria-pressed="${qn === k}">${['低', '中', '高'][i]}</button>`).join('')}</div>
+  return `<div class="m-set"><span>难度</span><div class="seg">${Object.entries(DIFF).map(([k, d]) => `<button data-d="${k}" aria-pressed="${G.diffKey === k}">${d.name}</button>`).join('')}</div>
+    <span>画质</span><div class="seg">${['low', 'medium', 'high'].map((k, i) => `<button data-q="${k}" aria-pressed="${qn === k}">${['低', '中', '高'][i]}</button>`).join('')}</div>
     <span>灵敏度</span><input type="range" min="0.3" max="2.5" step="0.05" value="${input.sens}" data-sens><output>${input.sens.toFixed(2)}</output></div>`;
 }
 function bindSettings() {
   HUD.menu.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', (e) => {
     e.stopPropagation(); setQuality(b.dataset.q);
     HUD.menu.querySelectorAll('[data-q]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  }));
+  HUD.menu.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', (e) => {
+    e.stopPropagation(); G.setDiff(b.dataset.d);
+    HUD.menu.querySelectorAll('[data-d]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+    const n = HUD.menu.querySelector('.m-dnote'); if (n) n.textContent = DNOTE[b.dataset.d];
   }));
   const r = HUD.menu.querySelector('[data-sens]');
   if (r) r.addEventListener('input', () => { input.sens = +r.value; lsSet('tiema_sens', r.value); r.nextElementSibling.textContent = input.sens.toFixed(2); });
@@ -106,19 +113,33 @@ const CHAPTERS = [
   [0, '第三部分', '铁马', '扒上北去的运矿列车，一节节推进，用 DShK 对付雌鹿。'],
   [4, '第四部分', '最后阵地', '死守废弃雷达站，直到情报送到普莱斯手上。'],
 ];
+// Title: MW-style left column (title, premise, a short vertical menu); the right side stays on the snowbound train until
+// a menu item opens its panel (difficulty for a new campaign, chapter select, settings and controls).
 function showTitle() {
-  const last = +(lsGet('tiema_ck') ?? 10);
+  const last = +(lsGet('tiema_ck') ?? 10), ckName = (k) => (CHAPTERS.find((c) => c[0] === k) || CHAPTERS.find((c) => c[0] <= k && k < 10) || [0, '', ''])[2];
+  const diffPanel = `<div class="m-side" data-panel="new"><div class="m-eyebrow">新战役</div><div class="m-h">选择难度</div>
+    <div class="diffs">${Object.entries(DIFF).map(([k, d]) => `<button class="diff" data-go="${k}" aria-pressed="${G.diffKey === k}"><b>${d.name}</b><span>${DNOTE[k]}</span></button>`).join('')}</div></div>`;
+  const chapPanel = `<div class="m-side" data-panel="chap"><div class="m-eyebrow">章节选择 · 难度：${G.diff.name}</div>
+    <div class="chapters">${CHAPTERS.map(([k, n, t, d]) => `<button class="chap" data-k="${k}"><small>${n}</small><b>${t}</b><span>${d}</span></button>`).join('')}</div></div>`;
+  const setPanel = `<div class="m-side" data-panel="set"><div class="m-eyebrow">设置与按键</div>${settingsHTML()}<p class="m-note m-dnote">${DNOTE[G.diffKey]}</p><div class="m-legend">${CONTROLS}</div></div>`;
   HUD.showMenu('title', `<div class="m-title">
     <div class="m-eyebrow">使命召唤：现代战争 3 · 非官方同人战役</div>
     <div class="m-word">弃于寒冬<span class="m-subtitle">OUT IN THE COLD</span></div>
     <p class="m-premise">西伯利亚，钻石矿。总统获救，黑鹰起飞——负责断后的 Delta Force「Metal」小队被埋在了地下。官方记录写的是：三人阵亡。记录没写的是，他们在矿井深处找到了马卡洛夫的去向，并且打算把它送出去。</p>
-    <div class="m-actions"><button class="btn primary" data-a="new">开始战役</button>${last !== 10 ? '<button class="btn" data-a="cont">继续上次的检查点</button>' : ''}</div>
-    <div class="chapters">${CHAPTERS.map(([k, n, t, d]) => `<button class="chap" data-k="${k}"><small>${n}</small><b>${t}</b><span>${d}</span></button>`).join('')}</div>
-    ${settingsHTML()}
-    <div class="m-legend">${CONTROLS}</div>
-    <p class="m-note">中文字幕（配音已关闭）；模型、贴图、音效全部由代码实时生成。建议用电脑浏览器、戴耳机游玩。</p>
-  </div>`, {
-    '[data-a=new]': () => begin(10),
+    <nav class="m-nav">
+      <button class="nav" data-p="new">开始战役</button>
+      ${last !== 10 ? `<button class="nav" data-a="cont">继续<small>${ckName(last) || '上次的检查点'}</small></button>` : ''}
+      <button class="nav" data-p="chap">章节选择</button>
+      <button class="nav" data-p="set">设置与按键</button>
+    </nav>
+    <p class="m-note">中文字幕（配音已关闭）；建议用电脑浏览器、戴耳机游玩。</p>
+  </div>${diffPanel}${chapPanel}${setPanel}`, {
+    '[data-p]': (e) => {
+      const id = e.currentTarget.dataset.p, on = !HUD.menu.querySelector(`.m-side[data-panel="${id}"]`).classList.contains('on');
+      HUD.menu.querySelectorAll('.m-side').forEach((x) => x.classList.toggle('on', on && x.dataset.panel === id));
+      HUD.menu.querySelectorAll('.nav[data-p]').forEach((x) => x.classList.toggle('sel', on && x.dataset.p === id));
+    },
+    '[data-go]': (e) => { G.setDiff(e.currentTarget.dataset.go); begin(10); },
     '[data-a=cont]': () => begin(last),
     '.chap': (e) => begin(+e.currentTarget.dataset.k),
   });
