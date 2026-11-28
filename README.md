@@ -1,8 +1,10 @@
 # 弃于寒冬 · OUT IN THE COLD
 
 一部《使命召唤：现代战争 3》（2011）的非官方同人战役，在浏览器里运行。
-用 three.js 实时生成全部模型、贴图、特效和音效，最后打包成一个单文件 `index.html`。
+模型、贴图、特效用 three.js 程序化生成；枪声与换弹声用 CC0 实录素材（见下方致谢）；最后打包成一个单文件 `index.html`。
 作者：**Anima720**。当前开发分支为 `v6-sandman`，验收状态与剩余问题见 `HANDOFF.md`。
+
+**在线试玩：https://anima720.github.io/out-in-the-cold/** （约 13 MB，电脑浏览器；每次 `v6-sandman` 的游戏改动都会自动重新发布）
 
 故事接在「Down the Rabbit Hole」结尾：Delta Force「Metal」小队留下断后，矿井坍塌，官方记录写的是三人阵亡。玩家扮演小队长睡魔（Metal 0-1），带着特拉克和格林奇从地下爬出来——他们在矿里找到了马卡洛夫的去向「ОАЗИС（绿洲）」，扒上运矿列车，一路打到废弃雷达站，用最后的代价把情报送到普莱斯手上，最后交接到「Dust to Dust」。剧本全文见 `docs/script.md`。
 
@@ -46,7 +48,10 @@ src/
   train.js       列车与 DShK
   humans.js      士兵模型（分部件实例化）、IK、布娃娃
   ai.js          列车段敌人与队友 AI、公共战斗接口转导出
-  weapon.js      第一人称武器（M4A1、M1911、可拾取的 AK、PKM、СВД、Сайга、RPG-7、针式）
+  weapon.js      第一人称武器（M4A1、M1911、可拾取的 AK、PKM、СВД、Сайга、RPG-7、针式）与换弹动作
+  hands.js       第一人称手部（手掌、三节手指、拇指、护指、手套袖口、袖子），所有第一人称手臂共用
+  indoor.js      室内光照：室内削弱天空环境光、窗口透光，室内不下雪、不吹地吹雪
+  helo.js        第四部分的两架 Mi-8 运兵直升机与索降
   player.js      玩家移动、视角、上机枪、近战
   vehicles.js    雪地摩托、雌鹿直升机、火箭弹、爆炸
   pickups.js     尸体掉落：弹药、手雷、换枪
@@ -56,9 +61,10 @@ src/
   audio.js       程序化音效、配乐分段播放、配音通道
 template.html    页面骨架和全部 CSS
 assets/music/    配乐分段（循环片段已做交叉淡化）
+assets/sfx/      实录枪声与换弹声（CC0，来源见 assets/sfx/README.md）
 assets/vo/       英文配音（当前构建默认不使用）
 docs/            剧本全文（script.md）和旧版配音/配乐需求清单
-tools/           无头浏览器试玩脚本、配乐切片脚本
+tools/           无头浏览器试玩脚本、配乐切片脚本、枪声切片脚本（slice_sfx.py）
 ```
 
 ## 测试
@@ -72,7 +78,7 @@ node tools/test_ragdoll.mjs  # 实际雷达站碰撞体与尸体求解器；--sw
 CHROME=/path/to/chrome python3 tools/run_regression.py  # 原 19 项 + 补充固定机位，串行执行
 ```
 
-URL 参数：`?q=low|medium|high` 画质，`?god=1` 无敌。
+URL 参数：`?q=low|medium|high` 画质，`?god=1` 无敌。难度（新兵 / 老兵 / 骨灰）在标题页「开始战役」或「设置与按键」里选，存在 localStorage。
 浏览器检查记录在 `shots/regression/`；每项必须检查 `window.__errors`、页面异常及致命错误。固定机位截图需实际审阅，具体机位与尚未完成的验收见 `HANDOFF.md`。`.github/workflows/regression.yml` 可在 `v6-sandman` 推送后或手动触发；配置文件存在不表示已运行通过。
 
 ## 致谢与版权
@@ -80,5 +86,6 @@ URL 参数：`?q=low|medium|high` 画质，`?god=1` 无敌。
 - three.js（MIT）
 - 部分材质/光照思路参考 [wquguru/fable52-fps-repro](https://github.com/wquguru/fable52-fps-repro)（MIT），源码里有注明
 - 战役配乐由 Gemini 生成；配音由 ElevenLabs 生成的原创声音
+- 枪声与换弹声：The Free Firearm Sound Library（Still North Media / Ben Jaszczak，CC0 1.0），镜像 https://github.com/buddingmonkey/FreeFirearmsSFXLibrary ；具体用到哪些音轨见 `assets/sfx/README.md`
 - `assets/music/END_CREDITS.mp3` 是 Hans Zimmer & Lorne Balfe 的《Opening Credits》（《使命召唤：现代战争 2》原声），属于商业版权音乐；本版本按作者决定保留。
 - 本作为粉丝自制、非商业、非官方作品；《使命召唤》及相关角色版权归 Activision 所有

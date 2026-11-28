@@ -1,4 +1,5 @@
-"""Run the handoff's browser checks serially; each command owns one browser and a 900 s budget.
+"""Run the handoff's browser checks serially; each command owns one browser and a 1500 s budget (v8 shaders make
+SwiftShader capture ~30% slower on CI runners; ai_shots alone took 708 s before them).
 Usage: python3 tools/run_regression.py [case-name ...] [--timeout seconds]
 Logs and summary.json are written under shots/regression/ (ignored by git).
 """
@@ -90,7 +91,7 @@ def cleanup_case(proc, owned, grace=3):
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('cases', nargs='*', choices=None)
-    ap.add_argument('--timeout', type=int, default=900)
+    ap.add_argument('--timeout', type=int, default=1500)
     args=ap.parse_args()
     names=args.cases or list(CASES)
     unknown=set(names)-set(CASES)

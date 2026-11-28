@@ -2,7 +2,9 @@
 
 ---
 
-你要接手一个进行中的浏览器游戏项目：GitHub 仓库 `Anima720/out-in-the-cold`，工作分支 **`v6-sandman`**。这是一部《使命召唤：现代战争 3》风格的非官方同人战役，用 three.js 写成，模型、贴图、音效全部由代码生成，`node build.mjs` 打包成单文件 `dist/index.html`。作者是 Anima720。
+你要接手一个进行中的浏览器游戏项目：GitHub 仓库 `Anima720/out-in-the-cold`，工作分支 **`v6-sandman`**。这是一部《使命召唤：现代战争 3》风格的非官方同人战役，用 three.js 写成，模型、贴图由代码生成，枪声与换弹声用 CC0 实录素材（assets/sfx），`node build.mjs` 打包成单文件 `dist/index.html`。在线试玩 https://anima720.github.io/out-in-the-cold/ 由 `.github/workflows/pages.yml` 自动发布。作者是 Anima720。
+
+> 注意：下面「你的任务」第 1–3 条是 2026-11-17 那一轮的，已经完成。现在的状态和待办以 `HANDOFF.md` 第 0 节为准。
 
 **开始前，按顺序完整阅读这几个文件，读完再动手：**
 1. 仓库根目录的 `HANDOFF.md`：当前状态、分支、待办顺序、已知问题。
@@ -16,7 +18,7 @@
    - 第 14 条：敌我双方 AI 更聪明，双方都能近战，并且有近战动作。
    - 半成品在 `wip-ai` 分支，基线 `0caec10`，用 `git diff 0caec10 origin/wip-ai` 查看。先读懂再决定是在它基础上继续还是重写。合并到 `v6-sandman` 时注意 `HANDOFF.md` 第 4 节列出的冲突点，以及它要顺带修的问题。
 2. **完成第 17 条的剩余部分。** 把各文件 `LINES` 中文字幕正文里的英文人名改成中文：
-   - 人名对照：Sandman = 睡魔，Truck = 卡车，Grinch = 格林奇，Price = 普莱斯，Yuri = 尤里，Nikolai = 尼科莱，克拉辛上校 = 俄军高级将领。
+   - 人名对照：Sandman = 睡魔，Truck = 特拉克，Grinch = 格林奇，Price = 普莱斯，Yuri = 尤里，Nikolai = 尼科莱，克拉辛上校 = 俄军高级将领。
    - 只改中文字幕正文，说话人标签和英文台词不要动。
    - 其他中文界面文字里的英文人名一并改掉。
 3. **处理 `HANDOFF.md` 第 5 节的已知问题。** 至少要修第 1 条（步行敌人路线不认识新围栏缺口）和第 4 条（标题页文案还写着配音）。其余的能修就修，修不了的写清原因。

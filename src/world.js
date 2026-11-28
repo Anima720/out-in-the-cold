@@ -134,9 +134,10 @@ diffuseColor.rgb *= 0.84 + (sM - 0.5)*0.24;
 diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), smoothstep(0.55, 0.3, sM));`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 { const float e = 0.45; vec2 p = vLP.xz;
-  float gx = snowMacro(p + vec2(e, 0.0)) - snowMacro(p - vec2(e, 0.0)), gz = snowMacro(p + vec2(0.0, e)) - snowMacro(p - vec2(0.0, e));
   float fade = smoothstep(90.0, 15.0, length(vViewPosition));
-  normal = normalize(normal + mat3(viewMatrix) * vec3(-gx, 0.0, -gz) * (3.2 / (2.0*e)) * fade); }`)
+  if (fade > 0.0) { // forward differences against sM (3 evaluations per pixel in all), skipped where the tilt would not show
+    float gx = snowMacro(p + vec2(e, 0.0)) - sM, gz = snowMacro(p + vec2(0.0, e)) - sM;
+    normal = normalize(normal + mat3(viewMatrix) * vec3(-gx, 0.0, -gz) * (3.2 / e) * fade); } }`)
       .replace('#include <tonemapping_fragment>', 'vec3 vd = normalize(vViewPosition); float g = h13(floor(vLP*38.0) + floor(vd*9.0)); gl_FragColor.rgb += vec3(0.9,0.95,1.0) * step(0.9975, g) * 2.2 * smoothstep(60.0, 4.0, length(vViewPosition));\n#include <tonemapping_fragment>');
   };
   snow.customProgramCacheKey = () => 'snowfield2';
