@@ -283,6 +283,14 @@ html,body { margin:0; height:100%; background:var(--ink); overflow:hidden; color
   .m-card { padding:16px 20px; min-width:0; max-width:90vw; max-height:90vh; overflow:auto; }
   .m-h { font-size:25px; }
 }
+/* ---- v8: failure quote, compass and big-card legibility on bright snow / sunset ---- */
+.m-fail { max-width:min(560px, 90vw); }
+.m-quote { margin:18px 0 6px; padding:2px 0 2px 16px; border-left:2px solid var(--faint); font-size:18px; line-height:1.75; color:var(--bone); letter-spacing:.04em; }
+.m-quote cite { display:block; margin-top:8px; font-size:12.5px; font-style:normal; letter-spacing:.14em; color:var(--dim); }
+.compass::before { content:''; position:absolute; inset:0 0 -2px; background:linear-gradient(180deg, rgba(6,9,12,.42), rgba(6,9,12,.12) 70%, rgba(6,9,12,0)); }
+.compass .strip span { color:rgba(235,231,220,.82); text-shadow:0 0 3px rgba(0,0,0,.9), 0 1px 5px rgba(0,0,0,.6); }
+.bigcard::before { content:''; position:absolute; left:50%; top:50%; width:min(620px, 80vw); height:170px; transform:translate(-50%, -50%); background:radial-gradient(ellipse at center, rgba(0,0,0,.5), rgba(0,0,0,.28) 45%, rgba(0,0,0,0) 72%); z-index:-1; }
+.bigcard b, .bigcard span { text-shadow:0 0 14px rgba(0,0,0,.7), 0 1px 3px rgba(0,0,0,.9); }
 </style>
 </head>
 <body>

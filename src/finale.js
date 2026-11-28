@@ -11,8 +11,9 @@ import { D, LINES, say } from './director.js';
 import { S, setDoor, blowDoor, setUplink, ground5 } from './station.js';
 import { key } from './input.js';
 import { los } from './physics.js';
-import { Builder } from './geom.js';
-import { M, TX, stdMat } from './mats.js';
+import { Builder, mat4 } from './geom.js';
+import { hand, gloveMats } from './hands.js';
+import { indoor } from './indoor.js';
 
 Object.assign(LINES, {
   P5_GRIN_13: ['GRINCH', 'Chief! CHIEF! Stay with me!', '队长！队长！撑住！'],
@@ -59,51 +60,68 @@ function look(blur, sat) {
 function mono(text) { const u = ui(); if (u.mt !== text) { u.mt = text; u.m.textContent = text || ''; } }
 
 // ---------- bloodied first-person arm reaching for the key ----------
+// Right arm on a two-bone IK (upper arm / forearm keep their length): the gloved index finger presses the guarded key from
+// the front while the elbow drops outward, so the hand is seen from its back and side instead of hiding behind the forearm.
 let ARM = null;
+const UA = 0.3, FA = 0.28, TIPL = 0.178; // upper arm, forearm, wrist -> index tip with the 'point' pose
 function arm() {
   if (ARM) return ARM;
-  const g = new THREE.Group(), up = new THREE.Group(), el = new THREE.Group(), sl = new THREE.Group(), hd = new THREE.Group();
-  const mats = { ...M, sleeve: stdMat(TX.camoUS, { env: 1.1, vc: true }),
-    glove: new THREE.MeshStandardMaterial({ color: 0xa08866, normalMap: TX.glove.normalMap, roughnessMap: TX.glove.orm, roughness: 1, vertexColors: true, envMapIntensity: 1.1 }),
-    armBlood: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, vertexColors: true }) };
-  // Two tapered cloth sleeves bend at the elbow; the hand and cuff never stretch with the reach.
-  const b0 = new Builder(); b0.cyl(0, 0, -0.5, 0.049, 0.043, 1, 'sleeve', 0xffffff, Math.PI / 2, 0, 0, 14); b0.build(mats, up, { cast: false });
-  const be = new Builder(); be.sphere(0, 0, 0, 0.044, 'sleeve', 0xffffff, 1, 0.94, 1, 14); be.build(mats, el, { cast: false });
-  const b1 = new Builder(); b1.cyl(0, 0, -0.5, 0.044, 0.032, 1, 'sleeve', 0xffffff, Math.PI / 2, 0, 0, 14); b1.build(mats, sl, { cast: false });
-  const b2 = new Builder();
-  b2.cyl(0, 0, 0.012, 0.036, 0.035, 0.024, 'sleeve', 0xffffff, Math.PI / 2, 0, 0, 14);
-  b2.cyl(0, 0, -0.007, 0.03, 0.029, 0.028, 'glove', 0xffffff, Math.PI / 2, 0, 0, 14);
-  b2.boxC(0, 0, -0.053, 0.071, 0.035, 0.082, 'glove', 0xffffff, 0, 0, 0, 0.014);
-  for (let k = 0; k < 4; k++) b2.capsule(-0.026 + k * 0.017, -0.001, -0.122 + (k === 3 ? 0.008 : k ? 0.002 : 0), 0.008, k === 3 ? 0.028 : k ? 0.04 : 0.044, 'glove', 0xffffff, Math.PI / 2);
-  b2.capsule(0.042, -0.002, -0.052, 0.01, 0.025, 'glove', 0xffffff, Math.PI / 2, -0.45);
-  b2.capsule(0.047, -0.004, -0.075, 0.009, 0.02, 'glove', 0xffffff, Math.PI / 2, 0.25);
-  b2.boxC(-0.006, 0.018, -0.054, 0.028, 0.002, 0.033, 'armBlood', 0x66221a);
-  b2.build(mats, hd, { cast: false });
-  g.add(up, el, sl, hd); g.visible = false; G.camera.add(g);
-  ARM = { g, up, el, sl, hd };
+  const g = new THREE.Group(), up = new THREE.Group(), el = new THREE.Group(), fa = new THREE.Group(), hd = new THREE.Group();
+  const mats = { ...Object.fromEntries(Object.entries(gloveMats()).map(([k, m]) => [k, m.clone()])), armBlood: new THREE.MeshStandardMaterial({ color: 0x5a1712, roughness: 0.35, metalness: 0 }) };
+  const bh = new Builder();
+  hand(bh, { side: 'R', wrist: [0, 0, 0], fwd: [0, 0, -1], up: [0, 1, 0], curl: 'point', spread: -0.3,
+    thumb: { dir: [-0.5, -0.7, -0.5], to: [0.6, -0.5, -0.6], bend: [0.1, 0.45, 0.35] } });
+  bh.boxC(0.008, 0.0172, -0.06, 0.03, 0.002, 0.034, 'armBlood', 0xffffff, 0, 0.3, 0, 0.0009);
+  bh.boxC(-0.012, 0.012, 0.03, 0.022, 0.002, 0.02, 'armBlood', 0xffffff, 0.2, 0, 0, 0.0008);
+  bh.build(mats, hd, { cast: false });
+  // forearm: sleeve from just behind the cuff to the elbow (along local +Z), hem at the wrist end; upper arm the same way
+  const sl = (grp, L, r0, r1, hem) => {
+    const b = new Builder(), q = mat4(0, 0, L / 2, Math.PI / 2, 0, 0, 1.1, 1, 0.9);
+    b.add(new THREE.CylinderGeometry(r0, r1, L, 16, 1, true), 'sleeve', 0xffffff, q);
+    if (hem) b.add(new THREE.CylinderGeometry(r0 + 0.0035, r0 + 0.002, 0.024, 16), 'sleeve', 0xffffff, mat4(0, 0, 0.012, Math.PI / 2, 0, 0, 1.1, 1, 0.9));
+    for (const t of [0.3, 0.55]) b.add(new THREE.TorusGeometry(r0 + (r1 - r0) * t, 0.0032, 6, 18), 'sleeve', 0xffffff, mat4(0, 0, L * t, 0, 0, 0, 1.1, 0.9, 1));
+    b.add(new THREE.CylinderGeometry(0.004, 0.004, L * 0.6, 6), 'armBlood', 0xffffff, mat4(0.03, 0.03, L * 0.45, Math.PI / 2, 0, 0)); // dried streak
+    b.build(mats, grp, { cast: false });
+  };
+  sl(fa, FA - 0.045, 0.039, 0.046, true);
+  sl(up, UA, 0.046, 0.052, false);
+  const be = new Builder(); be.sphere(0, 0, 0, 0.047, 'sleeve', 0xffffff, 1.1, 1, 1, 14); be.build(mats, el, { cast: false });
+  g.add(up, el, fa, hd); g.visible = false; G.camera.add(g);
+  g.traverse((o) => o.material && indoor(o.material));
+  ARM = { g, up, el, fa, hd };
   return ARM;
 }
-const SH = V(0.27, -0.36, 0.04), REST = V(0.25, -0.46, -0.22), AZ = V(0, 0, -1);
-const TIP = V(-0.026, -0.001, -0.152), GRIP = V(0, 0.026, 0.01);
-const _at = V(), _aw = V(), _ae = V(), _ad = V(), _ag = V();
-function armSegment(mesh, a, b) {
-  _ad.subVectors(b, a); const L = _ad.length(); _ad.multiplyScalar(1 / Math.max(0.001, L));
-  mesh.position.copy(a); mesh.quaternion.setFromUnitVectors(AZ, _ad); mesh.scale.z = Math.max(0.001, L);
-}
-function reach(k, target = S.keyPos) {
+const SH = V(0.27, -0.22, 0.04), REST = V(0.26, -0.5, -0.12), AZ = V(0, 0, 1), POLE = V(0.95, -0.35, 0.15).normalize(), SIDE = V(-1, 0.05, -0.35).normalize();
+const _at = V(), _aw = V(), _ae = V(), _ad = V(), _ag = V(), _ax = V(), _ay = V(), _az = V(), _am = new THREE.Matrix4();
+function orient(grp, from, to) { _ad.subVectors(to, from).normalize(); grp.position.copy(from); grp.quaternion.setFromUnitVectors(AZ, _ad); }
+function reach(k) {
   const a = arm(); a.g.visible = k > 0.01;
   if (!a.g.visible) return;
-  const grab = target !== S.keyPos;
   G.camera.updateMatrixWorld(true);
-  _at.copy(target); if (!grab) _at.x += 0.015; // outside face of the guarded transmit key
-  G.camera.worldToLocal(_at);
-  if (grab) _ad.subVectors(_at, SH).normalize(); else _ad.set(-1, 0, 0).transformDirection(G.camera.matrixWorldInverse);
-  a.hd.quaternion.setFromUnitVectors(AZ, _ad); a.hd.rotateZ(grab ? -0.55 : 0.12);
-  _aw.copy(grab ? GRIP : TIP).applyQuaternion(a.hd.quaternion); _aw.subVectors(_at, _aw);
-  // Arrive before the hold completes, then keep the index on the key as confirmation appears.
-  _aw.lerpVectors(REST, _aw, smooth(clamp(k * (grab ? 1 : 1.7), 0, 1)));
-  _ae.copy(SH).lerp(_aw, 0.5); _ae.x += 0.09; _ae.y -= 0.07;
-  armSegment(a.up, SH, _ae); a.el.position.copy(_ae); armSegment(a.sl, _ae, _aw); a.hd.position.copy(_aw);
+  _at.copy(S.keyPos); _at.x += 0.02; G.camera.worldToLocal(_at);                     // index tip: front face of the guarded key
+  // finger direction: into the console face, turned partly along the shoulder->key line so the wrist is not bent back
+  _az.set(-1, 0, 0).transformDirection(G.camera.matrixWorldInverse);
+  _ag.subVectors(_at, SH).normalize(); _az.lerp(_ag, 0.25).normalize().lerp(SIDE, 0.5).normalize(); // comes in from the right: the hand shows its back and side
+  _aw.copy(_at).addScaledVector(_az, -TIPL);                                          // wrist target
+  _aw.lerpVectors(REST, _aw, smooth(clamp(k * 1.7, 0, 1)));
+  // two-bone IK, elbow toward POLE (down and out to the right)
+  _ad.subVectors(_aw, SH); let L = _ad.length();
+  if (L > UA + FA - 0.005) { _aw.copy(SH).addScaledVector(_ad, (UA + FA - 0.005) / L); L = UA + FA - 0.005; }
+  _ad.multiplyScalar(1 / L);
+  const ca = clamp((UA * UA + L * L - FA * FA) / (2 * UA * L), -1, 1), h = UA * Math.sqrt(1 - ca * ca);
+  _ax.copy(POLE).addScaledVector(_ad, -POLE.dot(_ad)).normalize();
+  _ae.copy(SH).addScaledVector(_ad, UA * ca).addScaledVector(_ax, h);
+  orient(a.up, _ae, SH); a.el.position.copy(_ae);
+  orient(a.fa, _aw, _ae); a.fa.position.addScaledVector(_ad.subVectors(_ae, _aw).normalize(), 0.045);
+  // hand frame: fingers along _az, back of the hand up and turned out to the right
+  _ay.set(0.35, 1, 0.15).normalize(); _ay.addScaledVector(_az, -_ay.dot(_az)).normalize(); _ax.crossVectors(_az, _ay);
+  _am.makeBasis(_ax, _ay, _ag.copy(_az).negate()); a.hd.quaternion.setFromRotationMatrix(_am); a.hd.position.copy(_aw);
+}
+// on hold of F the wounded player hauls himself the last bit toward the console so the arm can actually reach it
+function lunge(rdt, dist) {
+  if (dist <= 0.52) return;
+  _ag.set(S.keyPos.x - P.pos.x, 0, S.keyPos.z - P.pos.z).normalize();
+  P.pos.addScaledVector(_ag, Math.min(dist - 0.52, rdt * 0.6));
 }
 
 // ---------- helpers ----------
@@ -225,7 +243,7 @@ export function updateFinale(dt, rdt, P5) {
       ov('k', 1); heart(rdt, 1.05);
       if (t > 1.2 && !D.cur && !D.q.length) return G.startPart5(7, true);
       break;
-    case 'drag': updateDrag(dt, rdt); break;
+    case 'drag': G.camHideOff = true; updateDrag(dt, rdt); break;
     case 'wake': case 'breach': case 'bullet': case 'crawl': case 'send': case 'mono': case 'end': updateRoom(dt, rdt, P5); break;
   }
 }
@@ -308,6 +326,7 @@ function updateDrag(dt, rdt) {
 
 // ---------- checkpoint 7: wake on the floor ----------
 export function startWake(P5, g) {
+  G.camHideOff = false;
   Object.assign(F, { on: true, ph: 'wake', t: 0, actors: F.actors && F.actors.length ? F.actors : [], hb: 0.4, rpg: null, gr: g, kras: null, sa: null, sb: null, hold: 0, reach: 0 });
   F.actors.length = 0;
   const yd = yawOf(_a.subVectors(DOOR, WAKE_POS)), yg = yawOf(_b.subVectors(GRINCH_AT, WAKE_POS));
@@ -423,7 +442,7 @@ function updateRoom(dt, rdt, P5) {
     let holdK = null, prompt = null;
     if (d.crawl && dist < 1.15) {
       prompt = '按住 <kbd>F</kbd> 发送';
-      if (key('KeyF')) P.autoLook = F.sendAim;
+      if (key('KeyF')) { P.autoLook = F.sendAim; lunge(rdt, dist); }
       if (key('KeyF')) F.hold += rdt; else F.hold = Math.max(0, F.hold - rdt * 2);
       holdK = F.hold / 1.5;
       if (F.hold >= 1.5) { sent(); holdK = null; prompt = null; }
@@ -484,6 +503,7 @@ function sent() {
 
 // ---------- cleanup: any checkpoint restart, level change or the epilogue ----------
 export function finaleCleanup() {
+  G.camHideOff = false;
   if (F.rpg) { G.scene.remove(F.rpg.mesh); F.rpg = null; }
   if (F.actors) F.actors.length = 0;
   F.on = false; F.ph = ''; F.kicked = F.k2 = F.draw = F.gs1 = F.gs2 = F.ks1 = F.ks2 = F.g16 = false; F.deaf = undefined; F.bt = F.br = F.clr = F.gdecal = undefined; F.fired = 0; F.red = 0; F.hudOff = false; F.hold = 0; F.reach = 0;

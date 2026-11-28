@@ -345,12 +345,28 @@ G.onPlayerShot = () => { G.lastShotT = G.t; };
 G.onPlayerDeath = () => { afterReal(2.2, () => fail('你阵亡了。', '提示：躲到掩体后面，等画面边缘的红色褪去再出来。')); musicMode('silence'); };
 G.onNearBlast = (d) => { muffle(500, 0.05); play('ring', { vol: 0.35 * (1 - d / 6), noSlow: true, rev: 0 }); afterReal(1.6, () => { if (!D.slow) muffle(20000, 0.6); }); };
 
+// a line from the long history of war on every failure screen (all public-domain sources; Chinese renderings our own)
+const QUOTES = [
+  ['兵者，国之大事，死生之地，存亡之道，不可不察也。', '孙武，《孙子兵法》'],
+  ['知彼知己，百战不殆。', '孙武，《孙子兵法》'],
+  ['难知如阴，动如雷震。', '孙武，《孙子兵法》'],
+  ['醉卧沙场君莫笑，古来征战几人回？', '王翰，《凉州词》'],
+  ['可怜无定河边骨，犹是春闺梦里人。', '陈陶，《陇西行》'],
+  ['战争就是残酷，你没法让它变得体面。', '威廉·T·谢尔曼，1864 年'],
+  ['幸好战争如此可怕，否则我们会爱上它。', '罗伯特·E·李，1862 年'],
+  ['没有哪个作战计划，能在与敌军主力首次接触后依然有效。', '赫尔穆特·冯·毛奇'],
+  ['只有死者才见过战争的终结。', '乔治·桑塔亚那，1922 年'],
+  ['战争中，真相是第一个牺牲品。', '埃斯库罗斯（传）'],
+  ['为国捐躯，甜美而光荣。', '贺拉斯，《颂歌》'],
+  ['敌人正在犯错时，千万别去打断他。', '拿破仑·波拿巴（传）'],
+];
 function fail(msg, tip = '') {
   if (G.state !== 'play') return;
   G.state = 'fail';
   HUD.setPrompt(null); HUD.say(null);
   if (document.pointerLockElement) document.exitPointerLock();
-  HUD.showMenu('fail', `<div class="m-card"><div class="m-eyebrow">任务失败</div><div class="m-h">${msg}</div><p class="m-note">${tip}</p><div class="m-actions"><button class="btn primary" data-a="retry">从检查点重试</button></div></div>`, {
+  const q = QUOTES[(D.qi = ((D.qi ?? Math.floor(Math.random() * QUOTES.length)) + 1) % QUOTES.length)];
+  HUD.showMenu('fail', `<div class="m-card m-fail"><div class="m-eyebrow">任务失败</div><div class="m-h">${msg}</div><blockquote class="m-quote">${q[0]}<cite>—— ${q[1]}</cite></blockquote><p class="m-note">${tip}</p><div class="m-actions"><button class="btn primary" data-a="retry">从检查点重试</button></div></div>`, {
     '[data-a=retry]': () => { if (G.onRetry) G.onRetry(D.ck); },
   });
 }

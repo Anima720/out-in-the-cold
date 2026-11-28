@@ -2,6 +2,7 @@ import { G, THREE, mulberry32, clamp, smooth, damp } from './core.js';
 import { Builder, TEX, mat4 } from './geom.js';
 import { M, TX, stdMat } from './mats.js';
 import { gorge } from './physics.js';
+import { IN, GLSL as IN_GLSL, indoorClip, indoorAt } from './indoor.js';
 
 export const W = { chunks: new Map(), L: 80, fogTarget: 0.0115, fogDensity: 0.0115 };
 
@@ -113,11 +114,32 @@ export function initWorld(canvas, Q) {
 
   // materials
   const snow = stdMat(TX.snow, { env: 0.55, ns: 0.9 });
-  snow.onBeforeCompile = (sh) => { // view-dependent glitter on snow
+  // Snowfield: one albedo value reads as a white void, so the shader adds what real snow has at walking scale:
+  // soft drifts (tens of metres), wind-stretched sastrugi bands, and their slopes tilting the normal so the overcast sun
+  // and the blue sky fill split them into lit and shaded sides; plus view-dependent glitter up close.
+  snow.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLP = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLP;\nfloat h13(vec3 p){ p = fract(p*0.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vLP;
+float h13(vec3 p){ p = fract(p*0.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+float h12(vec2 p){ vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+float vn2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(h12(i), h12(i+vec2(1,0)), f.x), mix(h12(i+vec2(0,1)), h12(i+vec2(1,1)), f.x), f.y); }
+float snowMacro(vec2 p){
+  vec2 q = vec2(p.x*0.82 + p.y*0.57, -p.x*0.57 + p.y*0.82);             // wind frame
+  return vn2(p*0.035)*0.45 + vn2(p*0.11 + 3.1)*0.25 + vn2(q*vec2(0.42, 0.065) + 7.7)*0.3; }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+float sM = snowMacro(vLP.xz);
+diffuseColor.rgb *= 0.84 + (sM - 0.5)*0.24;
+diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), smoothstep(0.55, 0.3, sM));`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ const float e = 0.45; vec2 p = vLP.xz;
+  float gx = snowMacro(p + vec2(e, 0.0)) - snowMacro(p - vec2(e, 0.0)), gz = snowMacro(p + vec2(0.0, e)) - snowMacro(p - vec2(0.0, e));
+  float fade = smoothstep(90.0, 15.0, length(vViewPosition));
+  normal = normalize(normal + mat3(viewMatrix) * vec3(-gx, 0.0, -gz) * (3.2 / (2.0*e)) * fade); }`)
       .replace('#include <tonemapping_fragment>', 'vec3 vd = normalize(vViewPosition); float g = h13(floor(vLP*38.0) + floor(vd*9.0)); gl_FragColor.rgb += vec3(0.9,0.95,1.0) * step(0.9975, g) * 2.2 * smoothstep(60.0, 4.0, length(vViewPosition));\n#include <tonemapping_fragment>');
   };
+  snow.customProgramCacheKey = () => 'snowfield2';
   W.mat = {
     snow,
     bed: M.gravel,
@@ -197,10 +219,10 @@ function makeSnow(count) {
   geo.setAttribute('aRnd', new THREE.BufferAttribute(rnd, 1));
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false,
-    uniforms: { uOffset: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uBox: { value: box }, uSize: { value: 0.09 }, uPx: { value: innerHeight }, uAlpha: { value: 0.9 } },
+    uniforms: { uOffset: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uBox: { value: box }, uSize: { value: 0.09 }, uPx: { value: innerHeight }, uAlpha: { value: 0.9 }, ...IN.u },
     vertexShader: `
       uniform vec3 uOffset; uniform vec3 uCam; uniform vec3 uBox; uniform float uSize; uniform float uPx;
-      attribute float aRnd; varying float vA;
+      attribute float aRnd; varying float vA;${IN_GLSL}
       void main(){
         vec3 p = position + uOffset;
         p.x += sin(aRnd*61.0 + uOffset.y*0.21)*0.7;
@@ -209,7 +231,7 @@ function makeSnow(count) {
         gl_Position = projectionMatrix * mv;
         float dist = -mv.z;
         gl_PointSize = clamp(uSize * uPx * (0.45 + aRnd) / max(dist, 0.3), 1.0, 26.0);
-        vA = (1.0 - smoothstep(uBox.z*0.28, uBox.z*0.5, length(p - uCam))) * smoothstep(0.15, 0.9, dist);
+        vA = (1.0 - smoothstep(uBox.z*0.28, uBox.z*0.5, length(p - uCam))) * smoothstep(0.15, 0.9, dist) * (uInN > 0 ? 1.0 - smoothstep(0.02, 0.3, indoorK(p)) : 1.0);
       }`,
     fragmentShader: `
       uniform float uAlpha; varying float vA;
@@ -271,7 +293,7 @@ function makeDrift() {
   })();
   W.drift = [];
   for (let i = 0; i < 3; i++) {
-    const m = new THREE.MeshBasicMaterial({ map: tex.clone(), transparent: true, depthWrite: false, opacity: 0.55 - i * 0.12, fog: true, color: 0xf4f7fb });
+    const m = indoorClip(new THREE.MeshBasicMaterial({ map: tex.clone(), transparent: true, depthWrite: false, opacity: 0.55 - i * 0.12, fog: true, color: 0xf4f7fb }));
     m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping; m.map.repeat.set(3, 2); m.map.needsUpdate = true;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(160, 260).rotateX(-Math.PI / 2), m);
     mesh.position.y = 0.15 + i * 0.45; mesh.renderOrder = 1;
@@ -550,8 +572,9 @@ export function updateWorld(dt) {
   if (W.drift) for (let i = 0; i < W.drift.length; i++) {
     const d = W.drift[i]; d.position.x = cam.position.x; d.position.z = cam.position.z;
     const mp = d.material.map; mp.offset.x -= dt * (0.05 + i * 0.03); mp.offset.y -= dt * ((G.v + 4) / 130) * (1 + i * 0.15);
-    d.material.opacity = (0.5 - i * 0.12) * (0.4 + fogK * 0.6);
+    d.material.opacity = (0.42 - i * 0.15) * (0.4 + fogK * 0.6); // ankle-high sheets strongest; legs stay readable
   }
+  IN.cam = IN.boxes.length ? indoorAt(cam.position) : 0;
   // shadow follows camera
   const tgt = W.sun.target.position;
   tgt.set(Math.round(cam.position.x), Math.round(cam.position.y) - 1, Math.round(cam.position.z));

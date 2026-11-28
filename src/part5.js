@@ -20,6 +20,7 @@ import { Builder } from './geom.js';
 import { M } from './mats.js';
 const GUN0 = GUN_PIVOT.clone();
 import { W } from './world.js';
+import { setIndoor, indoorScene } from './indoor.js';
 import { INSIDE, IN_BLDG, ENTRY, route, walk, prep, Raider, visibleMate, mateCustom, goMate, placeMate } from './raider.js';
 export { prep, Raider, mateCustom, goMate, placeMate };
 import { assaultEvents, sendJuggernauts, JUGG_COUNT, updateAssault, clearAssault } from './assault.js';
@@ -269,9 +270,15 @@ function enterLevel5() {
   stationColliders();
   W.fogTarget = W.fogDensity = 0.0125;
   if (A.trainLoop) A.trainLoop.setVol(0);
+  setIndoor(STATION_IN, STATION_WIN); indoorScene();
 }
+// interiors: operations block and armory shed; daylight leaks in through every window and door
+const STATION_IN = [[-7.85, 0.0, -4.85, 7.85, 4.15, 4.85], [-22.08, -0.1, 7.92, -15.92, 2.92, 13.08]];
+const STATION_WIN = [[-4.6, 1.58, -4.85, 1.7], [0, 1.58, -4.85, 1.7], [4.6, 1.58, -4.85, 1.7], [-4.6, 1.58, 4.85, 1.7], [4.6, 1.58, 4.85, 1.7], [0, 1.2, 4.85, 1.9],
+  [-7.85, 1.58, 0, 1.7], [7.85, 1.58, 0, 1.7], [-19.3, 1.5, 13.07, 1.3], [-15.92, 1.1, 10.55, 1.6]];
 G.leavePart5 = () => {
   if (G.lvl !== 5) return;
+  setIndoor([]);
   hideStation(); clear5();
   if (T.wheels) T.wheels.visible = true;
   if (T.dshk) { T.dshk.unglue(); GUN_PIVOT.copy(GUN0); T.dshk.yaw.position.copy(GUN0); T.dshk.yaw.visible = true; }
@@ -321,7 +328,9 @@ G.startPart5 = (k, cont) => {
   } else {
     setPower(true); S.dish.off = 0;
     for (const m of [t, g]) toPost(m, true);
-    resetPlayer(new THREE.Vector3(-2.5, 0.15, -2.5), 0);
+    // each checkpoint opens looking at what comes next: ck5 at the north window over the yard and ridge, ck6 toward the door and the armory
+    if (k === 5) resetPlayer(new THREE.Vector3(-0.5, 0.15, -3.3), -0.12);
+    else { const p0 = new THREE.Vector3(-2.5, 0.15, -2.5); resetPlayer(p0, yawOf(new THREE.Vector3(0, 0, 4.85).sub(p0))); }
     WP.clay = 3; P.canMount = true;
     P5.ph = 'defend';
     HUD.fade(1, 0); setTimeout(() => HUD.fade(0, 1.2), 50);

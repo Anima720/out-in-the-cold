@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { raySegment, raySphere, groundY } from './physics.js';
 
 // joints
+const NEARJ = [0, 1, 2, 3, 4, 5, 6]; // head, neck, pelvis, shoulders, elbows
 export const J = { Hc: 0, Ne: 1, P: 2, SL: 3, SR: 4, EL: 5, ER: 6, HL: 7, HR: 8, HPL: 9, HPR: 10, KL: 11, KR: 12, AL: 13, AR: 14, W0: 15, W1: 16, TL: 17, TR: 18 };
 const NJ = 19;
 const RAD = [0.13, 0.1, 0.13, 0.09, 0.09, 0.06, 0.06, 0.05, 0.05, 0.09, 0.09, 0.07, 0.07, 0.06, 0.06, 0.04, 0.04, 0.05, 0.05];
@@ -660,6 +661,8 @@ export class Human {
     if (this.slot < 0) return;
     const f = HR.f[this.faction], M = f.meshes, s = this.slot, j = this.j;
     if (this.hidden) { this.writeZero(); return; }
+    // nobody's shoulder fills the screen: a body pressed into the first-person camera is skipped for that frame
+    if (G.state === 'play' && !G.camHideOff) { const c = G.camera.position; for (const k of NEARJ) if (j[k].distanceToSquared(c) < 0.25) { this.writeZero(); return; } }
     const rag = !!this.rag;
     if (rag) { // derive frames from particles
       _x.subVectors(j[J.SR], j[J.SL]); _y.subVectors(j[J.Ne], j[J.P]);

@@ -193,12 +193,21 @@ export async function makePBR(renderer, onStep) {
     o.r = lerp(0.6 + n * 0.08 + crack * 0.25 + b * 0.1, 0.92, sn); o.g = lerp(0.74 + n * 0.06 + crack * 0.2 + b * 0.1, 0.94, sn); o.b = lerp(0.82 + n * 0.05 + crack * 0.15, 0.97, sn);
     o.rough = lerp(0.06 + crack * 0.3, 0.7, sn); o.metal = 0;
   }, 1.2));
+  // board-formed cast concrete (texture spans 3 m): 1.5 x 0.6 m form panels with recessed seams and tie holes, a slight
+  // tone shift per pour, horizontal board grain, pores, and rain/rust run-off streaks; little low-frequency cloudiness.
   add('concrete', () => pbr(512, (u, v, o) => {
-    const n1 = fbm(u, v, 5, 4, 4, 71), n2 = fbm(u, v, 5, 14, 14, 72), fine = fbm(u, v, 3, 90, 90, 73);
-    const stk = sstep(0.5, 0.78, fbm(u, v, 4, 8, 8, 74)) * sstep(0.35, 0.7, n1);
-    o.h = 0.5 + (n2 - 0.5) * 0.22 + (fine - 0.5) * 0.09;
-    let a = 0.5 + (n1 - 0.5) * 0.14 + (n2 - 0.5) * 0.08; a *= 1 - stk * 0.1;
-    o.r = a * 1.02; o.g = a; o.b = a * 0.97; o.rough = 0.88; o.metal = 0;
+    const pu = u * 2, pv = v * 5, iu = Math.floor(pu), iv = Math.floor(pv), fu = pu - iu, fv = pv - iv;
+    const seamH = 1 - sstep(0.0, 0.016, Math.min(fv, 1 - fv)), seamV = 1 - sstep(0.0, 0.007, Math.min(fu, 1 - fu)), seam = Math.max(seamH, seamV);
+    const tone = VAL[PERM[(iu * 7 + iv * 13 + 5) & 255]] - 0.5;
+    let tie = 0; for (const cu of [0.25, 0.75]) tie = Math.max(tie, 1 - sstep(0.008, 0.015, Math.hypot((fu - cu) * 1.5, (fv - 0.5) * 0.6)));
+    const board = Math.pow(Math.abs(Math.sin((v * 20 + fbm(u, v, 2, 4, 4, 75) * 0.6) * Math.PI)), 18) * 0.5;
+    const [d1] = cell(u, v, 70, 76), pit = 1 - sstep(0.05, 0.12, d1);
+    const fine = fbm(u, v, 3, 128, 128, 73), low = fbm(u, v, 4, 3, 3, 71);
+    const stk = sstep(0.52, 0.8, fbm(u, v, 4, 26, 1.5, 74)) * (0.5 + 0.5 * sstep(0.3, 0.7, fbm(u, v, 3, 4, 2, 77)));
+    o.h = 0.55 + (fine - 0.5) * 0.1 - seam * 0.35 - tie * 0.6 - pit * 0.18 - board * 0.05;
+    let a = 0.47 + tone * 0.05 + (low - 0.5) * 0.05 + (fine - 0.5) * 0.06 - board * 0.025;
+    a *= (1 - seam * 0.35) * (1 - tie * 0.65) * (1 - pit * 0.25) * (1 - stk * 0.16);
+    o.r = a * 1.02 + stk * 0.012; o.g = a * 1.0 + stk * 0.006; o.b = a * 0.965; o.rough = 0.86 + seam * 0.08 - stk * 0.06; o.metal = 0;
   }, 1.7));
   const mkGun = (alb, met, seed) => pbr(512, (u, v, o) => {
     const f = fbm(u, v, 3, 128, 128, seed), n = fbm(u, v, 5, 6, 6, seed + 1), w = sstep(0.62, 0.75, fbm(u, v, 5, 12, 12, seed + 2));
