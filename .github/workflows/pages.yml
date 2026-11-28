@@ -1,0 +1,38 @@
+name: Deploy playable build to GitHub Pages
+# Every push to v6-sandman that touches the game rebuilds dist/index.html and publishes it as the only file of the
+# gh-pages branch (a fresh orphan commit each time, so the branch never accumulates 13 MB builds). Online at
+# https://anima720.github.io/out-in-the-cold/
+on:
+  push:
+    branches: [v6-sandman]
+    paths: ['src/**', 'assets/**', 'template.html', 'build.mjs', 'package.json', 'package-lock.json', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/v6-sandman'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && node build.mjs
+      - name: CPU checks before publishing
+        run: |
+          node tools/test_combat_logic.mjs
+          node tools/test_ragdoll.mjs
+      - name: Publish to gh-pages
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir site && cp dist/index.html site/index.html && touch site/.nojekyll
+          cd site && git init -q -b gh-pages && git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Deploy ${GITHUB_SHA::7} from v6-sandman"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
