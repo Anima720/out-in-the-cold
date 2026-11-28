@@ -21,6 +21,7 @@ import { M } from './mats.js';
 const GUN0 = GUN_PIVOT.clone();
 import { W } from './world.js';
 import { setIndoor, indoorScene } from './indoor.js';
+import { sendHelos, updateHelos, clearHelos, helosBusy } from './helo.js';
 import { INSIDE, IN_BLDG, ENTRY, route, walk, prep, Raider, visibleMate, mateCustom, goMate, placeMate } from './raider.js';
 export { prep, Raider, mateCustom, goMate, placeMate };
 import { assaultEvents, sendJuggernauts, JUGG_COUNT, updateAssault, clearAssault } from './assault.js';
@@ -28,6 +29,9 @@ import { startFinale, startWake, updateFinale, finaleCleanup } from './finale.js
 import { WP, giveIgla, resetWeapons, giveWeapon, WDEF } from './weapon.js';
 
 Object.assign(LINES, {
+  P5_TRUCK_08: ['TRUCK', "Two Hips, north! They're fast-roping in!", '北面，两架运输直升机！他们要索降！'],
+  P5_SAND_10: ['SANDMAN', "Rifles won't touch those birds — get on the DShK! RPG off the rack!", '步枪打不动那俩大家伙——上 DShK！架子上有 RPG！'],
+  P5_GRIN_16: ['GRINCH', "Scratch one Hip!", '打下一架！'],
   P5_GRIN_01: ['GRINCH', "Tell me that's the radar station. Tell me it's not another train.", '告诉我那是雷达站。别又是一列火车。'],
   P5_TRUCK_00: ['TRUCK', 'Old Soviet early-warning site. Dish on the roof looks intact.', '苏联时期的预警站。楼顶那口天线看着还完整。'],
   P5_SAND_02: ['SANDMAN', 'If it still talks, Price gets his intel. Move.', '只要它还能用，情报就能送到普莱斯手上。走。'],
@@ -247,7 +251,7 @@ export function clear5() {
   clearHumans(); clearVehicles(); clearFX(); clearNades();
   for (const r of Q.missiles) G.scene.remove(r.mesh);
   Q.missiles.length = 0; Q.wreck = null;
-  clearAssault(); finaleCleanup(); hideHint5();
+  clearAssault(); clearHelos(); finaleCleanup(); hideHint5();
   setDoor(1.62); setUplink(S.powered ? 'up' : 'off', 0);
   for (const c of CLAY) G.scene.remove(c.mesh); CLAY.length = 0;
   if (P.mounted) { P.mounted = false; WP.hidden = false; if (T.dshk) T.dshk.gloves.visible = false; }
@@ -276,6 +280,7 @@ function enterLevel5() {
 const STATION_IN = [[-7.85, 0.0, -4.85, 7.85, 4.15, 4.85], [-22.08, -0.1, 7.92, -15.92, 2.92, 13.08]];
 const STATION_WIN = [[-4.6, 1.58, -4.85, 1.7], [0, 1.58, -4.85, 1.7], [4.6, 1.58, -4.85, 1.7], [-4.6, 1.58, 4.85, 1.7], [4.6, 1.58, 4.85, 1.7], [0, 1.2, 4.85, 1.9],
   [-7.85, 1.58, 0, 1.7], [7.85, 1.58, 0, 1.7], [-19.3, 1.5, 13.07, 1.3], [-15.92, 1.1, 10.55, 1.6]];
+G.p5HeloDown = () => say('P5_GRIN_16', 0.8);
 G.leavePart5 = () => {
   if (G.lvl !== 5) return;
   setIndoor([]);
@@ -383,6 +388,7 @@ G.p5EnemyLimit = () => CAP5;
 // target head-count: busy from the first minute, rising with the upload; lighter while the Hind is the main threat
 function pressureTarget(P5) {
   if (P5.ph === 'hind' || P5.ph === 'igla') return P5.hindDown ? 0 : 8;
+  if (helosBusy()) return 7; // leave room for the men on the ropes
   if (P5.ph === 'dish') return 11;
   return P5.up < 25 ? 10 : P5.up < 50 ? 11 : P5.up < 70 ? 12 : 13;
 }
@@ -546,6 +552,7 @@ G.updatePart5 = (dt, rdt) => {
   updateMissiles(dt);
   updateClaymores(dt);
   updateAssault(dt, P5);
+  updateHelos(dt);
   if (Q.wreck) {
     Q.wreck.t += dt;
     if (Math.random() < 0.5) G.fx.smoke(Q.wreck.pos, { size: 2, grow: 5, life: 5, color: 0x1a1918, alpha: 0.55, vy: 2.5, wind: 1 });
@@ -616,8 +623,15 @@ G.updatePart5 = (dt, rdt) => {
         }
       } else Q.hold = 0;
     }
+    // ~58%, once the dish is back: two Mi-8s fast-rope a squad each outside the north fence (helo.js)
+    if (P5.dishDone && !P5.heloIn && P5.up >= 58) {
+      P5.heloIn = true;
+      sendHelos();
+      say('P5_TRUCK_08', 3.0); say('P5_SAND_10', 0.4);
+      after(3.5, () => HUD.toast('两架运输直升机从北面飞来——用楼顶 DShK 或 RPG 打它们'));
+    }
     // juggernaut at 70%
-    if (P5.dishDone && !P5.juggSpawned && P5.up >= 69.5) {
+    if (P5.dishDone && !P5.juggSpawned && P5.up >= 69.5 && !helosBusy()) {
       P5.juggSpawned = true; P5.rate = 0.35; P5.juggKills = 0;
       sendJuggernauts(); // three, on foot from the north; Truck calls them when the first reaches the gate (G.p5JuggNear)
       if (G.bark) after(1.0, () => G.bark('RU_08', new THREE.Vector3(0, 1, -40), true));
@@ -696,7 +710,7 @@ function iglaLock(dt) {
 function clearBattle() {
   for (const e of G.enemies) e.h.remove();
   G.enemies.length = 0; TOK.n = 0;
-  clearAssault(); clearNades();
+  clearAssault(); clearHelos(); clearNades();
   for (const r of Q.missiles) G.scene.remove(r.mesh); Q.missiles.length = 0;
   for (const c of CLAY) G.scene.remove(c.mesh); CLAY.length = 0;
   if (G.hind && !G.hind.crashing) G.hind.remove();

@@ -538,15 +538,17 @@ export function busy() { return !!WP.sw || WP.throwT >= 0 || WP.reloadT >= 0 || 
 
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _mz = new THREE.Vector3();
 
-function hitResult(hit, dir, dmg, force) {
+function hitResult(hit, dir, dmg, force, heavy = false) {
   if (!hit) return 0;
   const e = hit.ent;
   if (e && e.hurt) {
     G.stats.hits++;
-    const killed = e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point });
+    if (!heavy && e.armor && !e.faction) dmg *= e.armor;                 // vehicles: rifle rounds do a fraction; the DShK does full damage
+    if (e.isHelo && !heavy) { e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point }); G.fx.impact(hit.point, hit.normal, 'metal'); return 0; } // armour: sparks + hint, no hit marker
+    const killed = e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point, heavy });
     G.fx.impact(hit.point, hit.normal, e.faction ? 'flesh' : 'metal');
     if (e.faction === 'us') return 0;
-    if (e.faction || e.isSled || e.isHind) play(killed ? 'kill' : 'hit', { vol: 0.45, rev: 0, noSlow: true });
+    if (e.faction || e.isSled || e.isHind || (e.isHelo && heavy)) play(killed ? 'kill' : 'hit', { vol: 0.45, rev: 0, noSlow: true });
     return killed ? 2 : 1;
   }
   G.fx.impact(hit.point, hit.normal, hit.mat);
@@ -629,7 +631,7 @@ export function fireDShK(player) {
   const a = Math.random() * 6.28, m = Math.sqrt(Math.random()) * spread;
   _d.addScaledVector(_r, Math.cos(a) * m).addScaledVector(_u, Math.sin(a) * m).normalize();
   const hit = raycast(cam.position, _d, 900, null, { factionSkip: 'us', noCorpse: true });
-  const res = hitResult(hit, _d, 110, 16);
+  const res = hitResult(hit, _d, 110, 16, true);
   if (res && G.hud) G.hud.hitmarker(res === 2);
   Dk.pitch.localToWorld(_mz.copy(Dk.muzzleLocal));
   const end = hit ? hit.point : _o.copy(cam.position).addScaledVector(_d, 600);

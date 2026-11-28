@@ -8,6 +8,7 @@ import { requestToken, releaseToken, shootAtPlayer } from './ai.js';
 import { DECK } from './train.js';
 
 let MATS = null;
+export function vehMats() { return mats(); }
 function mats() {
   if (MATS) return MATS;
   MATS = {
@@ -69,7 +70,8 @@ export function updateRockets(dt) {
       const hb = rayBoxes(r.pos, _d, step, true), hg = rayGround(r.pos, _d, step);
       hit = hb && (!hg || hb.t < hg.t) ? hb : hg;
       if (!hit && r.owner !== 'player' && r.pos.distanceTo(P.eye) < 1.4) hit = { t: 0 };
-      if (r.owner === 'player') for (const s of G.sleds) { if (s.dead || !s.rayTest) continue; const h = s.rayTest(r.pos, _d, step); if (h && (!hit || h.t < hit.t)) { hit = h; s.hurt(900, _d); } }
+      if (r.owner === 'player') for (const s of G.sleds) { if (s.dead || !s.rayTest) continue; const h = s.rayTest(r.pos, _d, step); if (h && (!hit || h.t < hit.t)) { hit = h; s.hurt(1500, _d, 'body', 0, { heavy: true }); } }
+      if (r.owner === 'player' && G.helos) for (const s of G.helos) { if (s.dead) continue; const h = s.rayTest(r.pos, _d, step); if (h && (!hit || h.t < hit.t)) { hit = h; s.hurt(1700, _d, 'body', 0, { heavy: true }); } }
       if (r.owner === 'player' && !hit && G.humans) for (const h of G.humans) { if (!h.alive || h.faction === 'us') continue; if (h.j[J.P].distanceTo(r.pos) < 1.0) { hit = { t: 0 }; break; } }
     }
     if (hit || r.life > (r.home ? 12 : 6)) {
@@ -114,7 +116,7 @@ export class Sled {
   constructor(side, z, o = {}) {
     this.isSled = true; this.side = side; this.t = 0; this.phase = rr(0, 6);
     this.pos = new THREE.Vector3(side * rr(8, 12) * ((o.lane ?? 7.8) / 7.8), 0, z); this.vel = new THREE.Vector3(0, 0, z < 0 ? 4 : -13);
-    this.yaw = 0; this.pitch = 0; this.roll = 0; this.hp = 260; this.dead = false; this.deadT = 0;
+    this.yaw = 0; this.pitch = 0; this.roll = 0; this.hp = 560; this.armor = 0.65; this.dead = false; this.deadT = 0;
     this.offs = o.offs ?? rr(-5, 5); this.fireT = rr(1.5, 3); this.burst = 0; this.hasTok = false; this.lane = o.lane ?? 7.8;
     this.group = sledMesh(); G.scene.add(this.group);
     this.driver = new Human('ru'); this.driver.sit = { seat: new THREE.Vector3(), driver: true, barL: new THREE.Vector3(), barR: new THREE.Vector3() }; this.driver.hp = 60;

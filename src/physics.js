@@ -114,6 +114,7 @@ export function raycast(o, d, max, ignore = null, opts = {}) {
   if (hg) { best = hg; max = hg.t; }
   const lists = [G.humans, G.sleds];
   if (G.hind) lists.push([G.hind]);
+  if (G.helos && G.helos.length) lists.push(G.helos);
   for (const list of lists) for (const e of list) {
     if (e === ignore || !e.rayTest) continue;
     if (opts.noCorpse && e.alive === false) continue;

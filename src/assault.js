@@ -122,11 +122,11 @@ function suvMesh() {
 // ---------- kinds, seats, routes ----------
 // seat: [x, y, z (pelvis, local), facing (yaw offset), driver]
 const KIND = {
-  truck: { hp: 1500, v: 11, brake: 3, hl: 2.2, hw: 1.1, ax: 1.5, r: 6, box: [-1.25, 1.25, 0.2, 3.45, -4.3, 3.62], boom: [2.4, 9], snd: ['train', 0.5, 0.7],
+  truck: { hp: 2800, armor: 0.25, v: 11, brake: 3, hl: 2.2, hw: 1.1, ax: 1.5, r: 6, box: [-1.25, 1.25, 0.2, 3.45, -4.3, 3.62], boom: [2.4, 9], snd: ['train', 0.5, 0.7],
     seats: [[0.9, 2.2, 2.75, HP], [-0.9, 2.2, 2.75, -HP], [0.9, 2.2, 1.65, HP], [-0.9, 2.2, 1.65, -HP], [0.9, 2.2, 0.55, HP], [-0.9, 2.2, 0.55, -HP]] },
-  suv: { hp: 650, v: 13, brake: 4.5, hl: 1.5, hw: 0.85, ax: 1.5, r: 3.4, box: [-1.0, 1.0, 0.2, 1.9, -2.5, 2.42], boom: [1.9, 7.5], snd: ['train', 0.4, 1.2], bars: [[-0.58, 1.12, -0.6], [-0.26, 1.12, -0.6]],
+  suv: { hp: 1600, armor: 0.35, v: 13, brake: 4.5, hl: 1.5, hw: 0.85, ax: 1.5, r: 3.4, box: [-1.0, 1.0, 0.2, 1.9, -2.5, 2.42], boom: [1.9, 7.5], snd: ['train', 0.4, 1.2], bars: [[-0.58, 1.12, -0.6], [-0.26, 1.12, -0.6]],
     seats: [[-0.42, 0.88, -0.08, 0, 1], [0.42, 0.88, -0.08, 0], [-0.42, 0.88, 0.86, 0], [0.42, 0.88, 0.86, 0]] },
-  sled: { hp: 240, v: 17, brake: 6, hl: 1.0, hw: 0.4, ax: 0.5, r: 2.4, box: [-0.6, 0.6, 0.2, 1.3, -1.6, 1.4], boom: [1.4, 6], snd: ['sled', 0.8, 1.1], bars: [[-0.3, 1.06, -0.36], [0.3, 1.06, -0.36]],
+  sled: { hp: 520, armor: 0.65, v: 17, brake: 6, hl: 1.0, hw: 0.4, ax: 0.5, r: 2.4, box: [-0.6, 0.6, 0.2, 1.3, -1.6, 1.4], boom: [1.4, 6], snd: ['sled', 0.8, 1.1], bars: [[-0.3, 1.06, -0.36], [0.3, 1.06, -0.36]],
     seats: [[0, 0.98, 0.14, 0, 1], [0, 1.05, 0.78, 0]] },
 };
 // Nine pairwise-disjoint lanes (points = rear-axle track; the last segment is the parking heading, axis-aligned for exact
@@ -157,7 +157,7 @@ class Charger {
     this.curve = new THREE.CatmullRomCurve3(R.pts.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
     this.L = this.curve.getLength(); this.s = 0; this.vmax = o.speed || k.v; this.v = this.vmax * 0.85;
     this.pos = new THREE.Vector3(); this.tan = new THREE.Vector3(0, 0, -1); this.yaw = 0; this.pitch = 0; this.roll = 0; this.bob = rr(0, 6);
-    this.hp = k.hp; this.dead = false; this.arrived = false; this.removed = false; this.at = 0; this.col = []; this.pax = [];
+    this.hp = k.hp; this.armor = k.armor; this.dead = false; this.arrived = false; this.removed = false; this.at = 0; this.col = []; this.pax = [];
     this.driver = null; this.gunner = null; this.toast = o.toast || null;
     this.group = kind === 'truck' ? truckMesh() : kind === 'suv' ? suvMesh() : sledMesh(); G.scene.add(this.group);
     this.gate = this.group.userData.gate || null; this.doors = this.group.userData.doors || null;
@@ -404,7 +404,7 @@ function paxStep(r, dt) {
   }
 }
 // back to the normal Raider AI: run for yard cover (or, for the Juggernaut, round the truck and at the player)
-function handover(r) {
+export function handover(r) {
   const h = r.h, d = r.ride;
   d.st = 'done'; delete r.update;
   h.noCrowd = false; h.sit = null; h.vel.set(0, 0, 0); h.crouchT = 0; h.grounded = true; h.pos.y = ground5(h.pos.x, h.pos.z);
