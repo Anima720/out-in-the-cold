@@ -21,7 +21,7 @@ import { M } from './mats.js';
 const GUN0 = GUN_PIVOT.clone();
 import { W } from './world.js';
 import { setIndoor, indoorScene } from './indoor.js';
-import { sendHelos, updateHelos, clearHelos, helosBusy } from './helo.js';
+import { sendHelos, updateHelos, clearHelos, helosBusy, prewarmHelo } from './helo.js';
 import { INSIDE, IN_BLDG, ENTRY, route, walk, prep, Raider, visibleMate, mateCustom, goMate, placeMate } from './raider.js';
 export { prep, Raider, mateCustom, goMate, placeMate };
 import { assaultEvents, sendJuggernauts, JUGG_COUNT, updateAssault, clearAssault } from './assault.js';
@@ -269,6 +269,7 @@ function enterLevel5() {
   for (const c of T.cars) c.group.visible = false;
   if (T.wheels) T.wheels.visible = false;
   buildStation();
+  prewarmHelo();
   if (T.dshk) { T.dshk.unglue(); GUN_PIVOT.copy(S.mgPivot); T.dshk.yaw.position.copy(GUN_PIVOT); T.dshk.yaw.rotation.y = 0; T.dshk.pitch.rotation.x = 0; T.dshk.yaw.visible = true; }
   G.mg5 = true;
   stationColliders();

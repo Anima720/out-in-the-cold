@@ -240,8 +240,24 @@ function tick(rdt, render) {
       r.clear(); r.render(G.scene, G.camera);
       if (!WP.hidden && G.state === 'play' && P.alive) renderViewmodel(r);
     }
+    warmShaders();
   }
   endFrame();
+}
+// Shader warm-up: once a level is in, compile every material in the scene graph (set pieces that are still hidden, vehicle
+// and helicopter paint, blast sprites) behind the fade-in, so the first rocket or rotor does not hitch on Windows/ANGLE.
+let warmLvl = -1;
+function warmShaders() {
+  if (G.state !== 'play' || G.lvl === warmLvl) return;
+  warmLvl = G.lvl;
+  const r = G.renderer, prev = r.getRenderTarget();
+  try {
+    // with post-processing the scene is drawn into a float target (linear output, no tone mapping): the program variant
+    // depends on that, so compile against the same kind of target or the warm-up builds programs nobody uses
+    if (PP.composer && PP.scene && PP.scene.rt) r.setRenderTarget(PP.scene.rt);
+    if (r.compileAsync && r.extensions.has('KHR_parallel_shader_compile')) r.compileAsync(G.scene, G.camera).catch(() => {}); else r.compile(G.scene, G.camera);
+  } catch (e) { /* best effort */ }
+  r.setRenderTarget(prev);
 }
 
 let last = performance.now();

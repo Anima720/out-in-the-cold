@@ -245,7 +245,7 @@ export class Sled {
 }
 
 // ---------- Mi-24 "Hind" ----------
-function hindMesh() {
+export function hindMesh() {
   const m = mats();
   const g = new THREE.Group();
   const b = new Builder();

@@ -4,7 +4,7 @@
 // A transport that loses its hp autorotates down in a smoking spin and burns; men still high on a rope fall with it.
 import { G, THREE, rr, clamp, damp, lerp, smooth, angDiff, fwdYaw, yawOf } from './core.js';
 import { Builder, mat4, rbox } from './geom.js';
-import { vehMats, explodeAt } from './vehicles.js';
+import { vehMats, explodeAt, hindMesh } from './vehicles.js';
 import { raySphere } from './physics.js';
 import { play, loop } from './audio.js';
 import { HUD } from './hud.js';
@@ -72,6 +72,15 @@ function mi8Mesh() {
 // rope anchors (local): beam over the side door, and the clamshell sill
 const ANCH = [V(1.55, 0.95, -2.1), V(0, -1.05, 3.85)];
 const ROPE_MAT = new THREE.MeshStandardMaterial({ color: 0x2a2620, roughness: 0.95 });
+// A hidden Mi-8 (with a rope) sits in the scene graph from the start of the level so the shader warm-up compiles its
+// paint, glazing and rotor blur under the station's lighting; otherwise the first frame they appear in would hitch.
+export function prewarmHelo() {
+  if (HE.tpl) { if (!HE.tpl.parent) G.scene.add(HE.tpl); return; }
+  HE.tpl = mi8Mesh(); HE.tpl.visible = false;
+  HE.tpl.add(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 6), ROPE_MAT));
+  HE.tpl.add(hindMesh()); // the Hind's gun run comes at 80%: same reason
+  G.scene.add(HE.tpl);
+}
 
 class TroopHelo {
   constructor(o) {
