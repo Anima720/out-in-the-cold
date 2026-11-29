@@ -77,9 +77,8 @@ async function boot() {
 function setQuality(name) {
   const q = QUALITY[name]; if (!q) return;
   Q = q; lsSet('tiema_q', name);
-  G.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, q.dpr));
-  G.renderer.setSize(innerWidth, innerHeight, false);
-  applyPost(q); resizePost(G.renderer);
+  DYN.s = 1; DYN.cool = 0;
+  applyPost(q); applyRes();
   if (G.renderer.shadowMap.enabled !== q.shadows) {
     G.renderer.shadowMap.enabled = q.shadows; W.sun.castShadow = q.shadows;
     G.scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; }); });
@@ -260,10 +259,33 @@ function warmShaders() {
   r.setRenderTarget(prev);
 }
 
+// Dynamic resolution: when play sits under ~42 fps for a few seconds, draw fewer pixels (down to 65 %), and climb back
+// once there is headroom. Off under automation (fixed-size captures) and while paused / hidden.
+const DYN = { acc: 0, n: 0, t: 0, s: 1, cool: 0 }; window.__dyn = DYN;
+function dynRes(raw) {
+  if (navigator.webdriver || window.__freeze || G.state !== 'play' || G.paused || document.hidden || raw > 1) { DYN.acc = DYN.n = DYN.t = 0; return; }
+  raw = Math.min(raw, 0.1); // one hitch (a shader, a GC) should not count as a slow second
+  DYN.acc += raw; DYN.n++; DYN.t += raw; DYN.cool -= raw;
+  if (DYN.t < 2.5) return;
+  const avg = DYN.acc / DYN.n; DYN.acc = DYN.n = DYN.t = 0;
+  let s = DYN.s;
+  if (avg > 1 / 42) { s = Math.max(0.65, s - (avg > 1 / 30 ? 0.15 : 0.1)); DYN.cool = 12; }
+  else if (avg < 1 / 56 && s < 1 && DYN.cool <= 0) s = Math.min(1, s + 0.05);
+  if (Math.abs(s - DYN.s) > 1e-3) { DYN.s = s; applyRes(); }
+}
+function applyRes() {
+  const r = G.renderer;
+  r.setPixelRatio(Math.min(devicePixelRatio || 1, Q.dpr) * DYN.s);
+  r.setSize(innerWidth, innerHeight, false);
+  onResize(); resizePost(r);
+}
+
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  let rdt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+  const raw = Math.max(0, (now - last) / 1000);
+  let rdt = Math.min(0.05, raw); last = now;
+  dynRes(raw);
   if (window.__freeze) rdt = 0;
   G.real += rdt;
   try { tick(rdt, true); window.__frames = (window.__frames || 0) + 1; }

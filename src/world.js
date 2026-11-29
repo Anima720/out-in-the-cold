@@ -220,7 +220,7 @@ function makeSnow(count) {
   geo.setAttribute('aRnd', new THREE.BufferAttribute(rnd, 1));
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false,
-    uniforms: { uOffset: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uBox: { value: box }, uSize: { value: 0.09 }, uPx: { value: innerHeight }, uAlpha: { value: 0.9 }, ...IN.u },
+    uniforms: { uOffset: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uBox: { value: box }, uSize: { value: 0.09 }, uPx: { value: innerHeight * (G.renderer ? G.renderer.getPixelRatio() : 1) }, uAlpha: { value: 0.9 }, ...IN.u },
     vertexShader: `
       uniform vec3 uOffset; uniform vec3 uCam; uniform vec3 uBox; uniform float uSize; uniform float uPx;
       attribute float aRnd; varying float vA;${IN_GLSL}
@@ -616,5 +616,5 @@ export function onResize() {
   const r = G.renderer; if (!r) return;
   r.setSize(innerWidth, innerHeight, false);
   G.camera.aspect = innerWidth / innerHeight; G.camera.updateProjectionMatrix();
-  if (W.snow) W.snow.material.uniforms.uPx.value = innerHeight;
+  if (W.snow) W.snow.material.uniforms.uPx.value = innerHeight * r.getPixelRatio(); // gl_PointSize is in buffer pixels
 }
