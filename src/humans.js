@@ -3,6 +3,7 @@ import { TEX, triUV, mat4, rbox } from './geom.js';
 import { TX } from './mats.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { raySegment, raySphere, groundY } from './physics.js';
+import { initAvatars, makeAvatar } from './avatars.js';
 
 // joints
 const NEARJ = [0, 1, 2, 3, 4, 5, 6]; // head, neck, pelvis, shoulders, elbows
@@ -16,7 +17,7 @@ const BONES = [
   [J.AL, J.TL], [J.AR, J.TR], [J.KL, J.TL], [J.KR, J.TR], [J.W0, J.W1],
 ];
 const MINS = [[J.HL, J.SL, 0.2], [J.HR, J.SR, 0.2], [J.AL, J.HPL, 0.32], [J.AR, J.HPR, 0.32], [J.KL, J.KR, 0.14], [J.AL, J.AR, 0.12], [J.Hc, J.HPL, 0.62], [J.Hc, J.HPR, 0.62], [J.HL, J.P, 0.12], [J.HR, J.P, 0.12]];
-const L_UA = 0.29, L_FA = 0.27, L_TH = 0.44, L_SH = 0.44;
+const L_UA = 0.29, L_FA = 0.27, L_TH = 0.425, L_SH = 0.425; // legs near the skinned soldiers' proportions (0.40 each), standing knees a little bent
 export const MW = 0.3, MS = 0.42, MD = 0.85; // melee timing: wind-up end, strike (hit) time, end
 
 // ---------- part geometry ----------
@@ -355,10 +356,13 @@ function faction(name) {
 }
 
 const PAIRS = ['uarm', 'farm', 'hand', 'thigh', 'shin', 'foot'];
+let AVN = 0; // next avatar variant for an ordinary soldier
+const AVHEAD = { head_helmet: 'mm03', head_sand: 'mm03', head_truck: 'mm01', head_grinch: 'mm04', head_cap: 'mm04' }; // Delta faces
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export const HR = { f: {} };
 export function initHumans() {
+  initAvatars();
   for (const [name, cap] of [['ru', 72], ['us', 4], ['jg', 3], ['kr', 2]]) {
     const { P, mat } = faction(name);
     const meshes = {};
@@ -446,10 +450,14 @@ export class Human {
     this.deadT = 0; this.carIdx = -1; this.invuln = !!opts.invuln;
     this.firstPose = true;
     this.gunKind = opts.gunKind || null; this.meleeT = -1; this.meleeKind = 'butt'; this.downed = false; this.down = null; this.dropM = null;
+    // skinned soldier (avatars.js) for ordinary Russians and the Delta team; special characters keep their built bodies
+    const avv = fname === 'ru' && !opts.head ? AVN++ : fname === 'us' ? AVHEAD[this.headPart] : undefined;
+    if (avv !== undefined && !opts.noAvatar) { this.av = makeAvatar(avv, fname); if (this.av) this.writeZero(); }
     G.humans.push(this);
   }
   remove() {
     const f = HR.f[this.faction];
+    if (this.av) { this.av.dispose(); this.av = null; }
     this.writeZero();
     if (this.slot >= 0) { f.used.delete(this.slot); f.free.push(this.slot); f.free.sort((a, b) => b - a); fitCount(f); } // lowest slot is reused first
     this.slot = -1;
@@ -667,6 +675,7 @@ export class Human {
   render() {
     if (this.slot < 0) return;
     const f = HR.f[this.faction], M = f.meshes, s = this.slot, j = this.j;
+    if (this.av) this.av.mesh.visible = false;
     if (this.hidden) { this.writeZero(); return; }
     // nobody's shoulder fills the screen: a body pressed into the first-person camera is skipped for that frame
     if (G.state === 'play' && !G.camHideOff) { const c = G.camera.position; for (const k of NEARJ) if (j[k].distanceToSquared(c) < 0.25) { this.writeZero(); return; } }
@@ -677,6 +686,8 @@ export class Human {
       this.headFwd.copy(this.bodyFwd);
     }
     const bf = this.bodyFwd;
+    if (this.av) { this.av.mesh.visible = true; this.av.set(j, this.headFwd); }
+    else {
     M[this.torsoPart || 'torso'].setMatrixAt(s, segMatrix(j[J.P], j[J.Ne], bf));
     M[this.headPart].setMatrixAt(s, segMatrix(j[J.Ne], j[J.Hc], this.headFwd));
     const pr = (part, side, A, B, ref) => M[part].setMatrixAt(s * 2 + side, segMatrix(A, B, ref));
@@ -688,6 +699,7 @@ export class Human {
     pr('shin', 0, j[J.KL], j[J.AL], bf); pr('shin', 1, j[J.KR], j[J.AR], bf);
     _fw.subVectors(j[J.KL], j[J.AL]); pr('foot', 0, j[J.AL], j[J.TL], _fw);
     _fw.subVectors(j[J.KR], j[J.AR]); pr('foot', 1, j[J.AR], j[J.TR], _fw);
+    }
     // primary gun (by gunKind; a downed man's primary lies beside him at dropM) + sidearm + knife
     const gp = this.gunKind && M[GPART[this.gunKind]] ? GPART[this.gunKind] : 'rifle';
     const dropped = this.sidearm && this.dropM, showP = !this.noWeapon && !this.weaponGone && (!this.sidearm || dropped);

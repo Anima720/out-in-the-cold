@@ -15,7 +15,12 @@ const mus = {};
 if (fs.existsSync('assets/music')) for (const f of fs.readdirSync('assets/music')) if (f.endsWith('.mp3')) mus[f.replace('.mp3', '')] = fs.readFileSync('assets/music/' + f).toString('base64');
 const sfx = {}; // recorded one-shots (CC0), see assets/sfx/README.md
 if (fs.existsSync('assets/sfx')) for (const f of fs.readdirSync('assets/sfx')) if (f.endsWith('.mp3')) sfx[f.replace('.mp3', '')] = fs.readFileSync('assets/sfx/' + f).toString('base64');
-const html = tpl.replace('/*VO*/', () => 'window.__VO=' + JSON.stringify(vo) + ';window.__MUSIC=' + JSON.stringify(mus) + ';window.__SFX=' + JSON.stringify(sfx) + ';').replace('/*SCRIPT*/', () => js);
+const av = {}; // skinned soldier avatars (Rocketbox, MIT), see tools/make_avatars.py
+if (fs.existsSync('assets/avatars')) for (const f of fs.readdirSync('assets/avatars')) if (f.endsWith('.json')) {
+  const n = f.replace('.json', ''), rd = (s) => fs.readFileSync(`assets/avatars/${n}${s}`).toString('base64');
+  av[n] = { mesh: fs.readFileSync(`assets/avatars/${f}`, 'utf8'), c: rd('_c.jpg'), n: rd('_n.jpg'), m: rd('_m.jpg') };
+}
+const html = tpl.replace('/*VO*/', () => 'window.__VO=' + JSON.stringify(vo) + ';window.__MUSIC=' + JSON.stringify(mus) + ';window.__SFX=' + JSON.stringify(sfx) + ';window.__AV=' + JSON.stringify(av) + ';').replace('/*SCRIPT*/', () => js);
 fs.mkdirSync('dist', { recursive: true });
 fs.writeFileSync('dist/index.html', html);
 console.log('built dist/index.html', (html.length / 1024).toFixed(0) + ' KB');

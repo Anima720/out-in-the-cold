@@ -88,6 +88,7 @@ URL 参数：`?q=low|medium|high` 画质，`?god=1` 无敌。难度（新兵 / �
 - 部分材质/光照思路参考 [wquguru/fable52-fps-repro](https://github.com/wquguru/fable52-fps-repro)（MIT），源码里有注明
 - 战役配乐由 Gemini 生成；配音由 ElevenLabs 生成的原创声音
 - 第一人称手部网格：WebXR Input Profiles 的 generic-hand（© 2019 Amazon，MIT 许可，见 `assets/hand/LICENSE.md`），npm 包 `@webxr-input-profiles/assets`
+- 士兵人物模型：Microsoft Rocketbox 人物库的 Military_Male_01/03/04（© 2020 Microsoft，MIT 许可，见 `assets/avatars/LICENSE.md`），由 `tools/avatar_convert.js` + `tools/make_avatars.py` 转换
 - 枪声与换弹声：The Free Firearm Sound Library（Still North Media / Ben Jaszczak，CC0 1.0），镜像 https://github.com/buddingmonkey/FreeFirearmsSFXLibrary ；具体用到哪些音轨见 `assets/sfx/README.md`
 - `assets/music/END_CREDITS.mp3` 是 Hans Zimmer & Lorne Balfe 的《Opening Credits》（《使命召唤：现代战争 2》原声），属于商业版权音乐；本版本按作者决定保留。
 - 本作为粉丝自制、非商业、非官方作品；《使命召唤》及相关角色版权归 Activision 所有
