@@ -96,7 +96,7 @@ async def main(names):
                   window.__reviewHindProof=()=>{
                     const G=__G,T=__THREE,h=G.hind,r=__reviewRocket;G.scene.updateMatrixWorld(true);G.camera.updateMatrixWorld(true);
                     const origin=G.camera.position,ray=new T.Raycaster(),inHind=o=>{for(;o;o=o.parent)if(o===h.group)return true;return false;};
-                    const solid=hit=>{for(let o=hit.object;o;o=o.parent)if(!o.visible)return false;
+                    const solid=hit=>{for(let o=hit.object;o;o=o.parent){if(!o.visible)return false;if(__T.dshk&&o===__T.dshk.root)return false;} // the player's own gun is not scenery
                       const m=Array.isArray(hit.object.material)?hit.object.material[hit.face?.materialIndex||0]:hit.object.material;
                       return !!m&&m.visible!==false&&m.depthWrite!==false&&(m.opacity??1)>=.85;};
                     const first=(v,far)=>{ray.set(origin,v.clone().sub(origin).normalize());ray.near=.05;ray.far=far;
