@@ -133,7 +133,9 @@ const _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quatern
 FX.flash = (pos, color = 0xffb060, I = 30, dist = 16, dur = 0.06) => {
   let best = FX.lights[0];
   for (const L of FX.lights) if (L.t >= L.max) { best = L; break; }
-  best.l.position.copy(pos); best.l.color.set(color); best.l.distance = dist; best.I = I; best.t = 0; best.max = dur; best.l.intensity = I;
+  // daylight exposure swallows a muzzle flash's spill: full strength in the mine and at night, about half under a bright sun
+  const sun = G.sunI ?? 0, k = clamp(1.2 - (sun / 1.9) * 0.8, 0.45, 1);
+  best.l.position.copy(pos); best.l.color.set(color); best.l.distance = dist; best.I = I * k; best.t = 0; best.max = dur; best.l.intensity = I * k;
 };
 
 FX.smoke = (pos, o = {}) => {
@@ -142,13 +144,13 @@ FX.smoke = (pos, o = {}) => {
     { life: o.life || 2, size: o.size || 0.6, grow: o.grow || 3, c, alpha: o.alpha ?? 0.45, drag: o.drag ?? 0.6, wind: o.wind ?? 1, fadeIn: 0.08, rv: rr(-0.6, 0.6) });
 };
 
-FX.muzzle = (pos, dir, scale = 1) => {
+FX.muzzle = (pos, dir, scale = 1, smoke = 1) => {
   for (let i = 0; i < 3; i++) {
     const s = rr(0.18, 0.32) * scale;
     FX.add.spawn(pos.x + dir.x * i * 0.12 * scale, pos.y + dir.y * i * 0.12 * scale, pos.z + dir.z * i * 0.12 * scale, dir.x * 3, dir.y * 3, dir.z * 3,
       { life: 0.05, size: s, c: [1, 0.75, 0.4], alpha: 1, drag: 8 });
   }
-  FX.alpha.spawn(pos.x, pos.y, pos.z, dir.x * 1.5, dir.y * 1.5 + 0.3, dir.z * 1.5, { life: 0.7, size: 0.15 * scale, grow: 5, c: [0.75, 0.75, 0.75], alpha: 0.25, drag: 2, wind: 0.7 });
+  if (smoke > 0) FX.alpha.spawn(pos.x, pos.y, pos.z, dir.x * 1.5, dir.y * 1.5 + 0.3, dir.z * 1.5, { life: 0.7, size: 0.15 * scale, grow: 5 * Math.min(1, smoke + 0.3), c: [0.75, 0.75, 0.75], alpha: 0.25 * smoke, drag: 2, wind: 0.7 });
 };
 
 FX.tracer = (from, to, o = {}) => {

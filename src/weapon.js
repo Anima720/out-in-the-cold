@@ -636,8 +636,8 @@ export function fireDShK(player) {
   Dk.pitch.localToWorld(_mz.copy(Dk.muzzleLocal));
   const end = hit ? hit.point : _o.copy(cam.position).addScaledVector(_d, 600);
   if (W.shotN % 2 === 0) G.fx.tracer(_mz, end, { start: 1, width: 0.045, speed: 520, len: 5 });
-  G.fx.muzzle(_mz, _d, 2.2);
-  G.fx.flash(_mz, 0xffa050, 26, 12, 0.06);
+  G.fx.muzzle(_mz, _d, 2.2, W.shotN % 2 ? 0 : 0.4); // a 10-round-a-second gun: thin smoke every other shot, or the wind folds it back over the sights
+  G.fx.flash(_mz, 0xffa050, 14, 9, 0.05);
   W.bloom = Math.min(1, W.bloom + 0.12);
   player.recoil(0.006 + Math.random() * 0.004, (Math.random() - 0.5) * 0.008);
   player.addShake(0.05);

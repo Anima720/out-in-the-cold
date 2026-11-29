@@ -551,6 +551,7 @@ export function buildGorge() {
 }
 
 export function updateWorld(dt) {
+  G.sunI = W.sun ? W.sun.intensity : 1.6; // read by FX.flash (daylight exposure)
   W.root.visible = !G.groundFn;
   if (!G.groundFn) { W.root.position.z = G.s; updateChunks(); }
   // fog

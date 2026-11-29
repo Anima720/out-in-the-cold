@@ -3,6 +3,7 @@ import { Builder, TEX, mat4, labelTex, canvasTex } from './geom.js';
 import { M } from './mats.js';
 import { addBox, groundY, gorge } from './physics.js';
 import { J } from './humans.js';
+import { hand, gloveMats } from './hands.js';
 
 export const DECK = 1.45, ORE = 1.62, WALL = 2.62;
 
@@ -395,34 +396,76 @@ function buildGunCar(b, c) {
   addBox(-0.25, DECK, GUN_PIVOT.z - 0.25, 0.25, DECK + 0.8, GUN_PIVOT.z + 0.25, 'metal');
 }
 
-// DShK heavy MG on a pivot (yaw group -> pitch group -> gun)
+// DShK heavy MG on a pivot (yaw group -> pitch group -> gun). Pitch space: pivot at the origin, muzzle toward -Z,
+// spade grips at z 0.48, the gunner's eye at (0, 0.2, 0.92).
 export function buildDShK() {
   const m = mats();
   const yaw = new THREE.Group(); yaw.position.copy(GUN_PIVOT);
   const pitch = new THREE.Group(); yaw.add(pitch);
   const b = new Builder();
-  const k = 0x26292a, olive = 0x4a5236;
-  b.cyl(0, -0.45, 0, 0.07, 0.07, 0.5, 'dark', k, 0, 0, 0, 8);
-  b.boxC(0, -0.15, 0.05, 0.36, 0.08, 0.36, 'dark', k);
-  b.boxC(0, 0.0, 0.1, 0.16, 0.2, 0.6, 'dark', 0x2f3332);          // receiver
-  b.boxC(0, 0.11, 0.05, 0.12, 0.04, 0.4, 'dark', 0x3a3e3c);
-  b.cyl(0, 0.0, -0.55, 0.034, 0.034, 1.15, 'dark', 0x1e2020, Math.PI / 2, 0, 0, 8); // barrel
-  for (let i = 0; i < 9; i++) b.cyl(0, 0.0, -0.28 - i * 0.055, 0.055, 0.055, 0.025, 'dark', 0x2a2d2d, Math.PI / 2, 0, 0, 10);
-  b.cyl(0, 0.0, -1.16, 0.06, 0.05, 0.14, 'dark', 0x1a1c1c, Math.PI / 2, 0, 0, 10);
-  b.boxC(0, 0.09, -1.02, 0.015, 0.1, 0.02, 'dark', k);             // front post
-  b.add(new THREE.TorusGeometry(0.075, 0.006, 6, 18), 'dark', k, mat4(0, 0.17, -0.12));
-  b.boxC(0, 0.11, -0.12, 0.01, 0.06, 0.01, 'dark', k);
-  for (const sx of [-0.09, 0.09]) b.boxC(sx, -0.02, 0.48, 0.035, 0.16, 0.035, 'dark', 0x1f1f1f, -0.2, 0, 0); // spade grips
-  b.boxC(0, -0.02, 0.43, 0.2, 0.03, 0.03, 'dark', k);
-  b.boxC(-0.2, -0.04, 0.06, 0.16, 0.22, 0.32, 'paint', olive);     // ammo can
-  b.boxC(-0.11, 0.06, 0.06, 0.05, 0.03, 0.2, 'dark', 0x8a7a3a);    // belt
+  const k = 0x26292a, olive = 0x4a5236, H = Math.PI / 2;
+  // cradle and mount
+  b.cyl(0, -0.45, 0, 0.07, 0.07, 0.5, 'dark', k, 0, 0, 0, 10);
+  b.boxC(0, -0.15, 0.05, 0.36, 0.08, 0.36, 'dark', k, 0, 0, 0, 0.012);
+  for (const sx of [-0.1, 0.1]) b.boxC(sx, -0.1, 0.06, 0.03, 0.1, 0.3, 'gun', 0, 0, 0, 0, 0.006);       // cradle cheeks
+  b.cyl(0, -0.085, 0.05, 0.022, 0.022, 0.24, 'gun', 0, 0, 0, H, 10);                                     // trunnion pin
+  // receiver: body, hinged top cover, back plate, cocking handle
+  b.boxC(0, 0.0, 0.1, 0.16, 0.2, 0.6, 'gun', 0, 0, 0, 0, 0.008);
+  b.boxC(0, 0.112, 0.07, 0.152, 0.026, 0.46, 'gun', 0, 0, 0, 0, 0.006);
+  for (let i = 0; i < 4; i++) b.boxC(0, 0.127, -0.08 + i * 0.1, 0.12, 0.006, 0.012, 'gun', 0, 0, 0, 0, 0.002); // cover stiffeners
+  b.cyl(0, 0.104, -0.16, 0.014, 0.014, 0.17, 'gun', 0, 0, 0, H, 10);                                    // cover hinge
+  b.boxC(0, 0.142, -0.1, 0.05, 0.03, 0.05, 'gun', 0, 0, 0, 0, 0.004);                                   // rear leaf sight
+  b.boxC(0, -0.03, 0.41, 0.15, 0.17, 0.04, 'gun', 0, 0, 0, 0, 0.012);                                    // back plate
+  b.boxC(0.087, -0.03, 0.02, 0.016, 0.03, 0.2, 'gun', 0, 0, 0, 0, 0.004);                                // charging slide
+  b.cyl(0.11, -0.03, 0.12, 0.016, 0.016, 0.05, 'poly', 0, 0, 0, H, 10);                                  // its knob
+  for (let i = 0; i < 5; i++) b.cyl(-0.081, 0.02, -0.12 + i * 0.07, 0.006, 0.006, 0.004, 'gun', 0, 0, 0, H, 8); // rivets
+  // barrel: radiator fins on the rear half, carrying handle, gas cylinder underneath, slotted muzzle brake
+  b.cyl(0, 0.0, -0.62, 0.032, 0.032, 1.0, 'gunW', 0, H, 0, 0, 12);
+  for (let i = 0; i < 14; i++) b.cyl(0, 0.0, -0.24 - i * 0.04, 0.054, 0.054, 0.012, 'gunW', 0, H, 0, 0, 14);
+  b.cyl(0, 0.0, -0.215, 0.046, 0.046, 0.04, 'gun', 0, H, 0, 0, 14);                                    // barrel nut
+  for (const z of [-0.5, -0.66]) b.boxC(0, 0.07, z, 0.018, 0.08, 0.018, 'gun', 0, 0, 0, 0, 0.004);     // handle posts
+  b.cyl(0, 0.11, -0.58, 0.014, 0.014, 0.22, 'poly', 0, H, 0, 0, 10);                                   // handle grip
+  b.cyl(0, -0.068, -0.52, 0.021, 0.021, 0.66, 'gun', 0, H, 0, 0, 10);                                  // gas cylinder
+  b.boxC(0, -0.036, -0.86, 0.045, 0.075, 0.05, 'gun', 0, 0, 0, 0, 0.006);                               // gas block
+  b.cyl(0, 0.0, -1.165, 0.05, 0.05, 0.13, 'gun', 0, H, 0, 0, 14);                                      // muzzle brake
+  for (const sx of [-1, 1]) for (const z of [-1.135, -1.18]) b.boxC(sx * 0.044, 0, z, 0.016, 0.05, 0.022, 'dark', 0x0b0c0c);
+  b.boxC(0, 0.07, -1.02, 0.03, 0.05, 0.03, 'gun', 0, 0, 0, 0, 0.004);                                   // front sight base
+  b.boxC(0, 0.11, -1.02, 0.008, 0.05, 0.008, 'dark', k);                                                // front post
+  // anti-aircraft ring sight with its web
+  b.add(new THREE.TorusGeometry(0.075, 0.005, 6, 28), 'gun', 0, mat4(0, 0.17, -0.12));
+  b.add(new THREE.TorusGeometry(0.038, 0.003, 6, 22), 'gun', 0, mat4(0, 0.17, -0.12));
+  b.boxC(0, 0.17, -0.12, 0.15, 0.003, 0.003, 'gun'); b.boxC(0, 0.17, -0.12, 0.003, 0.15, 0.003, 'gun');
+  b.boxC(0, 0.12, -0.12, 0.012, 0.05, 0.012, 'gun', 0, 0, 0, 0, 0.003);
+  // spade grips and the butterfly trigger the thumbs press
+  for (const sx of [-0.09, 0.09]) {
+    b.cyl(sx, -0.02, 0.48, 0.017, 0.019, 0.16, 'poly', 0, -0.2, 0, 0, 12);
+    b.boxC(sx, -0.11, 0.462, 0.04, 0.02, 0.05, 'gun', 0, -0.2, 0, 0, 0.004);
+    b.boxC(sx, 0.07, 0.5, 0.04, 0.02, 0.05, 'gun', 0, -0.2, 0, 0, 0.004);
+  }
+  b.boxC(0, -0.02, 0.43, 0.2, 0.03, 0.03, 'gun', 0, 0, 0, 0, 0.006);
+  b.boxC(0, 0.05, 0.463, 0.085, 0.032, 0.012, 'gun', 0, -0.2, 0, 0, 0.004);                                 // butterfly
+  // ammunition can on the left; the belt rises into the feed with brass showing
+  b.boxC(-0.2, -0.04, 0.06, 0.16, 0.22, 0.32, 'paint', olive, 0, 0, 0, 0.01);
+  b.boxC(-0.2, 0.077, 0.06, 0.168, 0.016, 0.33, 'paint', 0x434b31, 0, 0, 0, 0.005);
+  b.boxC(-0.283, 0.03, 0.06, 0.01, 0.04, 0.07, 'dark', 0x2c2f25);                                       // latch
+  for (let i = 0; i < 6; i++) {
+    const t = i / 5, x = -0.17 + t * 0.07, y = 0.09 + Math.sin(t * Math.PI) * 0.025, z = 0.06;
+    b.boxC(x, y, z, 0.012, 0.01, 0.2, 'dark', 0x3a3a30, 0, 0, -0.5 + t * 0.6);
+    b.cyl(x, y + 0.004, z - 0.045, 0.0075, 0.0075, 0.11, 'steel', 0xb08a3c, H, 0, 0, 8);
+  }
   b.build(m, pitch);
-  // gloves for the player (shown when mounted)
-  const gb = new Builder();
-  for (const sx of [-0.09, 0.09]) { gb.boxC(sx, -0.02, 0.49, 0.08, 0.11, 0.1, 'cloth', 0x9a8a68); gb.boxC(sx, -0.05, 0.6, 0.11, 0.12, 0.22, 'cloth', 0x55606c); }
-  const gloves = new THREE.Group(); gb.build(m, gloves, { cast: false }); gloves.visible = false; pitch.add(gloves);
+  // the player's hands (shown when mounted): both fists on the spade grips, thumbs on the butterfly trigger
+  const gm = { ...m, ...gloveMats() }, gb = new Builder();
+  const curl = [[1.25, 1.3, 0.6], [1.3, 1.35, 0.62], [1.32, 1.38, 0.64], [1.35, 1.4, 0.66]];
+  for (const sx of [1, -1]) {
+    hand(gb, {
+      side: sx > 0 ? 'R' : 'L', wrist: [sx * 0.118, -0.03, 0.56], fwd: [-sx * 0.3, -0.18, -0.94], up: [sx, 0.06, 0.12], curl,
+      thumb: { dir: [-0.75, -0.42, -0.5], to: [0.1, -0.95, -0.3], bend: [0.18, 0.35, 0.3] }, elbow: [sx * 0.3, -0.32, 0.86],
+    });
+  }
+  const gloves = new THREE.Group(); gb.build(gm, gloves, { cast: false }); gloves.visible = false; pitch.add(gloves);
   const root = new THREE.Group(); root.add(yaw); G.scene.add(root); // identity unless the gun car is falling (then root rides the car's transform)
-  T.dshk = { root, glue: null, unglue() { this.glue = null; root.matrixAutoUpdate = true; root.matrix.identity(); root.position.set(0, 0, 0); root.quaternion.identity(); root.scale.set(1, 1, 1); root.matrixWorldNeedsUpdate = true; }, yaw, pitch, gloves, muzzleLocal: new THREE.Vector3(0, 0, -1.25), eyeLocal: new THREE.Vector3(0, 0.2, 0.92) };
+  T.dshk = { root, glue: null, unglue() { this.glue = null; root.matrixAutoUpdate = true; root.matrix.identity(); root.position.set(0, 0, 0); root.quaternion.identity(); root.scale.set(1, 1, 1); root.matrixWorldNeedsUpdate = true; }, yaw, pitch, gloves, muzzleLocal: new THREE.Vector3(0, 0, -1.25), eyeLocal: new THREE.Vector3(0, 0.175, 0.92) };
   return T.dshk;
 }
 
