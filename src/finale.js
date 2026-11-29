@@ -69,8 +69,7 @@ function arm() {
   const g = new THREE.Group(), up = new THREE.Group(), el = new THREE.Group(), fa = new THREE.Group(), hd = new THREE.Group();
   const mats = { ...Object.fromEntries(Object.entries(gloveMats()).map(([k, m]) => [k, m.clone()])), armBlood: new THREE.MeshStandardMaterial({ color: 0x5a1712, roughness: 0.35, metalness: 0 }) };
   const bh = new Builder();
-  const HR = hand(bh, { side: 'R', wrist: [0, 0, 0], fwd: [0, 0, -1], up: [0, 1, 0], curl: 'point', spread: -0.3, grip: false,
-    thumb: { dir: [-0.5, -0.7, -0.5], to: [0.6, -0.5, -0.6], bend: [0.1, 0.45, 0.35] } });
+  const HR = hand(bh, { side: 'R', wrist: [0, 0, 0], fwd: [0, 0, -1], up: [0, 1, 0], curl: 'point', spread: -0.3, grip: false }); // thumb folded over the middle finger
   bh.boxC(0.008, 0.0172, -0.06, 0.03, 0.002, 0.034, 'armBlood', 0xffffff, 0, 0.3, 0, 0.0009);
   bh.boxC(-0.012, 0.012, 0.03, 0.022, 0.002, 0.02, 'armBlood', 0xffffff, 0.2, 0, 0, 0.0008);
   bh.build(mats, hd, { cast: false });

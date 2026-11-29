@@ -456,11 +456,13 @@ export function buildDShK() {
   b.build(m, pitch);
   // the player's hands (shown when mounted): both fists on the spade grips, thumbs on the butterfly trigger
   const gm = { ...m, ...gloveMats() }, gb = new Builder();
-  const curl = [[1.25, 1.3, 0.6], [1.3, 1.35, 0.62], [1.32, 1.38, 0.64], [1.35, 1.4, 0.66]];
+  // the fingers close onto the spade grip assembly only (the receiver's back plate is out of their reach)
+  const spade = b.prims.filter((q) => { const c = q.box ? q.box[0] : q.cyl[0]; return Math.abs(Math.abs(c[0]) - 0.09) < 0.03 && c[2] > 0.44; });
+  const curl = [[1.5, 1.6, 0.8], [1.5, 1.6, 0.8], [1.5, 1.6, 0.8], [1.5, 1.6, 0.8]];
   for (const sx of [1, -1]) {
-    hand(gb, { grip: b.prims,
-      side: sx > 0 ? 'R' : 'L', wrist: [sx * 0.118, -0.03, 0.56], fwd: [-sx * 0.3, -0.18, -0.94], up: [sx, 0.06, 0.12], curl,
-      thumb: { dir: [-0.75, -0.42, -0.5], to: [0.1, -0.95, -0.3], bend: [0.18, 0.35, 0.3] }, elbow: [sx * 0.3, -0.32, 0.86],
+    hand(gb, { grip: spade, tag: sx > 0 ? 'dshkR' : 'dshkL',
+      side: sx > 0 ? 'R' : 'L', palm: [sx * 0.106, -0.035, 0.495], fwd: [-sx * 0.3, 0, -0.95], up: [sx * 0.95, 0, -0.3], curl,
+      thumb: { dir: [-0.545, -0.34, -0.735], bend: [0.2, 0.5, 0.4] }, elbow: [sx * 0.3, -0.32, 0.86],
     });
   }
   const gloves = new THREE.Group(); gb.build(gm, gloves, { cast: false }); gloves.visible = false; pitch.add(gloves);

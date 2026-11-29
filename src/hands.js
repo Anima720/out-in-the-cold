@@ -6,17 +6,17 @@
 // fingers wrap what they hold instead of passing through it. Right hand: thumb on hand-local -X; the left is the mirror.
 import { THREE, clamp } from './core.js';
 import { HAND } from './handmesh.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { TX, TILE, stdMat } from './mats.js';
 
 // coyote gloves with suede palms and black rubber guards, multicam sleeves (call after makePBR)
 let GM = null;
 export function gloveMats() {
   if (GM) return GM;
-  const gm = (color, rough, env) => new THREE.MeshStandardMaterial({ color, normalMap: TX.glove.normalMap, normalScale: new THREE.Vector2(1.15, 1.15), roughness: rough, metalness: 0, vertexColors: true, envMapIntensity: env });
+  const gm = (color, rough, env) => new THREE.MeshStandardMaterial({ name: 'glove', color, normalMap: TX.glove.normalMap, normalScale: new THREE.Vector2(1.15, 1.15), roughness: rough, metalness: 0, vertexColors: true, envMapIntensity: env });
   TILE.gloveP = TILE.gloveD = TILE.glove;
   TILE.gloveV = TILE.glove;
-  return (GM = { sleeve: stdMat(TX.camoUS, { env: 1.1, vc: true }), glove: gm(0x6c5e4a, 0.92, 1.0), gloveP: gm(0x8a7b66, 1, 0.9), gloveD: gm(0x24231f, 0.58, 1.25),
+  const sl = stdMat(TX.camoUS, { env: 1.1, vc: true }); sl.name = 'sleeve';
+  return (GM = { sleeve: sl, glove: gm(0x6c5e4a, 0.92, 1.0), gloveP: gm(0x8a7b66, 1, 0.9), gloveD: gm(0x24231f, 0.58, 1.25),
     gloveV: gm(0xffffff, 0.9, 1.0) }); // the hand mesh: shell / suede / rubber come in as vertex colours
 }
 
@@ -34,49 +34,78 @@ export const CURL = { // [mcp, pip, dip] per finger (radians of flexion); with `
 const FINGERS = ['index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'];
 const SEG = ['metacarpal', 'phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'];
 const TH = ['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'];
+const FIST_THUMB = { dir: [0.1, -0.7, -0.7], bend: [0.6, 0.6, 0.4] }; // thumb folded across the middle phalanges of a fist
 const FAN = [0.07, 0.0, -0.06, -0.13];            // how far each finger fans per unit of `spread`
-const GLOVE = 0.0016, RF = 0.0094;
-let KG0 = null, FG0 = null;
-const KG = () => KG0 || (KG0 = new RoundedBoxGeometry(0.066, 0.008, 0.024, 2, 0.0034));
-const FG = () => FG0 || (FG0 = new RoundedBoxGeometry(0.015, 0.0045, 0.02, 2, 0.0019));
+// The scanned hand is a slim bare hand; a soldier's gloved hand is broader and thicker with blunt fingertips. So the rest
+// mesh is widened and thickened (palm and finger spacing), each finger is inflated round its bones (more toward the tips,
+// as a glove's padding is), and the rubber guards are moulded into the skin as raised panels that move with the knuckles.
+const SCALE = new THREE.Vector3(1.1, 1.13, 0.965), PIVOT = new THREE.Vector3(0.004, -0.01, 0);
+const PAD = { wrist: 0.0034, metacarpal: 0.0032, 'phalanx-proximal': 0.0033, 'phalanx-intermediate': 0.0039, 'phalanx-distal': 0.0043, tip: 0.0043 };
+const GUARD = 0.0017, PADG = 0.0013, SQUEEZE = 0.0035;                 // knuckle guard / finger pad relief
+const LOG = typeof location !== 'undefined' && /handlog/.test(location.search) ? (window.__handLog = []) : null; // ?handlog: record every hand() call (lab replay)
 export const HSTATS = []; if (typeof window !== 'undefined') window.__hstats = HSTATS;
-const PALM_C = new THREE.Vector3(-0.002, -0.0303, -0.062);  // middle of the palm's surface, hand-local (glove included)                  // glove thickness added to the skin; finger radius for contact tests
+const PALM_C = new THREE.Vector3();                  // middle of the palm's surface, hand-local (glove included); set by handMesh()
 let HM = null;
 function handMesh() {
   if (HM) return HM;
-  const n = HAND.names.length, bind = [], rel = {}, idx = (nm) => HAND.names.indexOf(nm);
-  for (let i = 0; i < n; i++) bind.push(new THREE.Matrix4().fromArray(HAND.bind, i * 16));
-  const inv = bind.map((m) => m.clone().invert());
+  const n = HAND.names.length, idx = (nm) => HAND.names.indexOf(nm);
+  const P0 = HAND.pos, N0 = HAND.nrm, vn = P0.length / 3, Wt = HAND.wgt, Jt = HAND.jnt;
+  const sc = (v) => v.sub(PIVOT).multiply(SCALE).add(PIVOT);
+  const bind0 = [], bind = [];
+  for (let i = 0; i < n; i++) { const m = new THREE.Matrix4().fromArray(HAND.bind, i * 16); bind0.push(m); bind.push(m.clone().setPosition(sc(V().setFromMatrixPosition(m)))); }
+  const inv = bind.map((m) => m.clone().invert()), rel = {};
   const chain = (names) => names.map(idx);
   const fingers = FINGERS.map((f) => chain(SEG.map((s) => `${f}-${s}`))), thumb = chain(TH);
   for (const c of [...fingers, thumb]) for (let k = 1; k < c.length; k++) rel[c[k]] = inv[c[k - 1]].clone().multiply(bind[c[k]]);
-  // glove panels from the rest pose, as vertex colours so the seams stay smooth: suede palm and finger pads, black rubber
-  // knuckle and finger guards on the back, coyote shell elsewhere
-  const P = HAND.pos, N = HAND.nrm, I = HAND.idx, vn = P.length / 3, col = new Float32Array(vn * 3);
+  const padOf = (nm) => { for (const k in PAD) if (nm.endsWith(k)) return PAD[k]; return PAD.metacarpal; };
+  const jPad = HAND.names.map((nm) => (nm.startsWith('thumb') ? padOf(nm) * 0.95 : padOf(nm)));
+  // glove panels, worked out on the bare rest hand in each finger's own frame: suede palm and finger pads, a black rubber
+  // knuckle guard across the MCP row and a rubber pad on the back of each proximal phalanx, coyote shell elsewhere
   const shell = new THREE.Color(0x5d5141), suede = new THREE.Color(0x857661), rubber = new THREE.Color(0x232220), cc = new THREE.Color();
   const ss = (a, b2, x) => { const t = clamp((x - a) / (b2 - a), 0, 1); return t * t * (3 - 2 * t); };
-  const band = (z, a, b2, e) => ss(a - e, a + e, -z) * (1 - ss(b2 - e, b2 + e, -z));
+  const fr = fingers.map((c) => { const B = bind0[c[1]]; return { o: V().setFromMatrixPosition(B), x: V().setFromMatrixColumn(B, 0), y: V().setFromMatrixColumn(B, 1), z: V().setFromMatrixColumn(B, 2), L: V().setFromMatrixPosition(bind0[c[2]]).distanceTo(V().setFromMatrixPosition(B)), j: c[1] }; });
+  const col = new Float32Array(vn * 3), pos = new Float32Array(vn * 3), nrm = new Float32Array(vn * 3), p = V(), nn = V(), d = V(), iS = V(1 / SCALE.x, 1 / SCALE.y, 1 / SCALE.z);
   for (let v = 0; v < vn; v++) {
-    const x = P[v * 3], z = P[v * 3 + 2], ny = N[v * 3 + 1];
-    const wp = ss(-0.12, -0.5, ny) * ss(-0.075, -0.055, x);
-    const wg = ss(0.3, 0.62, ny) * ss(-0.042, -0.03, x) * Math.max(band(z, 0.066, 0.097, 0.004), band(z, 0.11, 0.128, 0.003));
-    cc.copy(shell).lerp(suede, wp).lerp(rubber, wg);
-    col[v * 3] = cc.r; col[v * 3 + 1] = cc.g; col[v * 3 + 2] = cc.b;
+    p.set(P0[v * 3], P0[v * 3 + 1], P0[v * 3 + 2]); nn.set(N0[v * 3], N0[v * 3 + 1], N0[v * 3 + 2]);
+    let bj = 0, bw = -1; for (let c = 0; c < 4; c++) if (Wt[v * 4 + c] > bw) { bw = Wt[v * 4 + c]; bj = Jt[v * 4 + c]; }
+    let guard = 0, pad = 0;
+    if (!HAND.names[bj].startsWith('thumb')) for (let i = 0; i < 4; i++) {
+      const F = fr[i]; d.subVectors(p, F.o); const s = -d.dot(F.z), lx = d.dot(F.x), dors = ss(0.3, 0.62, nn.dot(F.y));
+      const side = ss(0.0125, 0.0095, Math.abs(lx)) * (i === 0 ? ss(-0.016, -0.01, lx) : 1) * (i === 3 ? ss(0.016, 0.01, lx) : 1);
+      guard = Math.max(guard, dors * ss(-0.022, -0.016, s) * ss(0.011, 0.005, s) * side);
+      if (bj === F.j) pad = Math.max(pad, dors * ss(0.26, 0.34, s / F.L) * ss(0.82, 0.74, s / F.L) * ss(0.0095, 0.007, Math.abs(lx)));
+    }
+    const palm = ss(-0.12, -0.5, nn.y) * ss(-0.075, -0.055, p.x);
+    cc.copy(shell).lerp(suede, palm).lerp(rubber, Math.max(guard, pad));
+    col.set([cc.r, cc.g, cc.b], v * 3);
+    let e = 0; for (let c = 0; c < 4; c++) e += Wt[v * 4 + c] * jPad[Jt[v * 4 + c]];
+    e *= 0.5 + 0.5 * ss(-0.45, 0.35, nn.y);           // the palm side of a glove is thin leather; the padding is on the back
+    e += guard * GUARD + pad * PADG;
+    nn.multiply(iS).normalize();
+    sc(p).addScaledVector(nn, e);
+    const tw = 1 - 0.16 * ss(-0.014, 0.012, P0[v * 3 + 2]);  // the forearm end tucks into the gauntlet cuff
+    p.x = 0.001 + (p.x - 0.001) * tw; p.y = -0.001 + (p.y + 0.001) * tw;
+    pos.set([p.x, p.y, p.z], v * 3); nrm.set([nn.x, nn.y, nn.z], v * 3);
   }
+  // the palm point hands are placed by: the skin over the middle of the palm
+  { let best = 1e9, bv = 0; const want = V(-0.002, -0.0303 + 0.0016, -0.062);
+    for (let v = 0; v < vn; v++) { const dd = want.distanceTo(V(P0[v * 3], P0[v * 3 + 1], P0[v * 3 + 2])); if (N0[v * 3 + 1] < -0.6 && dd < best) { best = dd; bv = v; } }
+    PALM_C.set(pos[bv * 3], pos[bv * 3 + 1], pos[bv * 3 + 2]); }
   // each vertex's dominant joint, and per joint the vertices it carries (for contact tests while a joint closes)
-  const dom = new Uint8Array(P.length / 3), byJ = Array.from({ length: n }, () => []);
-  for (let v = 0; v < dom.length; v++) { let bj = 0, bw = -1; for (let c = 0; c < 4; c++) if (HAND.wgt[v * 4 + c] > bw) { bw = HAND.wgt[v * 4 + c]; bj = HAND.jnt[v * 4 + c]; } dom[v] = bj; byJ[bj].push(v); }
+  const dom = new Uint8Array(vn), byJ = Array.from({ length: n }, () => []);
+  for (let v = 0; v < vn; v++) { let bj = 0, bw = -1; for (let c = 0; c < 4; c++) if (Wt[v * 4 + c] > bw) { bw = Wt[v * 4 + c]; bj = Jt[v * 4 + c]; } dom[v] = bj; byJ[bj].push(v); }
   const palmJ = new Set([idx('wrist'), ...fingers.map((c) => c[0]), thumb[0]]), palm = [];
-  for (let v = 0; v < P.length / 3; v += 2) { let bj = 0, bw = -1; for (let c = 0; c < 4; c++) if (HAND.wgt[v * 4 + c] > bw) { bw = HAND.wgt[v * 4 + c]; bj = HAND.jnt[v * 4 + c]; } if (palmJ.has(bj)) palm.push(v); }
-  return (HM = { bind, inv, rel, fingers, thumb, wrist: idx('wrist'), col, palm, dom, byJ });
+  for (let v = 0; v < vn; v += 2) if (palmJ.has(dom[v])) palm.push(v);
+  return (HM = { bind, inv, rel, fingers, thumb, wrist: idx('wrist'), col, pos, nrm, palm, dom, byJ });
 }
 const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _qq = new THREE.Quaternion(), _e = new THREE.Euler(), _p0 = new THREE.Vector3(), _p1 = new THREE.Vector3();
 function jointR(flex, fan = 0) { return _m2.makeRotationFromEuler(_e.set(-flex, fan, 0, 'YXZ')); }
 
 // signed distance from point p to the grip primitives (hand-local, already un-mirrored)
-function gripDist(p, prims) {
-  let d = 1e9;
+function gripDist(p, prims, far = 0.06) {
+  let d = far;                                       // nothing here cares how far away a part is beyond a few cm
   for (const g of prims) {
+    if (p.distanceTo(g.c) - g.e >= d) continue;      // its bounding sphere is already further than the nearest part
     if (g.cap) { // segment a-b, radius r
       const t = clamp(_p0.subVectors(p, g.a).dot(g.ab) / g.l2, 0, 1);
       d = Math.min(d, _p1.copy(g.a).addScaledVector(g.ab, t).distanceTo(p) - g.r);
@@ -90,31 +119,65 @@ function gripDist(p, prims) {
   }
   return d;
 }
-// Close joint k of chain c from 0 toward `max` until the skin it carries (this phalanx and everything beyond it, distal
-// joints straight for now) touches the grip. Real mesh vertices are tested, so knuckles and pads do not sink in either.
-const _t = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()], _sv = new THREE.Vector3();
-function closeJoint(P, c, k, max, prims, fan) {
-  // scan from fully closed toward open and keep the tightest angle whose skin is clear of the grip: a finger that would
-  // pass through a trigger guard when straight still wraps the grip behind it
-  const steps = Math.max(1, Math.ceil(max / 0.03));
-  let bestA = 0, bestPen = -1e9;
-  for (let s = steps; s >= 0; s--) {
-    const a = (max * s) / steps;
-    _t[k].copy(P[c[k - 1]]).multiply(HM.rel[c[k]]).multiply(jointR(a, k === 1 ? fan : 0));
-    for (let j = k + 1; j < c.length; j++) _t[j].copy(_t[j - 1]).multiply(HM.rel[c[j]]);
+// Close a finger (or the thumb's last two joints) onto the grip: all its joints flex together toward their limits, the way
+// a hand closes; when a phalanx touches the grip, it and every joint before it stop, and the joints beyond it keep
+// closing, so the finger wraps whatever it holds (a straight tip never decides where the knuckle stops). A phalanx that
+// starts inside a part (a finger behind a trigger guard) is ignored until it comes clear. Real skin vertices are tested.
+const _t = [], _sv = new THREE.Vector3(), _gp = new THREE.Vector3(), _near = [];
+function closeChain(P, c, lims, prims, fan, steps = 28) {
+  const nJ = c.length - 2, ang = [0, 0, 0, 0], prev = [0, 0, 0, 0], lock = [true, false, false, false], inside = [false, false, false, false];
+  const put = () => { for (let k = 1; k <= nJ; k++) P[c[k]] = (P[c[k]] || new THREE.Matrix4()).copy(P[c[k - 1]]).multiply(HM.rel[c[k]]).multiply(jointR(ang[k], k === 1 ? fan : 0));
+    P[c[nJ + 1]] = (P[c[nJ + 1]] || new THREE.Matrix4()).copy(P[c[nJ]]).multiply(HM.rel[c[nJ + 1]]); };
+  const seg = (k) => { // deepest skin point of phalanx k (the last one carries the tip) against the parts near it
+    _p0.setFromMatrixPosition(P[c[k]]); _p1.setFromMatrixPosition(P[c[k + 1]]);
+    const r = _p0.distanceTo(_p1) * 0.5 + 0.018; _sv.addVectors(_p0, _p1).multiplyScalar(0.5);
+    _near.length = 0; for (const g of prims) { _t[0] = g; if (gripDist(_sv, _t) < r) _near.push(g); }
+    if (!_near.length) return 1;
     let worst = 1;
-    for (let j = k; j < c.length && worst > -0.02; j++) {
-      const S = _m1.copy(_t[j]).multiply(HM.inv[c[j]]), list = HM.byJ[c[j]];
-      for (let i = 0; i < list.length; i += 2) {
-        const v = list[i];
-        _sv.set(HAND.pos[v * 3] + HAND.nrm[v * 3] * GLOVE, HAND.pos[v * 3 + 1] + HAND.nrm[v * 3 + 1] * GLOVE, HAND.pos[v * 3 + 2] + HAND.nrm[v * 3 + 2] * GLOVE).applyMatrix4(S);
-        const d = gripDist(_sv, prims); if (d < worst) worst = d;
-      }
+    for (let j = k; j <= (k === nJ ? k + 1 : k); j++) {
+      const S = _m1.copy(P[c[j]]).multiply(HM.inv[c[j]]), list = HM.byJ[c[j]];
+      for (let i = 0; i < list.length; i++) { const v = list[i]; const d = gripDist(_sv.set(HM.pos[v * 3], HM.pos[v * 3 + 1], HM.pos[v * 3 + 2]).applyMatrix4(S), _near); if (d < worst) worst = d; }
     }
-    if (worst >= 0.0003) return a;                 // clear: the tightest closure that does not sink in
-    if (worst > bestPen) { bestPen = worst; bestA = a; }
+    return worst;
+  };
+  const CLR = -0.0009; _t.length = 1;                 // pads press ~1 mm into what they hold
+  put(); for (let k = 1; k <= nJ; k++) inside[k] = seg(k) < CLR;
+  for (let s = 1; s <= steps; s++) {
+    let moving = false;
+    for (let k = 1; k <= nJ; k++) { prev[k] = ang[k]; if (!lock[k]) { ang[k] = (lims[k - 1] * s) / steps; moving = true; } }
+    if (!moving) break;
+    put();
+    for (let k = 1; k <= nJ; k++) {
+      const w = seg(k);
+      if (inside[k]) { if (w >= CLR) inside[k] = false; continue; }
+      if (w < CLR) { for (let i = 1; i <= k; i++) if (!lock[i]) { ang[i] = prev[i]; lock[i] = true; } put(); }
+    }
   }
-  return bestA;
+  return ang;
+}
+
+// Trigger finger: choose MCP flexion and splay and PIP flexion (DIP following the PIP) that put the pad of the distal
+// phalanx on `tgt` (hand-local), taking the nearest pose whose skin stays out of the gun.
+const AIMTOL = 0.004; // a gloved finger is a snug fit in a trigger guard; its padding may press into the guard a little
+function aimFinger(P, c, fan0, tgt, prims) {
+  const L3 = V().setFromMatrixPosition(HM.rel[c[4]]).length(), pad = V(), M = [null, new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()], cand = [];
+  const fk = (a1, a2, fa) => { M[1].copy(P[c[0]]).multiply(HM.rel[c[1]]).multiply(jointR(a1, fa)); M[2].copy(M[1]).multiply(HM.rel[c[2]]).multiply(jointR(a2));
+    M[3].copy(M[2]).multiply(HM.rel[c[3]]).multiply(jointR(Math.min(0.95, a2 * 0.62))); return pad.set(0, -0.0085, -L3 * 0.45).applyMatrix4(M[3]); };
+  for (let fa = -0.3; fa <= 0.301; fa += 0.1) for (let a1 = -0.15; a1 <= 1.25; a1 += 0.05) for (let a2 = 0; a2 <= 1.65; a2 += 0.05)
+    cand.push([fk(a1, a2, fan0 + fa).distanceTo(tgt) + Math.abs(fa) * 0.004, a1, a2, fan0 + fa]);
+  cand.sort((x, y) => x[0] - y[0]);
+  let best = cand[0], bw = -1e9; P.aim0 = +(cand[0][0] * 1000).toFixed(1);
+  for (const cd of cand.slice(0, 60)) {
+    fk(cd[1], cd[2], cd[3]); let worst = 1;
+    for (let k = 1; k <= 3 && worst > -AIMTOL; k++) { const S = _m1.copy(M[k]).multiply(HM.inv[c[k]]); for (const v of HM.byJ[c[k]]) { const d = gripDist(_sv.set(HM.pos[v * 3], HM.pos[v * 3 + 1], HM.pos[v * 3 + 2]).applyMatrix4(S), prims); if (d < worst) worst = d; } }
+    if (worst > -AIMTOL) { best = cd; break; }
+    if (worst > bw) { bw = worst; best = cd; }
+  }
+  fk(best[1], best[2], best[3]);
+  for (let k = 1; k <= 3; k++) P[c[k]] = M[k].clone();
+  P[c[4]] = M[3].clone().multiply(HM.rel[c[4]]);
+  P.aimD = +(best[0] * 1000).toFixed(1);
+  return [best[1], best[2], Math.min(0.95, best[2] * 0.62)].map((x) => +x.toFixed(2));
 }
 
 // Orthonormal hand frame: columns (fwd x up, up, -fwd), origin at the wrist.
@@ -125,12 +188,14 @@ export function handFrame(wrist, fwd, up, out = new THREE.Matrix4()) {
 }
 
 /**
- * Gloved hand. o = { side:'R'|'L', wrist, fwd, up, curl:[[mcp,pip,dip]x4] | CURL key, spread:+-rad (fan the fingers),
- *   thumb:{ dir:[x,y,z] hand-local start direction, to:[x,y,z] bend target, bend:[cmc,mcp,ip] }, elbow:[x,y,z] (adds the sleeve),
- *   cuff:true, keys:{g,p,d} }
+ * Gloved hand. o = { side:'R'|'L', wrist | palm (where the middle of the palm touches), fwd, up, curl:[[mcp,pip,dip]x4] | CURL key,
+ *   spread:+-rad (fan the fingers), thumb:{ dir:[x,y,z] hand-local metacarpal direction, bend:[cmc,mcp,ip], solve }, aim:{ f, at }
+ *   (put finger f's pad on a point, e.g. the trigger), grip: prims to close onto (default: everything built so far) | false,
+ *   pushOut, elbow:[x,y,z] (adds the sleeve), cuff:true, keys:{g,p,d}, tag }
  * Returns the hand matrix and hand-local fingertip helpers in target space (tips[i], thumbTip).
  */
 export function hand(b, o) {
+  if (LOG) LOG.push({ o: { ...o, grip: undefined, keys: undefined }, prims: o.grip === false ? null : o.grip || b.prims });
   const mirror = o.side === 'L', k = o.keys || { g: 'glove', p: 'gloveP', d: 'gloveD' };
   const curl = typeof o.curl === 'string' ? CURL[o.curl] : o.curl || CURL.relax;
   const H = handMesh(), n = H.bind.length;
@@ -141,44 +206,41 @@ export function hand(b, o) {
     const out = [];
     for (const g of src) {
       if (g.cap) { const a = V(...g.cap[0]), c = V(...g.cap[1]); if (Math.min(a.distanceTo(W0), c.distanceTo(W0)) > 0.4) continue;
-        a.applyMatrix4(toL); c.applyMatrix4(toL); const ab = c.clone().sub(a); out.push({ cap: true, a, ab, l2: Math.max(1e-9, ab.lengthSq()), r: g.cap[2] }); continue; }
+        a.applyMatrix4(toL); c.applyMatrix4(toL); const ab = c.clone().sub(a);
+        out.push({ cap: true, a, ab, l2: Math.max(1e-9, ab.lengthSq()), r: g.cap[2], c: a.clone().addScaledVector(ab, 0.5), e: ab.length() / 2 + g.cap[2] }); continue; }
       const [c0, , e] = g.box ? [g.box[0], 0, g.box[2]] : [g.cyl[0], 0, g.cyl[3]], ext = g.box ? Math.hypot(...g.box[1]) : Math.hypot(g.cyl[1], g.cyl[2]);
       if (V(...c0).distanceTo(W0) - ext > 0.24) continue;
       const Wm = new THREE.Matrix4().compose(V(...c0), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(e || [0, 0, 0]))), V(1, 1, 1));
       const L = toL.clone().multiply(Wm); if (mirror) L.multiply(_m1.makeScale(-1, 1, 1));
-      out.push(g.box ? { inv: L.clone().invert(), h: V(...g.box[1]), rr: g.rr || 0 } : { cyl: true, inv: L.clone().invert(), r: g.cyl[1], hh: g.cyl[2] });
+      const cL = V().setFromMatrixPosition(L);
+      out.push(g.box ? { inv: L.clone().invert(), h: V(...g.box[1]), rr: g.rr || 0, c: cL, e: ext } : { cyl: true, inv: L.clone().invert(), r: g.cyl[1], hh: g.cyl[2], c: cL, e: ext });
     }
     return out.length ? out : null;
   };
   const pose = (prims) => {
-    const P = new Array(n);
+    const P = new Array(n); P.ang = [];
     P[H.wrist] = H.bind[H.wrist].clone();
     const sp = o.spread || 0;
     H.fingers.forEach((c, i) => {
       P[c[0]] = H.bind[c[0]].clone();
       const lim = curl[i], fan = FAN[i] * sp;
-      for (let kk = 1; kk <= 3; kk++) {
-        const a = prims ? closeJoint(P, c, kk, lim[kk - 1], prims, fan) : lim[kk - 1];
-        P[c[kk]] = P[c[kk - 1]].clone().multiply(H.rel[c[kk]]).multiply(jointR(a, kk === 1 ? fan : 0));
-      }
-      P[c[4]] = P[c[3]].clone().multiply(H.rel[c[4]]);
+      if (o.aim && o.aim.f === i && aimL) P.ang[i] = aimFinger(P, c, fan, aimL, prims || []);
+      else if (prims) P.ang[i] = closeChain(P, c, lim, prims, fan).slice(1, 4).map((x) => +x.toFixed(2));
+      else { for (let kk = 1; kk <= 3; kk++) P[c[kk]] = P[c[kk - 1]].clone().multiply(H.rel[c[kk]]).multiply(jointR(lim[kk - 1], kk === 1 ? fan : 0)); P[c[4]] = P[c[3]].clone().multiply(H.rel[c[4]]); }
     });
     // thumb: point the metacarpal along `dir` (hand-local), then flex; the last two joints close onto the grip. If even
     // an open thumb would sink into the grip, swing the metacarpal a little until it rides on the surface instead.
-    const th = o.thumb || {}, c = H.thumb, bend = th.bend || [0.1, 0.25, 0.25];
+    const th = o.thumb || (o.curl === 'fist' || o.curl === 'point' ? FIST_THUMB : {}), c = H.thumb, bend = th.bend || [0.1, 0.25, 0.25];
     const B0 = H.bind[c[0]], bd = V(0, 0, -1).transformDirection(B0), want0 = th.dir ? V(...th.dir).normalize() : bd;
     const thumbAt = (want) => {
       _qq.setFromUnitVectors(bd, want);
       P[c[0]] = new THREE.Matrix4().makeRotationFromQuaternion(_qq).multiply(B0.clone().setPosition(0, 0, 0)).setPosition(_p0.setFromMatrixPosition(B0));
       P[c[0]].multiply(jointR(bend[0]));
-      for (let kk = 1; kk <= 2; kk++) {
-        const a = prims && th.solve !== false ? closeJoint(P, c, kk, bend[kk] + 0.5, prims, 0) : bend[kk];
-        P[c[kk]] = P[c[kk - 1]].clone().multiply(H.rel[c[kk]]).multiply(jointR(a));
-      }
-      P[c[3]] = P[c[2]].clone().multiply(H.rel[c[3]]);
+      if (prims && th.solve !== false) closeChain(P, c, [bend[1] + 0.3, bend[2] + 0.3], prims, 0, 18);
+      else { for (let kk = 1; kk <= 2; kk++) P[c[kk]] = P[c[kk - 1]].clone().multiply(H.rel[c[kk]]).multiply(jointR(bend[kk])); P[c[3]] = P[c[2]].clone().multiply(H.rel[c[3]]); }
       if (!prims) return 0;
       let worst = 0;
-      for (const j of c) { const S = _m1.copy(P[j]).multiply(H.inv[j]); for (const v of H.byJ[j]) { const d = gripDist(_sv.set(HAND.pos[v * 3], HAND.pos[v * 3 + 1], HAND.pos[v * 3 + 2]).applyMatrix4(S), prims); if (d < worst) worst = d; } }
+      for (const j of c) { const S = _m1.copy(P[j]).multiply(H.inv[j]); for (const v of H.byJ[j]) { const d = gripDist(_sv.set(H.pos[v * 3], H.pos[v * 3 + 1], H.pos[v * 3 + 2]).applyMatrix4(S), prims); if (d < worst) worst = d; } }
       return -worst;
     };
     let pen = thumbAt(want0);
@@ -199,7 +261,7 @@ export function hand(b, o) {
   const skinV = (P, vi, out) => { // posed position of rest vertex vi (hand-local, un-mirrored)
     out.set(0, 0, 0);
     for (let c = 0; c < 4; c++) { const w = HAND.wgt[vi * 4 + c]; if (w <= 0) continue; const j = HAND.jnt[vi * 4 + c];
-      out.addScaledVector(_p0.set(HAND.pos[vi * 3], HAND.pos[vi * 3 + 1], HAND.pos[vi * 3 + 2]).applyMatrix4(_m1.copy(P[j]).multiply(H.inv[j])), w); }
+      out.addScaledVector(_p0.set(H.pos[vi * 3], H.pos[vi * 3 + 1], H.pos[vi * 3 + 2]).applyMatrix4(_m1.copy(P[j]).multiply(H.inv[j])), w); }
     return out;
   };
   // place (by the wrist, or by where the middle of the palm should touch), pose, and push the palm out of anything it
@@ -208,20 +270,22 @@ export function hand(b, o) {
   if (o.palm) { const f0 = handFrame([0, 0, 0], o.fwd, o.up); wrist = V(...o.palm).sub(PALM_C.clone().applyMatrix4(f0)); }
   else wrist = V(...o.wrist);
   o = { ...o, wrist: o.wrist || wrist.toArray() };
-  let m = handFrame(wrist.toArray(), o.fwd, o.up), prims = src && src.length ? prep(m, wrist) : null, P = pose(prims);
+  let aimL = null;
+  const aimAt = (mm) => { if (!o.aim) return; aimL = V(...o.aim.at).applyMatrix4(_m2.copy(mm).invert()); if (mirror) aimL.x = -aimL.x; };
+  let m = handFrame(wrist.toArray(), o.fwd, o.up), prims = src && src.length ? prep(m, wrist) : null; aimAt(m); let P = pose(prims);
   if (prims && o.pushOut !== false) {
     const q = V(), gq = V(), e = 0.0015;
     for (let it = 0; it < 6; it++) {
       let worst = 0, wv = -1;
       for (const vi of H.palm) { skinV(P, vi, q); const dd = gripDist(q, prims); if (dd < worst) { worst = dd; wv = vi; } }
-      if (worst > -0.0008) break;
+      if (worst > -SQUEEZE - 0.0015) break;               // a few mm of palm pressed into the grip reads as soft tissue, and is hidden inside it
       skinV(P, wv, q);
-      gq.set(gripDist(_p1.set(q.x + e, q.y, q.z), prims) - gripDist(_p1.set(q.x - e, q.y, q.z), prims),
-        gripDist(_p1.set(q.x, q.y + e, q.z), prims) - gripDist(_p1.set(q.x, q.y - e, q.z), prims),
-        gripDist(_p1.set(q.x, q.y, q.z + e), prims) - gripDist(_p1.set(q.x, q.y, q.z - e), prims)).normalize();
+      gq.set(gripDist(_gp.set(q.x + e, q.y, q.z), prims) - gripDist(_gp.set(q.x - e, q.y, q.z), prims),   // (not _p1: gripDist uses it)
+        gripDist(_gp.set(q.x, q.y + e, q.z), prims) - gripDist(_gp.set(q.x, q.y - e, q.z), prims),
+        gripDist(_gp.set(q.x, q.y, q.z + e), prims) - gripDist(_gp.set(q.x, q.y, q.z - e), prims)).normalize();
       if (mirror) gq.x = -gq.x;
-      wrist.add(gq.transformDirection(m).multiplyScalar(-worst + 0.0012));
-      m = handFrame(wrist.toArray(), o.fwd, o.up); prims = prep(m, wrist); P = pose(prims);
+      wrist.add(gq.transformDirection(m).multiplyScalar(-worst - SQUEEZE));
+      m = handFrame(wrist.toArray(), o.fwd, o.up); prims = prep(m, wrist); aimAt(m); P = pose(prims);
       if (!prims) break;
     }
   }
@@ -229,15 +293,15 @@ export function hand(b, o) {
   if (prims) {
     let worst = 0, wj = -1; const q = V(), per = {};
     for (let vi = 0; vi < HAND.pos.length / 3; vi += 2) { skinV(P, vi, q); const dd = gripDist(q, prims); if (dd < worst) { worst = dd; wj = H.dom[vi]; } const nm = HAND.names[H.dom[vi]]; if (dd < -0.002) per[nm] = Math.max(per[nm] || 0, +(-dd * 1000).toFixed(1)); }
-    HSTATS.push({ tag: o.tag || o.side, pen: +(-worst * 1000).toFixed(1), at: wj >= 0 ? HAND.names[wj] : '', per, push: +wrist.distanceTo(V(...o.wrist)).toFixed(4) });
+    HSTATS.push({ tag: o.tag || o.side, pen: +(-worst * 1000).toFixed(1), at: wj >= 0 ? HAND.names[wj] : '', per, ang: P.ang, aimD: P.aimD, aim0: P.aim0, push: +wrist.distanceTo(V(...o.wrist)).toFixed(4) });
   }
   // skin on the CPU and bake: three geometries by glove region
   const S = P.map((Mj, j) => Mj.clone().multiply(H.inv[j]));
-  const pos = HAND.pos, nrm = HAND.nrm, J = HAND.jnt, Wt = HAND.wgt, I = HAND.idx, vn = pos.length / 3;
+  const pos = H.pos, nrm = H.nrm, J = HAND.jnt, Wt = HAND.wgt, I = HAND.idx, vn = pos.length / 3;
   const outP = new Float32Array(vn * 3), outN = new Float32Array(vn * 3), v = V(), nn = V(), acc = V(), accN = V(), t3 = new THREE.Matrix3();
   for (let i = 0; i < vn; i++) {
     nn.set(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]);
-    v.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]).addScaledVector(nn, GLOVE);
+    v.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
     acc.set(0, 0, 0); accN.set(0, 0, 0);
     for (let c = 0; c < 4; c++) {
       const w = Wt[i * 4 + c]; if (w <= 0) continue;
@@ -255,13 +319,6 @@ export function hand(b, o) {
   g.setAttribute('position', new THREE.BufferAttribute(outP, 3)); g.setAttribute('normal', new THREE.BufferAttribute(outN, 3));
   g.setAttribute('color', new THREE.BufferAttribute(H.col, 3)); g.setIndex(new THREE.BufferAttribute(list, 1));
   b.add(g, k.v || 'gloveV', 'keep', m);
-  // hard parts that ride on the bones: a moulded knuckle guard over the MCP row and a pad on each proximal phalanx
-  { const S = _m1.makeScale(-1, 1, 1), put = (geo, Lp) => { const L = mirror ? S.clone().multiply(Lp).multiply(S) : Lp; b.add(geo, k.d, 0xffffff, m.clone().multiply(L)); };
-    put(KG(), new THREE.Matrix4().compose(V(0.0065, 0.0118, -0.0835), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.08, -0.24, 0)), V(1, 1, 1)));
-    H.fingers.forEach((c, i) => {
-      const L1 = _p0.setFromMatrixPosition(H.rel[c[2]]).length(), w = [0.0155, 0.016, 0.015, 0.0125][i];
-      put(FG(), P[c[1]].clone().multiply(new THREE.Matrix4().compose(V(0, 0.0098, -L1 * 0.52), _qq.identity(), V(w / 0.015, 1, (L1 * 0.5) / 0.02))));
-    }); }
   const tips = H.fingers.map((c) => { const t = V().setFromMatrixPosition(P[c[4]]); if (mirror) t.x = -t.x; return t.applyMatrix4(m); });
   const thumbTip = V().setFromMatrixPosition(P[H.thumb[3]]); if (mirror) thumbTip.x = -thumbTip.x; thumbTip.applyMatrix4(m);
   // gauntlet cuff with a strap, then the sleeve. With an elbow given, both follow the forearm (wrist -> elbow), not the hand,
@@ -272,8 +329,8 @@ export function hand(b, o) {
     const W0 = wrist.clone(), xc = hx.addScaledVector(dirE, -hx.dot(dirE)).normalize(), zc = V().crossVectors(xc, dirE);
     const basis = new THREE.Matrix4().makeBasis(xc, dirE, zc);
     const put = (geo, t, sx, sz, key) => { const mm = basis.clone().scale(V(sx, 1, sz)); mm.setPosition(W0.clone().addScaledVector(dirE, t)); b.add(geo, key, 0xffffff, mm); };
-    put(new THREE.CylinderGeometry(0.036, 0.0325, 0.055, 16), 0.022, 1.12, 0.8, k.g);
-    put(new THREE.CylinderGeometry(0.0378, 0.037, 0.017, 16), 0.03, 1.12, 0.82, k.d);
+    put(new THREE.CylinderGeometry(0.035, 0.0322, 0.055, 16), 0.022, 1.08, 0.8, k.g);
+    put(new THREE.CylinderGeometry(0.0368, 0.036, 0.017, 16), 0.03, 1.08, 0.82, k.d);
     if (o.elbow) {
       const L = elb.distanceTo(W0), r0 = o.r0 ?? 0.041, r1 = o.r1 ?? 0.05;
       put(new THREE.CylinderGeometry(r1, r0, L - 0.045, 16, 1, true), 0.045 + (L - 0.045) / 2, 1.1, 0.9, 'sleeve');
