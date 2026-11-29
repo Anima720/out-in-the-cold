@@ -69,15 +69,16 @@ export function rbox(w, h, d, r) {
 
 // Collects geometry per material key, merges into few meshes with vertex colors.
 export class Builder {
-  constructor() { this.parts = new Map(); }
+  constructor() { this.parts = new Map(); this.prims = []; } // prims: the solid shapes added so far (hands close onto them)
   add(geo, key, color, matrix, uvScale = null) {
-    [key, color] = resolve(key, color);
+    const keep = color === 'keep' && geo.attributes.color;                 // geometry brings its own vertex colours
+    [key, color] = resolve(key, keep ? 0xffffff : color);
     if (uvScale === null) uvScale = TILE[key] ? 1 / TILE[key] : 0.5;
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     if (matrix) g.applyMatrix4(matrix);
     if (uvScale) triUV(g, uvScale);
-    colorize(g, color);
+    if (!keep) colorize(g, color);
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
     if (!this.parts.has(key)) this.parts.set(key, []);
     this.parts.get(key).push(g);
@@ -89,9 +90,11 @@ export class Builder {
     return this.add(rbox(w, h, d), key, color, m);
   }
   boxC(cx, cy, cz, w, h, d, key, color, rx = 0, ry = 0, rz = 0, r) {
+    this.prims.push({ box: [[cx, cy, cz], [w / 2, h / 2, d / 2], [rx, ry, rz]] });
     return this.add(rbox(w, h, d, r), key, color, mat4(cx, cy, cz, rx, ry, rz));
   }
   cyl(cx, cy, cz, r0, r1, h, key, color, rx = 0, ry = 0, rz = 0, seg = 10) {
+    this.prims.push({ cyl: [[cx, cy, cz], Math.max(r0, r1), h / 2, [rx, ry, rz]] });
     return this.add(new THREE.CylinderGeometry(r0, r1, h, seg), key, color, mat4(cx, cy, cz, rx, ry, rz));
   }
   sphere(cx, cy, cz, r, key, color, sx = 1, sy = 1, sz = 1, seg = 10) {

@@ -23,21 +23,24 @@ function segm(b, A, B, r0, r1, key, color = 0xffffff, seg = 12) {
 const H = Math.PI / 2;
 // viewmodel materials: US multicam sleeves + coyote gloves with suede palms and black rubber guards (filled in initWeapon, after the PBR textures exist)
 let VM = M;
-function vmMats() { return { ...M, ...gloveMats() }; }
+function vmMats() { return { ...M, ...gloveMats(), shell: new THREE.MeshStandardMaterial({ color: 0xb08a3c, metalness: 1, roughness: 0.35 }) }; } // brass for belts
 
 // hands on a rifle: right hand round the pistol grip (grip centre (0,-0.078,0.13), raked 0.3 rad), left hand under the handguard
 // around z=-0.27. The left hand + forearm go into their own builder `lb` (own group) so an underbarrel can move them onto the tube.
 const GRIP_F = [0, -Math.sin(0.3), -Math.cos(0.3)];                       // grip front-face normal = straight-finger direction
-function rifleHands(b, fy = 0, lb = b, rb = b) {
-  const R = hand(rb, { side: 'R', wrist: [0.03, -0.036, 0.186], fwd: GRIP_F, up: [1, 0.02, 0.14],
-    curl: [[0.78, 0.95, 0.4], [1.5, 1.62, 0.72], [1.52, 1.62, 0.72], [1.5, 1.58, 0.7]], spread: -0.5,
-    thumb: { dir: [-0.45, -0.72, -0.53], to: [0.35, -0.55, -0.75], bend: [0.05, 0.3, 0.25] }, elbow: [0.11, -0.3, 0.5] });
-  hand(lb, { side: 'L', wrist: [-0.06, -0.056 - fy, -0.245], fwd: [0.95, 0.14, -0.27], up: [0, -1, 0.06],
-    curl: [[1.05, 1.0, 0.42], [1.1, 1.02, 0.42], [1.12, 1.02, 0.42], [1.15, 1.0, 0.4]], spread: -0.3,
-    thumb: { dir: [-0.8, -0.38, -0.46], to: [-0.4, -0.5, -0.75], bend: [0.0, 0.1, 0.08] }, elbow: [-0.4, -0.37, 0.22] });
+function rifleHands(b, fy = 0, lb = b, rb = b, hz = -0.25) {
+  // right: palm on the grip's right panel, index along the trigger, the rest wrapped round the front, thumb over the left
+  const R = hand(rb, { side: 'R', tag: 'rifleR', grip: b.prims, palm: [0.0185, -0.083, 0.138], fwd: GRIP_F, up: [1, 0.02, 0.14],
+    curl: [[0.55, 0.75, 0.35], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9]], spread: -0.4,
+    thumb: { dir: [-0.3, -0.62, -0.72], bend: [0.1, 0.35, 0.3] }, elbow: [0.11, -0.3, 0.5] });
+  // left: handguard across the palm, fingers up the far side, thumb along the near side
+  const L = hand(lb, { side: 'L', tag: 'rifleL', grip: b.prims, palm: [-0.006, -0.032 - fy, hz], fwd: [0.95, 0.2, -0.22], up: [0.05, -1, 0.06],
+    curl: [[1.4, 1.5, 0.8], [1.45, 1.55, 0.8], [1.45, 1.55, 0.8], [1.45, 1.5, 0.8]], spread: -0.3,
+    thumb: { dir: [-0.55, -0.35, -0.76], bend: [0.0, 0.15, 0.1] }, elbow: [-0.4, -0.37, 0.22] });
+  R.lw = new THREE.Vector3().setFromMatrixPosition(L.m).toArray();          // where the support wrist ended up (reload swings start here)
   return R;
 }
-const RW_RIFLE = [0.03, -0.036, 0.186], RE_RIFLE = [0.11, -0.3, 0.5];    // right wrist on the pistol grip / its elbow
+let RW_RIFLE = [0.03, -0.036, 0.186]; const RE_RIFLE = [0.11, -0.3, 0.5];    // right wrist on the pistol grip / its elbow
 function leftHand(g, lb, z = 0) { const lh = new THREE.Group(), la = new THREE.Group(); lb.build(VM, la, { cast: false }); lh.add(la); lh.userData.anim = la; lh.position.z = z; g.add(lh); return lh; }
 const LW_RIFLE = [-0.06, -0.056, -0.245];                                // left wrist on the handguard (rifleHands)
 
@@ -55,9 +58,11 @@ function reloadRig(m, lw, opts = {}) {
   const K = new THREE.Vector3(box.min.x - 0.013, THREE.MathUtils.lerp(box.max.y, box.min.y, opts.gy ?? 0.58), box.min.z - 0.004);
   const W = K.clone().addScaledVector(f, -0.095).addScaledVector(xv, -0.0092);
   const b = new Builder();
-  hand(b, { side: 'L', wrist: W.toArray(), fwd: f.toArray(), up: u.toArray(),
-    curl: [[1.28, 1.25, 0.5], [1.32, 1.28, 0.52], [1.32, 1.28, 0.52], [1.3, 1.22, 0.5]], spread: -0.4,
-    thumb: { dir: [-0.7, -0.55, -0.1], to: [-0.2, -0.9, 0.25], bend: [0, 0.2, 0.15] }, elbow: [W.x - 0.33, W.y - 0.32, W.z + 0.24] });
+  const mc = box.getCenter(new THREE.Vector3()), mh = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  const PC = [box.min.x - 0.0015, THREE.MathUtils.lerp(box.max.y, box.min.y, opts.gy ?? 0.55), mc.z + 0.004];
+  hand(b, { side: 'L', tag: 'magHand', grip: [{ box: [mc.toArray(), mh.toArray(), [0, 0, 0]] }], palm: PC, fwd: f.toArray(), up: u.toArray(),
+    curl: [[1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9]], spread: -0.4,
+    thumb: { dir: [-0.5, -0.5, -0.7], bend: [0, 0.2, 0.15] }, elbow: [W.x - 0.33, W.y - 0.32, W.z + 0.24] });
   b.build(VM, inner, { cast: false });
   outer.visible = false; m.g.add(outer);
   const lwv = new THREE.Vector3(...lw), la0 = lwv.clone().sub(m.lh ? m.lh.position : new THREE.Vector3());
@@ -127,7 +132,7 @@ function buildAK(o = {}) {
     b.cyl(0, 0.004, -0.645 - E, 0.019, 0.019, 0.05, 'gun', 0xffffff, H, 0, 0, 16);
     for (const sx of [-1, 1]) b.boxC(sx * 0.016, 0.004, -0.65 - E, 0.006, 0.012, 0.02, 'poly', 0, 0, 0, 0, 0);
   }
-  const rb = new Builder(); rifleHands(b, 0, lb, rb);
+  const rb = new Builder(), HS = rifleHands(b, 0, lb, rb, -0.27); RW_RIFLE = new THREE.Vector3().setFromMatrixPosition(HS.m).toArray();
   const mag = new THREE.Group(), mb = new Builder();
   if (o.mag === 'box') { mb.boxC(0, -0.09, -0.075, 0.05, 0.13, 0.085, 'plum', 0xffffff, 0.08, 0, 0, 0.006); mb.boxC(0, -0.16, -0.08, 0.054, 0.012, 0.09, 'poly', 0xffffff, 0.08, 0, 0, 0.003); }
   else if (o.mag === 'short') { mb.boxC(0, -0.07, -0.07, 0.032, 0.1, 0.07, 'gun', 0xffffff, 0.12, 0, 0, 0.005); }
@@ -154,7 +159,7 @@ function buildAK(o = {}) {
   const mount = !canOpt ? null : o.rail ? { y: 0.0645, cy: 0.094, z: 0.04 } : { y: 0.074, cy: 0.104, z: 0.03 };
   return reloadRig({ g, mag, lh, rh, boltG, knob: new THREE.Vector3(0.036, 0.024, -0.035), mount, bracket: canOpt && !o.rail ? doveBracket(g, mount.z) : null, ubm: o.ub ? { y: -0.03, z: -0.3 } : null, ak: true,
     magY0: o.mag ? 0 : -0.02, sightY: o.scope ? SY + 0.045 : SY, rearZ: o.scope ? 0.09 : -0.12, muzzle: new THREE.Vector3(0, 0.004, -0.69 - E), eject: new THREE.Vector3(0.03, 0.02, 0.04),
-    hip: [0.12, -0.135, -0.3], adsZ: o.scope ? -0.06 : -0.2, sprint: [0.07, -0.19, -0.28] }, LW_RIFLE, { rock: o.mag === 'box' ? 0.15 : 0.38, bolt: 'ak', none: o.mag === 'can' });
+    hip: [0.12, -0.135, -0.3], adsZ: o.scope ? -0.06 : -0.2, sprint: [0.07, -0.19, -0.28] }, HS.lw, { rock: o.mag === 'box' || o.mag === 'can' ? 0.12 : 0.38, bolt: 'ak', gy: o.mag === 'can' ? 0.5 : undefined });
 }
 
 // M4A1 (SOPMOD-era Delta carbine): flat-top upper with a flip-up rear aperture, A-frame front sight base,
@@ -218,7 +223,7 @@ function buildM4() {
   rb.add(new THREE.TorusGeometry(0.0068, 0.0018, 8, 22), 'gun', 0xffffff, mat4(0, SY - ry, 0));
   for (const s of [-1, 1]) rb.boxC(s * 0.0115, SY - 0.012 - ry, 0, 0.003, 0.024, 0.01, 'gun', 0, 0, 0, 0, 0.001);
   const rs = new THREE.Group(); rb.build(VM, rs, { cast: false }); rs.position.set(0, ry, RZ); g.add(rs);
-  const rhb = new Builder(); rifleHands(b, -0.01, lb, rhb);
+  const rhb = new Builder(), HS = rifleHands(b, -0.002, lb, rhb, -0.25);
   b.build(VM, g, { cast: false });
   const lh = leftHand(g, lb), rh = leftHand(g, rhb);
   // straight 30-round STANAG magazine
@@ -228,7 +233,7 @@ function buildM4() {
   mb.boxC(0, -0.243, -0.061, 0.031, 0.012, 0.074, 'poly', 0xffffff, 0, 0, 0, 0.004);
   mb.build(VM, mag, { cast: false }); g.add(mag);
   return reloadRig({ g, mag, lh, rh, rs, mount: { y: 0.0325, cy: 0.084, z: -0.012 }, ubm: { y: -0.03, z: -0.245 }, magY0: 0, sightY: SY, rearZ: RZ, muzzle: new THREE.Vector3(0, 0, -0.575), eject: new THREE.Vector3(0.026, 0.006, 0.0),
-    hip: [0.12, -0.135, -0.3], adsZ: -0.2, sprint: [0.07, -0.19, -0.28] }, LW_RIFLE, { bolt: 'm4' });
+    hip: [0.12, -0.135, -0.3], adsZ: -0.2, sprint: [0.07, -0.19, -0.28] }, HS.lw, { bolt: 'm4' });
 }
 
 // АКС-74У: AK receiver, short plum handguard, front sight block, cylindrical booster, skeleton folding stock.
@@ -266,9 +271,9 @@ function buildSMG() {
   for (const [y0, y1] of [[0.012, -0.004], [-0.03, -0.075]]) segm(b, [0, y0, 0.18], [0, y1, 0.43], 0.0055, 0.0055, 'gun', 0xffffff, 8);
   b.boxC(0, -0.04, 0.435, 0.03, 0.1, 0.012, 'gun', 0xffffff, 0, 0, 0, 0.004);
   b.boxC(0, -0.004, 0.18, 0.03, 0.04, 0.02, 'gun', 0xffffff, 0, 0, 0, 0.004);
-  const rhb = new Builder(); rifleHands(b, 0, lb, rhb);
+  const rhb = new Builder(), HS = rifleHands(b, 0, lb, rhb, -0.205);
   b.build(VM, g, { cast: false });
-  const lh = leftHand(g, lb, 0.075), rh = leftHand(g, rhb);
+  const lh = leftHand(g, lb), rh = leftHand(g, rhb);
   const mag = new THREE.Group(), mb = new Builder();
   for (let i = 0; i < 5; i++) mb.boxC(0, -0.035 - i * 0.034, -0.06 - i * i * 0.0045 - i * 0.008, 0.03, 0.04, 0.074, 'plum', 0xffffff, 0.11 * i, 0, 0, 0.004);
   mb.boxC(0, -0.2, -0.095, 0.034, 0.012, 0.08, 'poly', 0xffffff, 0.5, 0, 0, 0.004);
@@ -276,7 +281,7 @@ function buildSMG() {
   const boltG = new THREE.Group(); bb.build(VM, boltG, { cast: false }); g.add(boltG);
   const mount = { y: 0.074, cy: 0.104, z: 0.0 };
   return reloadRig({ g, mag, lh, rh, boltG, knob: new THREE.Vector3(0.036, 0.024, 0.0), mount, bracket: doveBracket(g, mount.z), ak: true, magY0: -0.02, sightY: SY, rearZ: RZ, muzzle: new THREE.Vector3(0, 0.004, -0.445), eject: new THREE.Vector3(0.03, 0.02, 0.04),
-    hip: [0.12, -0.13, -0.29], adsZ: -0.2, sprint: [0.07, -0.19, -0.27] }, [LW_RIFLE[0], LW_RIFLE[1], LW_RIFLE[2] + 0.075], { rock: 0.38, bolt: 'ak' });
+    hip: [0.12, -0.13, -0.29], adsZ: -0.2, sprint: [0.07, -0.19, -0.27] }, HS.lw, { rock: 0.38, bolt: 'ak' });
 }
 
 function buildPistol() {
@@ -298,12 +303,16 @@ function buildPistol() {
   // two-hand grip: right hand round the grip (centre (0,-0.072,0.035), raked 0.25 rad), index on the trigger, thumb high on the left;
   // the support hand cups it from the left: palm on the left panel, fingers wrapped over the right hand's fingers, thumb forward along the frame.
   const PF = [0, -Math.sin(0.25), -Math.cos(0.25)];
-  hand(b, { side: 'R', wrist: [0.029, -0.034, 0.092], fwd: PF, up: [1, 0.02, 0.12],
-    curl: [[0.55, 0.9, 0.5], [1.5, 1.62, 0.72], [1.52, 1.62, 0.72], [1.5, 1.58, 0.7]], spread: -0.5,
-    thumb: { dir: [-0.28, -0.5, -0.82], to: [0.1, -0.3, -0.95], bend: [0.0, 0.1, 0.08] }, elbow: [0.14, -0.33, 0.48] });
-  hand(lb, { side: 'L', wrist: [-0.045, -0.062, 0.07], fwd: PF, up: [-1, 0, 0.1],
-    curl: [[1.35, 1.4, 0.6], [1.38, 1.42, 0.62], [1.38, 1.42, 0.62], [1.35, 1.4, 0.6]], spread: -0.6,
-    thumb: { dir: [-0.25, -0.28, -0.93], to: [0.1, -0.5, -0.86], bend: [0.0, 0.06, 0.06] }, elbow: [-0.2, -0.34, 0.48] });
+  const solid = [...b.prims, ...sb.prims];
+  const PR = hand(b, { side: 'R', tag: 'pistolR', grip: solid, palm: [0.0185, -0.052, 0.036], fwd: PF, up: [1, 0.02, 0.12],
+    curl: [[0.5, 0.8, 0.45], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9]], spread: -0.4,
+    thumb: { dir: [-0.2, -0.5, -0.84], bend: [0.0, 0.12, 0.08] }, elbow: [0.14, -0.33, 0.48] });
+  // the support hand wraps the shooting hand: a stand-in for its fingers and palm
+  const rw = new THREE.Vector3().setFromMatrixPosition(PR.m), kn = PR.tips[1].clone().lerp(rw, 0.45);
+  const proxy = [{ cap: [PR.tips[0].toArray(), PR.tips[3].toArray(), 0.011] }, { cap: [rw.toArray(), kn.toArray(), 0.02] }];
+  const PL = hand(lb, { side: 'L', tag: 'pistolL', grip: [...solid, ...proxy], palm: [-0.02, -0.07, 0.04], fwd: PF, up: [-1, 0, 0.1],
+    curl: [[1.5, 1.6, 0.8], [1.5, 1.6, 0.8], [1.5, 1.6, 0.8], [1.5, 1.6, 0.8]], spread: -0.5,
+    thumb: { dir: [-0.15, -0.3, -0.94], bend: [0.0, 0.06, 0.06] }, elbow: [-0.2, -0.34, 0.48] });
   b.build(VM, g, { cast: false });
   const slide = new THREE.Group(); sb.build(VM, slide, { cast: false }); g.add(slide);
   const lh = leftHand(g, lb);
@@ -317,7 +326,7 @@ function buildPistol() {
   pb.boxC(0, -0.13, 0.055, 0.028, 0.02, 0.05, 'poly', 0xffffff, -0.25, 0, 0, 0.004);
   pb.build(VM, pm, { cast: false });
   return reloadRig({ g, mag, lh, slide, sightY: SY, rearZ: 0.052, muzzle: new THREE.Vector3(0, 0.017, -0.14), eject: new THREE.Vector3(0.02, 0.03, -0.02),
-    hip: [0.07, -0.072, -0.4], adsZ: -0.27, sprint: [0.06, -0.2, -0.3] }, [-0.045, -0.062, 0.07], { mag: pm, bolt: 'pistol', gy: 0.8, le: [-0.2, -0.34, 0.48], drop: [-0.08, -0.22, 0.03] });
+    hip: [0.065, -0.085, -0.47], adsZ: -0.34, sprint: [0.06, -0.2, -0.36] }, new THREE.Vector3().setFromMatrixPosition(PL.m).toArray(), { mag: pm, bolt: 'pistol', gy: 0.8, le: [-0.2, -0.34, 0.48], drop: [-0.08, -0.22, 0.03] });
 }
 
 // 9K38 Igla MANPADS on the right shoulder; the iron-sight frame sits at x=0 so ADS centres it
@@ -343,7 +352,7 @@ function buildIgla(rpg = false) {
   b.boxC(TX0 - 0.05, -0.01, -0.1, 0.04, 0.03, 0.1, 'poly', 0xffffff, 0, 0, 0, 0.006);
   // folding sight frame on the left of the tube (centre at x=0)
   const SY = 0.04;
-  for (const [x, y, w, h] of [[0, SY + 0.028, 0.06, 0.005], [0, SY - 0.028, 0.06, 0.005], [-0.028, SY, 0.005, 0.06], [0.028, SY, 0.005, 0.06]]) b.boxC(x, y, -0.02, w, h, 0.005, 'gun', 0xffffff, 0, 0, 0, 0);
+  for (const [x, y, w, h] of [[0, SY + 0.028, 0.058, 0.0026], [0, SY - 0.028, 0.058, 0.0026], [-0.028, SY, 0.0026, 0.058], [0.028, SY, 0.0026, 0.058]]) b.boxC(x, y, -0.02, w, h, 0.003, 'gun', 0xffffff, 0, 0, 0, 0);
   b.boxC(0.06, SY - 0.03, -0.02, 0.09, 0.008, 0.008, 'gun', 0xffffff, 0, 0, 0, 0);
   b.boxC(0, SY + 0.006, -0.32, 0.004, 0.014, 0.004, 'gun', 0xffffff, 0, 0, 0, 0);
   b.boxC(0.06, SY - 0.03, -0.32, 0.09, 0.008, 0.008, 'gun', 0xffffff, 0, 0, 0, 0);
@@ -404,25 +413,25 @@ function buildRPG() {
   for (const s of [-1, 1]) b.boxC(s * 0.0055, SY - 0.004, RZs, 0.007, 0.008, 0.004, 'gun', 0, 0, 0, 0, 0.001); // notch
   // hands: right on the trigger grip, left round the front grip
   const PF = [0, -Math.sin(0.25), -Math.cos(0.25)];
-  hand(b, { side: 'R', wrist: [X + 0.029, -0.036, 0.094], fwd: PF, up: [1, 0.02, 0.12],
-    curl: [[0.55, 0.9, 0.5], [1.5, 1.62, 0.72], [1.52, 1.62, 0.72], [1.5, 1.58, 0.7]], spread: -0.5,
-    thumb: { dir: [-0.28, -0.5, -0.82], to: [0.1, -0.3, -0.95], bend: [0.0, 0.1, 0.08] }, elbow: [X + 0.16, -0.36, 0.5] });
+  hand(b, { side: 'R', tag: 'rpgR', palm: [X + 0.0175, -0.068, 0.042], fwd: PF, up: [1, 0.02, 0.12],
+    curl: [[0.5, 0.8, 0.45], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9]], spread: -0.4,
+    thumb: { dir: [-0.2, -0.5, -0.84], bend: [0.0, 0.12, 0.08] }, elbow: [X + 0.16, -0.36, 0.5] });
   const LF = [0, -Math.sin(0.12), -Math.cos(0.12)];
-  hand(lb, { side: 'L', wrist: [X - 0.029, -0.036, -0.14], fwd: LF, up: [-1, 0.02, 0.1],
-    curl: [[1.35, 1.45, 0.66], [1.45, 1.58, 0.7], [1.47, 1.6, 0.7], [1.45, 1.55, 0.68]], spread: -0.5,
-    thumb: { dir: [-0.35, -0.5, -0.8], to: [0.1, -0.3, -0.95], bend: [0.0, 0.1, 0.08] }, elbow: [X - 0.26, -0.4, 0.22] });
+  const RL0 = hand(lb, { side: 'L', tag: 'rpgL', grip: b.prims, palm: [X - 0.0175, -0.075, -0.19], fwd: LF, up: [-1, 0.02, 0.1],
+    curl: [[1.6, 1.75, 0.9], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9]], spread: -0.4,
+    thumb: { dir: [-0.2, -0.5, -0.84], bend: [0.0, 0.2, 0.15] }, elbow: [X - 0.26, -0.4, 0.22] });
   b.build(VM, g, { cast: false });
   const lh = leftHand(g, lb);
   const mag = new THREE.Group(), mb = new Builder(); pg7(mb, false); mb.build(VM, mag, { cast: false }); g.add(mag);
   // reload rig: a whole round with the left hand cradling the warhead from below
   const outer = new THREE.Group(), rb = new Builder(), hb = new Builder(); pg7(rb, true);
   const WZ = RPG_MZ - 0.12;
-  hand(hb, { side: 'L', wrist: [X - 0.06, -0.06, WZ + 0.04], fwd: [0.85, 0.5, -0.15], up: [-0.45, 0.85, 0.1],
-    curl: [[0.9, 0.95, 0.45], [0.95, 1.0, 0.48], [1.0, 1.0, 0.48], [1.05, 1.0, 0.45]], spread: -0.3,
-    thumb: { dir: [-0.6, -0.6, -0.5], to: [0.2, -0.9, -0.3], bend: [0.0, 0.2, 0.15] }, elbow: [X - 0.44, -0.3, WZ + 0.26] });
+  hand(hb, { side: 'L', tag: 'rocket', grip: rb.prims, palm: [X - 0.012, -0.0445, WZ + 0.02], fwd: [0.85, 0.35, -0.38], up: [0.25, -0.95, 0.05],
+    curl: [[1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9]], spread: -0.3,
+    thumb: { dir: [-0.3, -0.55, -0.78], bend: [0.0, 0.25, 0.2] }, elbow: [X - 0.44, -0.3, WZ + 0.26] });
   const rocket = new THREE.Group(), rh = new THREE.Group(); rb.build(VM, rocket, { cast: false }); hb.build(VM, rh, { cast: false });
   outer.add(rocket, rh); outer.visible = false; g.add(outer);
-  return { g, mag, lh, rk: { outer, rocket, le: new THREE.Vector3(X - 0.26, -0.4, 0.22), lw: new THREE.Vector3(X - 0.029, -0.036, -0.14), mz: new THREE.Vector3(X, 0, RPG_MZ) },
+  return { g, mag, lh, rk: { outer, rocket, le: new THREE.Vector3(X - 0.26, -0.4, 0.22), lw: new THREE.Vector3().setFromMatrixPosition(RL0.m), mz: new THREE.Vector3(X, 0, RPG_MZ) },
     sightY: SY, rearZ: -0.06, muzzle: new THREE.Vector3(X, 0, RPG_MZ - 0.38), eject: new THREE.Vector3(0, 0, 0),
     hip: [0.115, -0.105, -0.3], adsZ: -0.22, sprint: [0.07, -0.2, -0.2] };
 }
@@ -432,10 +441,10 @@ function buildRPG() {
 function carryRig(parent, make, cx, cy, cz, rad) {
   const outer = new THREE.Group(), item = new THREE.Group(), hg = new THREE.Group(), ib = new Builder(), hb = new Builder();
   make(ib); ib.build(VM, item, { cast: false });
-  const k = rad / 0.0425, w = [cx - 0.06 * k - 0.012, cy - 0.06 * k - 0.006, cz + 0.03];
-  hand(hb, { side: 'L', wrist: w, fwd: [0.85, 0.5, -0.15], up: [-0.45, 0.85, 0.1],
-    curl: [[1.05, 1.1, 0.5], [1.1, 1.15, 0.52], [1.15, 1.15, 0.52], [1.2, 1.15, 0.5]], spread: -0.3,
-    thumb: { dir: [-0.6, -0.6, -0.5], to: [0.2, -0.9, -0.3], bend: [0.0, 0.25, 0.2] }, elbow: [w[0] - 0.42, w[1] - 0.3, w[2] + 0.24] });
+  const w = [cx - 0.08, cy - rad - 0.06, cz + 0.08];
+  hand(hb, { side: 'L', tag: 'carry', grip: ib.prims, palm: [cx - rad * 0.3, cy - rad - 0.002, cz + 0.012], fwd: [0.85, 0.35, -0.38], up: [0.25, -0.95, 0.05],
+    curl: [[1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9]], spread: -0.4,
+    thumb: { dir: [-0.3, -0.55, -0.78], bend: [0.0, 0.25, 0.2] }, elbow: [w[0] - 0.36, w[1] - 0.24, w[2] + 0.2] });
   hb.build(VM, hg, { cast: false });
   outer.add(item, hg); outer.visible = false; parent.add(outer);
   return { outer, item, hand: hg };
@@ -1055,6 +1064,11 @@ export function updateViewmodel(dt, p) {
       if (W.rsnd === 0 && u > 0.12) { W.rsnd = 1; play('rustle', { vol: 0.4, rev: 0.05 }); }
       if (W.rsnd === 1 && u > 0.45) { W.rsnd = 2; play('metal', { vol: 0.22, rate: 1.6, rev: 0.1 }); }
       if (W.rsnd === 2 && u > 0.69) { W.rsnd = 3; play('magin', { vol: 0.8, rate: 0.8, rev: 0.1 }); }
+    } else if (W.cur === 'igla') { // disposable launch tube: the empty one goes down out of frame, a fresh one comes up
+      const dip = keys([[0, 0], [0.32, 1], [0.66, 1], [0.95, 0]], u);
+      y -= dip * 0.42; rx -= dip * 0.55; rz += dip * 0.3; x += dip * 0.05;
+      if (W.rsnd === 0 && u > 0.3) { W.rsnd = 1; play('rustle', { vol: 0.5, rev: 0.05 }); }
+      if (W.rsnd === 1 && u > 0.8) { W.rsnd = 2; play('magin', { vol: 0.6, rate: 0.7, rev: 0.1 }); }
     } else { // launchers / belt boxes without a rig: tilt and dip
       const tilt = Math.sin(u * Math.PI);
       rz += tilt * 0.55; rx += tilt * 0.18; y -= tilt * 0.04; x -= tilt * 0.02;

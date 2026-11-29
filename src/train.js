@@ -458,7 +458,7 @@ export function buildDShK() {
   const gm = { ...m, ...gloveMats() }, gb = new Builder();
   const curl = [[1.25, 1.3, 0.6], [1.3, 1.35, 0.62], [1.32, 1.38, 0.64], [1.35, 1.4, 0.66]];
   for (const sx of [1, -1]) {
-    hand(gb, {
+    hand(gb, { grip: b.prims,
       side: sx > 0 ? 'R' : 'L', wrist: [sx * 0.118, -0.03, 0.56], fwd: [-sx * 0.3, -0.18, -0.94], up: [sx, 0.06, 0.12], curl,
       thumb: { dir: [-0.75, -0.42, -0.5], to: [0.1, -0.95, -0.3], bend: [0.18, 0.35, 0.3] }, elbow: [sx * 0.3, -0.32, 0.86],
     });
