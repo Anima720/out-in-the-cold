@@ -170,6 +170,99 @@ function buildAK(o = {}) {
     hip: [0.12, -0.135, -0.3], adsZ: o.scope ? -0.06 : -0.2, sprint: [0.07, -0.19, -0.28] }, HS.lw, { rock: o.mag === 'box' || o.mag === 'can' ? 0.12 : 0.38, bolt: 'ak', gy: o.mag === 'can' ? 0.5 : undefined });
 }
 
+// PKM general-purpose machine gun: stamped receiver with a feed cover hinged at its front (rear sight just ahead of the
+// hinge), belt fed from a 100-round box hung under the right side, non-reciprocating charging handle on the right, fluted
+// quick-change barrel with a gas cylinder underneath, carry handle folded to the left, folded bipod under the gas block,
+// slotted flash hider, skeleton stock. Grip and trigger sit where the AK's do so the shared right hand fits; the left
+// hand holds the folded bipod legs and gas tube. Reload: the feed cover is opened, the box changed, the belt laid on the
+// tray and the cover slapped shut (and, empty, the handle pulled).
+function buildPKM() {
+  const g = new THREE.Group(), b = new Builder(), lb = new Builder(), SY = 0.066, CV = [0, 0.036, -0.02], CL = 0.15;
+  // receiver, top plates, front trunnion with the rear sight, feed port on the right
+  b.boxC(0, -0.004, 0.03, 0.05, 0.066, 0.31, 'gun', 0, 0, 0, 0, 0.004);
+  b.boxC(0, 0.0315, 0.085, 0.05, 0.005, 0.2, 'gunW', 0, 0, 0, 0, 0.0015);
+  b.boxC(0, 0.035, -0.07, 0.036, 0.024, 0.09, 'gun', 0, 0, 0, 0, 0.004);
+  b.boxC(0, SY - 0.017, -0.085, 0.03, 0.01, 0.02, 'gun', 0, 0, 0, 0, 0.002);
+  for (const s of [-1, 1]) b.boxC(s * 0.009, SY - 0.007, -0.085, 0.004, 0.014, 0.014, 'gun', 0, 0, 0, 0, 0.001);
+  b.boxC(0, SY - 0.009, -0.085, 0.01, 0.006, 0.004, 'gun', 0, 0, 0, 0, 0);
+  b.boxC(0, 0.037, 0.02, 0.048, 0.004, 0.07, 'gunW', 0, 0, 0, 0, 0.001);                                   // feed tray
+  for (const s of [-1, 1]) b.boxC(s * 0.012, 0.04, 0.02, 0.004, 0.004, 0.066, 'gun', 0, 0, 0, 0, 0.0005);
+  b.boxC(0.0253, 0.02, 0.02, 0.002, 0.016, 0.05, 'poly', 0xffffff, 0, 0, 0, 0);                            // feed port
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) b.cyl(s * 0.0253, -0.026, -0.08 + i * 0.075, 0.0025, 0.0025, 0.002, 'gunW', 0xffffff, 0, 0, H, 8); // rivets
+  b.boxC(0.0255, -0.012, -0.03, 0.002, 0.006, 0.12, 'poly', 0xffffff, 0, 0, 0, 0);                         // charging slot
+  b.boxC(-0.0255, 0.012, 0.11, 0.003, 0.02, 0.05, 'poly', 0xffffff, 0, 0, 0, 0);                           // ejection port (left)
+  b.boxC(0.012, -0.041, -0.04, 0.036, 0.008, 0.07, 'gun', 0, 0, 0, 0, 0.002);                              // box bracket
+  // grip, trigger guard and trigger exactly where the AK has them
+  b.boxC(0, -0.078, 0.13, 0.032, 0.108, 0.046, 'poly', 0xffffff, -0.3, 0, 0, 0.011);
+  b.boxC(0, -0.052, 0.07, 0.007, 0.007, 0.075, 'gun', 0xffffff, 0, 0, 0, 0.002);
+  b.boxC(0, -0.038, 0.105, 0.007, 0.03, 0.007, 'gun', 0xffffff, 0, 0, 0, 0.002);
+  b.boxC(0, -0.04, 0.077, 0.005, 0.022, 0.006, 'gunW', 0xffffff, -0.25, 0, 0, 0.0015);
+  // skeleton stock: comb, lower strut, butt with a rubber pad
+  b.boxC(0, 0.004, 0.27, 0.034, 0.036, 0.17, 'poly', 0xffffff, 0, 0, 0, 0.008);
+  b.boxC(0, -0.098, 0.3, 0.03, 0.022, 0.24, 'poly', 0xffffff, -0.06, 0, 0, 0.007);
+  b.boxC(0, -0.052, 0.17, 0.03, 0.06, 0.03, 'poly', 0xffffff, 0, 0, 0, 0.007);
+  b.boxC(0, -0.045, 0.42, 0.04, 0.14, 0.04, 'poly', 0xffffff, 0, 0, 0, 0.01);
+  b.boxC(0, -0.045, 0.443, 0.042, 0.142, 0.008, 'poly', 0xffffff, 0, 0, 0, 0.004);
+  // barrel (fluted), barrel nut, gas block and cylinder, carry handle folded left, front sight, slotted flash hider
+  b.cyl(0, 0.004, -0.42, 0.0115, 0.0115, 0.5, 'gun', 0xffffff, H, 0, 0, 14);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; b.boxC(Math.cos(a) * 0.0112, 0.004 + Math.sin(a) * 0.0112, -0.44, 0.0035, 0.0035, 0.36, 'poly', 0xffffff, 0, 0, a, 0); }
+  b.cyl(0, 0.004, -0.15, 0.017, 0.017, 0.04, 'gun', 0xffffff, H, 0, 0, 14);
+  b.boxC(0, -0.009, -0.52, 0.028, 0.046, 0.04, 'gun', 0, 0, 0, 0, 0.004);
+  b.cyl(0, -0.022, -0.345, 0.0085, 0.0085, 0.34, 'gun', 0xffffff, H, 0, 0, 12);
+  b.cyl(0, 0.004, -0.23, 0.0155, 0.0155, 0.03, 'gun', 0xffffff, H, 0, 0, 14);
+  for (const z of [-0.205, -0.255]) b.boxC(-0.02, 0.0, z, 0.01, 0.009, 0.01, 'gun', 0, 0, 0, 0, 0.002);
+  b.boxC(-0.034, -0.004, -0.23, 0.014, 0.018, 0.085, 'poly', 0xffffff, 0, 0, 0, 0.006);
+  b.boxC(0, 0.028, -0.645, 0.016, 0.05, 0.028, 'gun', 0, 0, 0, 0, 0.003);
+  for (const s of [-1, 1]) b.boxC(s * 0.009, SY - 0.005, -0.645, 0.004, 0.02, 0.014, 'gun', 0, 0, 0, 0, 0.001);
+  b.boxC(0, SY - 0.009, -0.645, 0.003, 0.018, 0.003, 'gun', 0, 0, 0, 0, 0);
+  b.cyl(0, 0.004, -0.705, 0.0135, 0.0135, 0.08, 'gun', 0xffffff, H, 0, 0, 14);
+  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + 0.3; b.boxC(Math.cos(a) * 0.0128, 0.004 + Math.sin(a) * 0.0128, -0.715, 0.003, 0.003, 0.05, 'poly', 0xffffff, 0, 0, a, 0); }
+  // bipod folded under the gas block: these and the gas tube are what the left hand holds
+  b.boxC(0, -0.034, -0.52, 0.03, 0.012, 0.02, 'gun', 0, 0, 0, 0, 0.002);
+  for (const s of [-1, 1]) { b.cyl(s * 0.0085, -0.035, -0.39, 0.0045, 0.0045, 0.26, 'gun', 0xffffff, H, 0, 0, 8); b.boxC(s * 0.0085, -0.037, -0.258, 0.012, 0.006, 0.02, 'gun', 0, 0, 0, 0, 0.002); }
+  // feed cover: hinged at CV, rear latch; ribbed top, feed pawl arm underneath
+  const cover = new THREE.Group(), cb = new Builder(); cover.position.set(...CV);
+  cb.boxC(0, 0.007, CL / 2, 0.05, 0.012, CL, 'gun', 0, 0, 0, 0, 0.003);
+  for (const s of [-1, 0, 1]) cb.boxC(s * 0.013, 0.0145, CL / 2 + 0.005, 0.004, 0.003, CL - 0.03, 'gun', 0, 0, 0, 0, 0.001);
+  cb.boxC(0, 0.004, CL - 0.004, 0.03, 0.012, 0.01, 'gunW', 0, 0, 0, 0, 0.002);
+  cb.cyl(0, 0.002, 0.002, 0.005, 0.005, 0.05, 'gunW', 0xffffff, 0, 0, H, 10);
+  cb.boxC(0, -0.002, 0.06, 0.03, 0.005, 0.05, 'gunW', 0, 0, 0, 0, 0.001);
+  cb.build(VM, cover, { cast: false }); g.add(cover);
+  // charging handle (moves back along its slot)
+  const chG = new THREE.Group(), chb = new Builder();
+  chb.boxC(0.03, -0.012, -0.075, 0.01, 0.01, 0.02, 'gun', 0, 0, 0, 0, 0.002); chb.cyl(0.04, -0.012, -0.075, 0.0055, 0.0055, 0.016, 'gunW', 0xffffff, 0, 0, H, 10);
+  chb.build(VM, chG, { cast: false }); g.add(chG);
+  // belt: rounds in links from the box mouth up the right side, through the feed port and across the tray
+  const belt = new THREE.Group(), bel = [], path = [[0.03, -0.042], [0.038, -0.026], [0.04, -0.01], [0.037, 0.006], [0.032, 0.021], [0.024, 0.034], [0.011, 0.043], [-0.003, 0.044]].reverse();
+  path.forEach(([px, py], i) => {
+    const r = new THREE.Group(), rbb = new Builder();
+    rbb.cyl(0, 0, 0.004, 0.0062, 0.0062, 0.054, 'shell', 0xffffff, H, 0, 0, 10);
+    rbb.cyl(0, 0, -0.033, 0.0062, 0.0035, 0.024, 'gunW', 0xffffff, H, 0, 0, 10);
+    rbb.boxC(0, 0, 0.012, 0.016, 0.0145, 0.008, 'gun', 0, 0, 0, 0, 0.001);
+    rbb.build(VM, r, { cast: false }); r.position.set(px, py, 0.02); belt.add(r); bel.push(r);
+  });
+  g.add(belt);
+  const rb = new Builder(), HS = rifleHands(b, 0.008, lb, rb, -0.33);
+  // 100-round box under the right side of the receiver
+  const mag = new THREE.Group(), mb = new Builder();
+  mb.boxC(0.014, -0.112, -0.04, 0.056, 0.13, 0.12, 'pGreen', 0xffffff, 0, 0, 0, 0.006);
+  for (const yy of [-0.08, -0.13]) mb.boxC(0.014, yy, -0.04, 0.058, 0.006, 0.122, 'pGreen', 0xffffff, 0, 0, 0, 0.002);
+  mb.boxC(0.014, -0.045, -0.04, 0.06, 0.008, 0.124, 'pGreen', 0xffffff, 0, 0, 0, 0.003);
+  mb.boxC(-0.016, -0.09, -0.04, 0.005, 0.012, 0.06, 'gun', 0, 0, 0, 0, 0.002);
+  b.build(VM, g, { cast: false });
+  mb.build(VM, mag, { cast: false }); mag.userData.prims = mb.prims; g.add(mag);
+  const lh = leftHand(g, lb), rh = leftHand(g, rb);
+  // the hand that works the feed cover: palm down on the cover's rear, fingers forward, forearm from the left
+  const coverHand = new THREE.Group(), chh = new Builder();
+  hand(chh, { side: 'L', tag: 'pkmCover', palm: [-0.004, CV[1] + 0.031, CV[2] + CL - 0.028], fwd: [0.35, -0.12, -0.93], up: [0.05, 1, -0.1], curl: 'relax', spread: 0.1, grip: false,
+    elbow: [-0.3, -0.3, 0.2] });
+  chh.build(VM, coverHand, { cast: false }); coverHand.visible = false; g.add(coverHand);
+  const m = reloadRig({ g, mag, lh, rh, sightY: SY, rearZ: -0.085, muzzle: new THREE.Vector3(0, 0.004, -0.75), eject: new THREE.Vector3(-0.03, 0.012, 0.11), ejectL: true, mount: null,
+    hip: [0.12, -0.13, -0.3], adsZ: -0.2, sprint: [0.07, -0.19, -0.28], magY0: 0 }, HS.lw, { bolt: 'belt', gy: 0.45 });
+  m.pk = { cover, coverHand, chG, belt, bel, CV, CL, knob: new THREE.Vector3(0.04, -0.012, -0.075), rw: new THREE.Vector3().setFromMatrixPosition(HS.m) };
+  return m;
+}
+
 // M4A1 (SOPMOD-era Delta carbine): flat-top upper with a flip-up rear aperture, A-frame front sight base,
 // RIS quad rail, straight 30-round STANAG magazine, collapsible stock. Same grip/handguard spots as the AK
 // so the shared hands fit; sight line SY, rear aperture at z=RZ, front post tip exactly on the sight line.
@@ -524,7 +617,7 @@ function keys(k, t) {
   return k[k.length - 1][1];
 }
 
-const _sh = new THREE.Vector3(), _hd = new THREE.Vector3(), _aq = new THREE.Quaternion(), _aq2 = new THREE.Quaternion(), _ae = new THREE.Euler(), _av1 = new THREE.Vector3(), _av2 = new THREE.Vector3(), _ZA = new THREE.Vector3(0, 0, 1);
+const _sh = new THREE.Vector3(), _hd = new THREE.Vector3(), _aq = new THREE.Quaternion(), _aq2 = new THREE.Quaternion(), _ae = new THREE.Euler(), _av1 = new THREE.Vector3(), _av2 = new THREE.Vector3(), _ZA = new THREE.Vector3(0, 0, 1), _XA = new THREE.Vector3(1, 0, 0);
 // Swing an arm (group whose geometry has its wrist at `wr` and elbow at `el`, group-local) about the elbow so the wrist
 // lands on `to`; the elbow slides along the arm by the length difference. A translated arm drags its whole sleeve toward
 // the camera; a swung one keeps the shoulder end where it was (off screen).
@@ -593,7 +686,7 @@ export function initWeapon() {
   const root = new THREE.Group(); cam.add(root);
   WP.root = root;
   VM = vmMats();
-  WP.models = { m4: buildM4(), ak: buildAK({ ub: true }), ak12: buildAK({ rail: true, ub: true }), smg: buildSMG(), pistol: buildPistol(), igla: buildIgla(), rpg: buildRPG(), pkm: buildAK({ ext: 0.16, barrel: 0.015, muzR: 0.02, mag: 'can', bipod: true, shroud: true }), svd: buildAK({ ext: 0.24, barrel: 0.009, mag: 'short', scope: true }), saiga: buildAK({ ext: -0.06, barrel: 0.016, muzR: 0.022, mag: 'box' }) };
+  WP.models = { m4: buildM4(), ak: buildAK({ ub: true }), ak12: buildAK({ rail: true, ub: true }), smg: buildSMG(), pistol: buildPistol(), igla: buildIgla(), rpg: buildRPG(), pkm: buildPKM(), svd: buildAK({ ext: 0.24, barrel: 0.009, mag: 'short', scope: true }), saiga: buildAK({ ext: -0.06, barrel: 0.016, muzR: 0.022, mag: 'box' }) };
   for (const m of Object.values(WP.models)) { m.g.visible = false; root.add(m.g); }
   WP.attm = buildAttachments(VM); root.add(WP.attm.scope); ubRigs(WP.attm.ub);
   WP.throwArm = buildThrowArm(); WP.throwArm.pivot.visible = false; cam.add(WP.throwArm.pivot);
@@ -824,7 +917,7 @@ function ejectShell() {
   s.t = 0; s.m.visible = true;
   WP.m.g.updateMatrixWorld(true);
   WP.m.g.localToWorld(s.m.position.copy(WP.m.eject));
-  s.v.set(rr(0.9, 1.6), rr(0.7, 1.3), rr(0.1, 0.5));
+  s.v.set(rr(0.9, 1.6) * (WP.m.ejectL ? -1 : 1), rr(0.7, 1.3), rr(0.1, 0.5));
   s.m.rotation.set(rr(0, 3), rr(0, 3), 0);
 }
 
@@ -918,6 +1011,7 @@ export function updateViewmodel(dt, p) {
   let magY = 0, magVis = true;
   const RL = mdl.rl, LA = mdl.lh && mdl.lh.userData.anim;
   if (RL) RL.outer.visible = false;
+  if (mdl.pk) { const K = mdl.pk; K.cover.rotation.x = 0; K.coverHand.visible = false; K.chG.position.z = 0; K.belt.visible = true; K.belt.position.set(0, 0, 0); }
   if (LA) { LA.position.set(0, 0, 0); LA.quaternion.identity(); LA.visible = true; }
   const RA0 = mdl.rh && mdl.rh.userData.anim; if (RA0) { RA0.position.set(0, 0, 0); RA0.quaternion.identity(); }
   W.boltZ = null; W.slideLock = null;
@@ -971,6 +1065,77 @@ export function updateViewmodel(dt, p) {
       if (LA) { armTo(LA, RL ? RL.le : _rv3.set(-0.4, -0.37, 0.22), RL ? RL.law : _rv1.fromArray(LW_RIFLE), _rv2.copy(RL ? RL.law : _rv1).add(_rv3.set(0, 0, bz)).addScaledVector(RL ? RL.drop : _rv3.set(-0.05, -0.24, 0.06), away)); LA.visible = away < 0.97; }
       rig.outer.visible = outerOn; rig.item.visible = itemOn;
       if (outerOn && d) rig.outer.position.set(d[0], d[1], d[2]);
+    } else if (RL && mdl.pk) {
+      // PKM belt change. The gun comes up rolled so the top and the right side face the eye; a left hand comes in, lifts
+      // the feed cover by its rear latch and lets go; the other takes the empty box off, comes back with a full one, hangs
+      // it and lays the belt's first rounds across the tray; the first hand slaps the cover shut. Empty: the right hand
+      // leaves the grip, pulls the charging handle and goes back. The support hand returns to the bipod legs.
+      const K = mdl.pk, jolt = (tj, kk) => Math.max(0, 1 - Math.abs(u - tj) / 0.03) * kk;
+      if (!K.dp) {
+        K.rot = [0.36, 0.34, 0.42];
+        const R = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...K.rot)), th = Math.tan(THREE.MathUtils.degToRad(25)), dep = 0.56;
+        K.dp = new THREE.Vector3(0.0 * dep * th, 0.05 * dep * th, -dep).sub(new THREE.Vector3(0.007, -0.03, -0.01).applyMatrix4(R)).sub(new THREE.Vector3(...mdl.hip));
+      }
+      const TE = E ? 0.92 : 0.86, r = keys([[0, 0], [0.1, 1], [TE, 1], [Math.min(0.99, TE + 0.08), 0]], u);
+      rx += r * K.rot[0]; ry += r * K.rot[1]; rz += r * K.rot[2]; x += r * K.dp.x; y += r * K.dp.y; z += r * K.dp.z;
+      // feed cover
+      const ca = keys([[0.13, 0], [0.24, 1], [0.69, 1], [0.775, 0]], u) * 1.3;
+      K.cover.rotation.x = -ca; rx -= jolt(0.78, 0.05) + jolt(0.25, 0.015);
+      // the hand on the cover: carried with the latch as it swings, approaching and leaving from the upper left
+      const CHv = (u > 0.04 && u < 0.34) || (u > 0.6 && u < 0.86);
+      K.coverHand.visible = CHv;
+      if (CHv) {
+        const off = u < 0.5 ? keysV([[0.04, [-0.12, -0.2, 0.12]], [0.12, [0, 0, 0]], [0.255, [0, 0, 0]], [0.34, [-0.14, 0.06, 0.12]]], u)
+          : keysV([[0.6, [-0.12, 0.14, 0.1]], [0.68, [0, 0, 0]], [0.8, [0, 0, 0]], [0.86, [-0.14, -0.18, 0.12]]], u);
+        const L0 = _rv1.set(K.CV[0], K.CV[1] + 0.012, K.CV[2] + K.CL - 0.004);
+        _aq.setFromAxisAngle(_XA, -ca); const La = _rv2.set(0, 0.012, K.CL - 0.004).applyQuaternion(_aq).add(_rv3.fromArray(K.CV));
+        _aq.setFromAxisAngle(_XA, -ca * 0.45);
+        K.coverHand.quaternion.copy(_aq);
+        K.coverHand.position.copy(La).add(_rv3.set(off[0], off[1], off[2])).sub(L0.applyQuaternion(_aq));
+      }
+      // support hand off the bipod legs and back
+      if (LA) {
+        const away = smooth(clamp(u / 0.1, 0, 1)) * (1 - smooth(clamp((u - (TE - 0.04)) / 0.09, 0, 1)));
+        armTo(LA, RL.le, RL.law, _rv2.copy(RL.law).addScaledVector(RL.drop, away));
+        LA.visible = away < 0.97;
+      }
+      // the box hand: off the old box, back with a full one, then lays the belt on the tray
+      const D0 = [-0.06, -0.3, 0.12], T1 = 0.3, T6 = 0.555;
+      const d = keysV([[0.24, D0], [T1, [0, 0, 0]], [0.33, [0, -0.006, 0]], [0.43, [-0.08, -0.42, 0.14]], [0.47, [-0.08, -0.42, 0.14]], [0.53, [0.004, -0.05, 0.004]], [T6, [0, 0, 0]],
+        [0.575, [0, 0, 0]], [0.61, [-0.012, 0.115, 0.05]], [0.635, [-0.016, 0.118, 0.05]], [0.7, [-0.08, -0.3, 0.12]]], u);
+      const q = keysV([[T1, [0, 0, 0]], [0.36, [-0.2, 0, 0.1]], [0.5, [0.15, 0, -0.05]], [T6, [0, 0, 0]], [0.575, [0, 0, 0]], [0.61, [0.1, -0.2, -0.55]], [0.635, [0.1, -0.2, -0.55]], [0.7, [0, 0, 0]]], u);
+      const showOuter = u > 0.24 && u < 0.7;
+      RL.outer.visible = showOuter;
+      if (showOuter) {
+        RL.clone.visible = u >= T1 && u < T6;
+        _ae.set(q[0], q[1], q[2]); RL.outer.quaternion.setFromEuler(_ae);
+        RL.outer.position.set(RL.c.x + d[0], RL.c.y + d[1], RL.c.z + d[2]);
+      }
+      magVis = !(u > T1 + 0.005 && u < T6);
+      rx -= jolt(T6, 0.04); y += jolt(T6, 0.005);
+      // the belt goes with the old box, and is drawn up onto the tray by the box hand
+      K.belt.visible = !(u > 0.335 && u < 0.585);
+      const bl = 1 - smooth(clamp((u - 0.585) / 0.05, 0, 1));
+      K.belt.position.set(0.014 * bl, -0.04 * bl, 0.0);
+      // empty: the right hand pulls the charging handle
+      if (E) {
+        const t0 = 0.8, t1 = 0.84, t2 = 0.87, t3 = 0.875, t4 = 0.91;
+        const RA = mdl.rh && mdl.rh.userData.anim;
+        const pull = keys([[t1, 0], [t2, 0.11], [t3, 0.11], [t3 + 0.01, 0]], u);
+        K.chG.position.z = pull; rx -= jolt(t3 + 0.01, 0.035);
+        if (RA) {
+          const reach = keys([[t0, 0], [t1, 1], [t3, 1], [t4, 0]], u), at = _rv2.set(K.knob.x + 0.028, K.knob.y - 0.028, K.knob.z + 0.07 + keys([[t1, 0], [t2, 0.11], [t3, 0.11], [t4, 0.03]], u));
+          _rv1.copy(K.rw).lerp(at, reach);
+          armTo(RA, _rv3.fromArray(RE_RIFLE), K.rw, _rv1);
+        }
+      }
+      const fs = (n) => (A.b?.[`${n}_ak`] ? `${n}_ak` : n);
+      if (W.rsnd === 0 && u > 0.14) { W.rsnd = 1; play('metal', { vol: 0.3, rate: 1.3, rev: 0.1 }); }
+      if (W.rsnd === 1 && u > 0.36) { W.rsnd = 2; play(fs('magout'), { vol: 0.7, rate: 0.85, rev: 0.1 }); }
+      if (W.rsnd === 2 && u > T6 - 0.01) { W.rsnd = 3; play(fs('magin'), { vol: 0.85, rate: 0.85, rev: 0.1 }); }
+      if (W.rsnd === 3 && u > 0.59) { W.rsnd = 4; play('rustle', { vol: 0.45, rev: 0.05 }); }
+      if (W.rsnd === 4 && u > 0.772) { W.rsnd = 5; play('bolt', { vol: 0.7, rate: 0.9, rev: 0.1 }); }
+      if (W.rsnd === 5 && E && u > 0.865) { W.rsnd = 6; play(A.b?.rack_ak ? 'rack_ak' : 'bolt', { vol: 0.75, rev: 0.1 }); }
     } else if (RL) {
       // Magazine change. The support hand swings down out of frame (about its elbow); a second left hand comes up from
       // below, takes the magazine, strips it, stows it off screen, brings a fresh one (AK-type mags rock in front-first)
@@ -1092,6 +1257,7 @@ export function updateViewmodel(dt, p) {
     }
   }
   if (mdl.rk && W.reloadT < 0) magVis = W.ammo > 0;                          // the RPG shows its round only when loaded
+  if (mdl.pk) for (let i = 0; i < mdl.pk.bel.length; i++) mdl.pk.bel[i].visible = W.reloadT >= 0 || i < W.ammo; // the belt runs out on the tray
   mdl.mag.position.y = (mdl.magY0 || 0) + magY; mdl.mag.visible = magVis;
   // the action cycles with each shot: AK carrier and knob run back, the pistol slide recoils and locks back on the last round
   W.cyc = (W.cyc ?? 9) + dt;
