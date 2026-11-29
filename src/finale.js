@@ -69,7 +69,7 @@ function arm() {
   const g = new THREE.Group(), up = new THREE.Group(), el = new THREE.Group(), fa = new THREE.Group(), hd = new THREE.Group();
   const mats = { ...Object.fromEntries(Object.entries(gloveMats()).map(([k, m]) => [k, m.clone()])), armBlood: new THREE.MeshStandardMaterial({ color: 0x5a1712, roughness: 0.35, metalness: 0 }) };
   const bh = new Builder();
-  hand(bh, { side: 'R', wrist: [0, 0, 0], fwd: [0, 0, -1], up: [0, 1, 0], curl: 'point', spread: -0.3,
+  const HR = hand(bh, { side: 'R', wrist: [0, 0, 0], fwd: [0, 0, -1], up: [0, 1, 0], curl: 'point', spread: -0.3, grip: false,
     thumb: { dir: [-0.5, -0.7, -0.5], to: [0.6, -0.5, -0.6], bend: [0.1, 0.45, 0.35] } });
   bh.boxC(0.008, 0.0172, -0.06, 0.03, 0.002, 0.034, 'armBlood', 0xffffff, 0, 0.3, 0, 0.0009);
   bh.boxC(-0.012, 0.012, 0.03, 0.022, 0.002, 0.02, 'armBlood', 0xffffff, 0.2, 0, 0, 0.0008);
@@ -88,7 +88,7 @@ function arm() {
   const be = new Builder(); be.sphere(0, 0, 0, 0.047, 'sleeve', 0xffffff, 1.1, 1, 1, 14); be.build(mats, el, { cast: false });
   g.add(up, el, fa, hd); g.visible = false; G.camera.add(g);
   g.traverse((o) => o.material && indoor(o.material));
-  ARM = { g, up, el, fa, hd };
+  ARM = { g, up, el, fa, hd, tip: HR.tips[0].clone() };
   return ARM;
 }
 const SH = V(0.27, -0.22, 0.04), REST = V(0.26, -0.5, -0.12), AZ = V(0, 0, 1), POLE = V(0.95, -0.35, 0.15).normalize(), SIDE = V(-1, 0.05, -0.35).normalize();
@@ -102,7 +102,11 @@ function reach(k) {
   // finger direction: into the console face, turned partly along the shoulder->key line so the wrist is not bent back
   _az.set(-1, 0, 0).transformDirection(G.camera.matrixWorldInverse);
   _ag.subVectors(_at, SH).normalize(); _az.lerp(_ag, 0.25).normalize().lerp(SIDE, 0.5).normalize(); // comes in from the right: the hand shows its back and side
-  _aw.copy(_at).addScaledVector(_az, -TIPL);                                          // wrist target
+  // hand frame first (fingers along _az, back of the hand up and turned out to the right), then put the wrist where the
+  // actual index fingertip (from the posed hand, pad 6 mm past the tip joint) lands on the key face
+  _ay.set(0.35, 1, 0.15).normalize(); _ay.addScaledVector(_az, -_ay.dot(_az)).normalize(); _ax.crossVectors(_az, _ay);
+  _am.makeBasis(_ax, _ay, _ag.copy(_az).negate());
+  _aw.copy(_at).sub(_ag.copy(a.tip).applyMatrix4(_am)).addScaledVector(_az, -0.006);   // wrist target
   _aw.lerpVectors(REST, _aw, smooth(clamp(k * 1.7, 0, 1)));
   // two-bone IK, elbow toward POLE (down and out to the right)
   _ad.subVectors(_aw, SH); let L = _ad.length();
@@ -113,9 +117,7 @@ function reach(k) {
   _ae.copy(SH).addScaledVector(_ad, UA * ca).addScaledVector(_ax, h);
   orient(a.up, _ae, SH); a.el.position.copy(_ae);
   orient(a.fa, _aw, _ae); a.fa.position.addScaledVector(_ad.subVectors(_ae, _aw).normalize(), 0.045);
-  // hand frame: fingers along _az, back of the hand up and turned out to the right
-  _ay.set(0.35, 1, 0.15).normalize(); _ay.addScaledVector(_az, -_ay.dot(_az)).normalize(); _ax.crossVectors(_az, _ay);
-  _am.makeBasis(_ax, _ay, _ag.copy(_az).negate()); a.hd.quaternion.setFromRotationMatrix(_am); a.hd.position.copy(_aw);
+  a.hd.quaternion.setFromRotationMatrix(_am); a.hd.position.copy(_aw);
 }
 // on hold of F the wounded player hauls himself the last bit toward the console so the arm can actually reach it
 function lunge(rdt, dist) {

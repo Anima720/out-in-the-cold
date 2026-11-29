@@ -62,6 +62,7 @@ src/
 template.html    页面骨架和全部 CSS
 assets/music/    配乐分段（循环片段已做交叉淡化）
 assets/sfx/      实录枪声与换弹声（CC0，来源见 assets/sfx/README.md）
+assets/hand/     第一人称手部网格（WebXR generic hand，MIT），tools/make_handmesh.py 烘焙成 src/handmesh.js
 assets/vo/       英文配音（当前构建默认不使用）
 docs/            剧本全文（script.md）和旧版配音/配乐需求清单
 tools/           无头浏览器试玩脚本、配乐切片脚本、枪声切片脚本（slice_sfx.py）
@@ -86,6 +87,7 @@ URL 参数：`?q=low|medium|high` 画质，`?god=1` 无敌。难度（新兵 / �
 - three.js（MIT）
 - 部分材质/光照思路参考 [wquguru/fable52-fps-repro](https://github.com/wquguru/fable52-fps-repro)（MIT），源码里有注明
 - 战役配乐由 Gemini 生成；配音由 ElevenLabs 生成的原创声音
+- 第一人称手部网格：WebXR Input Profiles 的 generic-hand（© 2019 Amazon，MIT 许可，见 `assets/hand/LICENSE.md`），npm 包 `@webxr-input-profiles/assets`
 - 枪声与换弹声：The Free Firearm Sound Library（Still North Media / Ben Jaszczak，CC0 1.0），镜像 https://github.com/buddingmonkey/FreeFirearmsSFXLibrary ；具体用到哪些音轨见 `assets/sfx/README.md`
 - `assets/music/END_CREDITS.mp3` 是 Hans Zimmer & Lorne Balfe 的《Opening Credits》（《使命召唤：现代战争 2》原声），属于商业版权音乐；本版本按作者决定保留。
 - 本作为粉丝自制、非商业、非官方作品；《使命召唤》及相关角色版权归 Activision 所有
