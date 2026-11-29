@@ -39,7 +39,7 @@ window.convert = async (dir, curl = [1.05, 1.25, 0.75], thumbCurl = [0.25, 0.45,
   const tgt = names.map(target);
   const P = g.attributes.position, N = g.attributes.normal, UV = g.attributes.uv, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, vn = P.count;
   const mi = new Int8Array(vn); for (const gr of g.groups) for (let i = gr.start; i < gr.start + gr.count; i++) mi[i] = gr.materialIndex;
-  const pos = new Float32Array(vn * 3), nrm = new Float32Array(vn * 3), uv = new Float32Array(vn * 2), si = new Float32Array(vn * 4), sw = new Float32Array(vn * 4);
+  let pos = new Float32Array(vn * 3), nrm = new Float32Array(vn * 3), uv = new Float32Array(vn * 2), si = new Float32Array(vn * 4), sw = new Float32Array(vn * 4);
   const v = new THREE.Vector3(), nv = new THREE.Vector3(), acc = new THREE.Vector3(), accN = new THREE.Vector3(), tmp = new THREE.Vector3(), nm3 = new THREE.Matrix3();
   for (let i = 0; i < vn; i++) {
     v.fromBufferAttribute(P, i).applyMatrix4(BM); nv.fromBufferAttribute(N, i).applyMatrix3(NM).normalize();
@@ -52,6 +52,13 @@ window.convert = async (dir, curl = [1.05, 1.25, 0.75], thumbCurl = [0.25, 0.45,
     const part = Object.keys(ATLAS).find((k) => mats[mi[i]].includes(k)) || 'body', r = ATLAS[part];
     const u0 = UV.getX(i), v0 = UV.getY(i);
     uv[i * 2] = r[0] + u0 * (r[2] - r[0]); uv[i * 2 + 1] = 1 - (r[1] + (1 - v0) * (r[3] - r[1]));
+  }
+  // drop alpha-card parts (eyelashes, hair cards: the 'opacity' material) - the runtime material is opaque
+  const keepT = []; for (let t = 0; t < vn / 3; t++) if (!/opacity/.test(mats[mi[t * 3]])) keepT.push(t);
+  if (keepT.length * 3 < vn) {
+    const pick = (a, k) => { const o2 = new Float32Array(keepT.length * 3 * k); keepT.forEach((t, n) => o2.set(a.subarray(t * 3 * k, (t + 1) * 3 * k), n * 3 * k)); return o2; };
+    const P2 = pick(pos, 3), N2 = pick(nrm, 3), U2 = pick(uv, 2), I2 = pick(si, 4), W2 = pick(sw, 4);
+    pos = P2; nrm = N2; uv = U2; si = I2; sw = W2;
   }
   const ng = new THREE.BufferGeometry();
   ng.setAttribute('position', new THREE.BufferAttribute(pos, 3)); ng.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); ng.setAttribute('uv', new THREE.BufferAttribute(uv, 2));

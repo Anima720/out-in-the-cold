@@ -1,6 +1,6 @@
 # Soldier avatars
 
-`mm01`, `mm03`, `mm04` are derived from Military_Male_01, _03 and _04 of the Microsoft Rocketbox avatar library (https://github.com/microsoft/Microsoft-Rocketbox), released under the MIT License reproduced below. Changes: converted from FBX (metres, Y up), fingers curled into a grip and merged into the hand bones, facial and toe bones merged, 20-bone skeleton, textures packed into atlases with a recolour mask (`tools/make_avatars.py`, `tools/avatar_convert.js`).
+`mm01`, `mm03`, `mm04`, `jugg`, `kras`, `price` and `yuri` are derived from Military_Male_01, _03, _04, Police_Male_02, Pilot_Male_02, Military_Male_05 and Military_Male_02 of the Microsoft Rocketbox avatar library (https://github.com/microsoft/Microsoft-Rocketbox), released under the MIT License reproduced below. Changes: converted from FBX (metres, Y up), fingers curled into a grip and merged into the hand bones, facial and toe bones merged, 20-bone skeleton, alpha-card parts dropped, sleeve patches and lettering painted out, textures packed into atlases with a recolour mask (`tools/make_avatars.py`, `tools/avatar_convert.js`).
 
 MIT License
 

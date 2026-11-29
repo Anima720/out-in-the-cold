@@ -357,7 +357,7 @@ function faction(name) {
 
 const PAIRS = ['uarm', 'farm', 'hand', 'thigh', 'shin', 'foot'];
 let AVN = 0; // next avatar variant for an ordinary soldier
-const AVHEAD = { head_helmet: 'mm03', head_sand: 'mm03', head_truck: 'mm01', head_grinch: 'mm04', head_cap: 'mm04' }; // Delta faces
+const AVHEAD = { head_helmet: 'mm03', head_sand: 'mm03', head_truck: 'mm01', head_grinch: 'mm04', head_cap: 'mm04', head_price: 'price', head_yuri: 'yuri' }; // by face
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export const HR = { f: {} };
@@ -451,7 +451,7 @@ export class Human {
     this.firstPose = true;
     this.gunKind = opts.gunKind || null; this.meleeT = -1; this.meleeKind = 'butt'; this.downed = false; this.down = null; this.dropM = null;
     // skinned soldier (avatars.js) for ordinary Russians and the Delta team; special characters keep their built bodies
-    const avv = fname === 'ru' && !opts.head ? AVN++ : fname === 'us' ? AVHEAD[this.headPart] : undefined;
+    const avv = fname === 'ru' && !opts.head ? AVN++ : fname === 'us' ? AVHEAD[this.headPart] : fname === 'jg' ? 'jugg' : fname === 'kr' ? 'kras' : undefined;
     if (avv !== undefined && !opts.noAvatar) { this.av = makeAvatar(avv, fname); if (this.av) this.writeZero(); }
     G.humans.push(this);
   }

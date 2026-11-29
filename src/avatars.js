@@ -9,7 +9,7 @@ import { G, THREE, clamp } from './core.js';
 import { indoor } from './indoor.js';
 
 export const AV = { ready: false, models: {}, mats: {}, live: new Set() };
-const NAMES = ['mm01', 'mm03', 'mm04'];
+const NAMES = ['mm01', 'mm03', 'mm04', 'jugg', 'kras', 'price', 'yuri'], RU = ['mm01', 'mm03', 'mm04'];
 const B = { P: 0, S: 1, S1: 2, S2: 3, N: 4, H: 5, LC: 6, LU: 7, LF: 8, LH: 9, RC: 10, RU: 11, RF: 12, RH: 13, LT: 14, LK: 15, LA: 16, RT: 17, RK: 18, RA: 19 };
 // joint indices (humans.js J)
 const J = { Hc: 0, Ne: 1, P: 2, SL: 3, SR: 4, EL: 5, ER: 6, HL: 7, HR: 8, HPL: 9, HPR: 10, KL: 11, KR: 12, AL: 13, AR: 14, TL: 17, TR: 18 };
@@ -18,7 +18,10 @@ const J = { Hc: 0, Ne: 1, P: 2, SL: 3, SR: 4, EL: 5, ER: 6, HL: 7, HR: 8, HPL: 9
 const PAL = {
   ru: { c: [[0.16, 0.18, 0.21], [0.46, 0.49, 0.52], [0.78, 0.8, 0.83]], lo: 0.06, hi: 0.42, leather: 0.28, bal: [0.045, 0.046, 0.042] }, // + balaclava
   us: { c: [[0.075, 0.058, 0.036], [0.19, 0.17, 0.095], [0.4, 0.33, 0.2]], lo: 0.06, hi: 0.42, leather: 1, bal: null },
+  jg: { c: null, leather: 1, bal: null, tint: [1.45, 1.5, 1.25] },   // juggernaut: the black SWAT suit lifted toward dark olive
+  kr: { c: null, leather: 1, bal: null, tint: [0.98, 0.93, 0.84] },  // Krasin: officer's uniform and peaked cap
 };
+const BULK = { jugg: 1.22 };  // juggernauts are padded out: torso and limbs scaled across their length
 
 const b64 = (s) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
 function texture(data, srgb) {
@@ -105,11 +108,12 @@ function material(model, fac) {
   const key = model.name + fac; if (AV.mats[key]) return AV.mats[key];
   const p = PAL[fac] || PAL.ru, t = model.tex;
   const m = new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, roughnessMap: t.mask, roughness: 1, metalness: 0, envMapIntensity: 0.8 });
-  const U = { uC0: { value: new THREE.Vector3(...p.c[0]) }, uC1: { value: new THREE.Vector3(...p.c[1]) }, uC2: { value: new THREE.Vector3(...p.c[2]) }, uLoHi: { value: new THREE.Vector2(p.lo, p.hi) }, uLeather: { value: p.leather },
-    uBal: { value: new THREE.Vector4(...(p.bal || [0, 0, 0]), p.bal ? 1 : 0) } };
+  const C = p.c || PAL.us.c, tint = p.tint || [1, 1, 1];
+  const U = { uC0: { value: new THREE.Vector3(...C[0]) }, uC1: { value: new THREE.Vector3(...C[1]) }, uC2: { value: new THREE.Vector3(...C[2]) }, uLoHi: { value: new THREE.Vector2(p.lo ?? 0.06, p.hi ?? 0.42) }, uLeather: { value: p.leather },
+    uBal: { value: new THREE.Vector4(...(p.bal || [0, 0, 0]), p.bal ? 1 : 0) }, uTint: { value: new THREE.Vector4(...tint, p.c ? 1 : 0) } };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uC0, uC1, uC2; uniform vec2 uLoHi; uniform float uLeather; uniform vec4 uBal;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uC0, uC1, uC2; uniform vec2 uLoHi; uniform float uLeather; uniform vec4 uBal, uTint;')
       .replace('#include <map_fragment>', `#include <map_fragment>
 #ifdef USE_ROUGHNESSMAP
 { vec3 mk = texture2D(roughnessMap, vRoughnessMapUv).rgb; float cm = mk.r;
@@ -117,7 +121,7 @@ function material(model, fac) {
   diffuseColor.rgb = mix(diffuseColor.rgb, uBal.rgb * clamp(0.55 + L * 2.2, 0.55, 1.5), smoothstep(0.35, 0.7, mk.b) * uBal.a); // knit balaclava
   vec3 camo = t < 0.5 ? mix(uC0, uC1, t * 2.0) : mix(uC1, uC2, t * 2.0 - 1.0);
   float isC = smoothstep(0.6, 0.85, cm), isL = smoothstep(0.25, 0.4, cm) * (1.0 - isC);
-  diffuseColor.rgb = mix(diffuseColor.rgb, camo, isC) * mix(1.0, uLeather, isL); }
+  diffuseColor.rgb = mix(diffuseColor.rgb, camo, isC * uTint.a) * mix(1.0, uLeather, isL) * mix(uTint.rgb, vec3(1.0), smoothstep(0.35, 0.7, mk.b)); }
 #endif`);
   };
   m.customProgramCacheKey = () => 'avatar1';
@@ -136,7 +140,8 @@ export function initAvatars() {
 // variant: index into the models (or a name); fac: 'ru' | 'us'
 export function makeAvatar(variant, fac) {
   if (!AV.ready) return null;
-  const names = Object.keys(AV.models), model = AV.models[typeof variant === 'string' ? variant : names[variant % names.length]];
+  const model = AV.models[typeof variant === 'string' ? variant : RU[variant % RU.length]];
+  if (!model) return null;
   const bones = model.inv.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; });
   const sk = new THREE.Skeleton(bones, model.inv);
   const mesh = new THREE.SkinnedMesh(model.g, material(model, fac));
@@ -144,7 +149,7 @@ export function makeAvatar(variant, fac) {
   mesh.castShadow = true; mesh.receiveShadow = true;
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1.3);
   G.scene.add(mesh);
-  const av = { mesh, bones, model, set: (j, hf) => pose(av, j, hf), dispose: () => { G.scene.remove(mesh); sk.dispose(); AV.live.delete(av); } };
+  const av = { mesh, bones, model, bulk: BULK[model.name] || 1, set: (j, hf) => pose(av, j, hf), dispose: () => { G.scene.remove(mesh); sk.dispose(); AV.live.delete(av); } };
   AV.live.add(av);
   return av;
 }
@@ -155,7 +160,9 @@ function pose(av, j, hf) {
   for (let i = 0; i < DRV.length; i++) {
     const dv = DRV[i]; segOf(dv, j, _seg);
     frame(_seg[0], _seg[1], R[dv[2]], _F);
-    if (dv[3]) { const k = clamp(_seg[0].distanceTo(_seg[1]) / m.L[i], 0.6, 1.6); _F.multiply(_S.makeScale(1, k, 1)); }
+    const w = av.bulk !== 1 && i !== B.H && i !== B.LH && i !== B.RH && i !== B.N ? av.bulk : 1;
+    if (dv[3]) { const k = clamp(_seg[0].distanceTo(_seg[1]) / m.L[i], 0.6, 1.6); _F.multiply(_S.makeScale(w, k, w)); }
+    else if (w !== 1) _F.multiply(_S.makeScale(w, 1, w));
     av.bones[i].matrixWorld.multiplyMatrices(_F, m.Q[i]);
   }
   av.mesh.position.copy(j[J.P]);
