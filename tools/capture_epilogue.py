@@ -16,7 +16,8 @@ async def main():
         await hold(pg)
         async def shot(n): await stable_shot(pg, f"e_{n}.png")
         await ev("__begin(4)"); await ev("__sim(1)")
-        await ev("__G.playEpilogue(); window.__freeze=true")
+        # drive the timeline with simulated time (otherwise it follows the real music clock and the run length decides the result)
+        await ev("window.__cineFree=true; __G.playEpilogue(); window.__freeze=true")
         T=0
         for t,n in [(12,'skyline'),(19,'a'),(28,'c'),(35,'hotel'),(46,'post1'),(51,'post2'),(54,'black'),(69,'credits'),(213,'fin')]:
             await ev(f"__sim({t-T})"); T=t; await shot(n)
