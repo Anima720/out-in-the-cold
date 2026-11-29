@@ -141,10 +141,12 @@ function buildACOG(R) { // Trijicon TA31 style 4x-looking body used as a 2x: ocu
 
 // ---------- underbarrels (origin = handguard bottom centre; axis -z)
 function buildM203(R, gp) {
-  const g = new THREE.Group(), b = new Builder(), Y = -0.026, L = gp ? 0.19 : 0.21, Z = gp ? -0.045 : -0.035;
-  b.cyl(0, Y, Z, 0.0215, 0.0215, L, gp ? 'gun' : 'gunW', 0xffffff, H, 0, 0, 22);
-  for (const k of [0.25, 0.5, 0.75]) b.cyl(0, Y, Z - L / 2 + L * k, 0.0228, 0.0228, 0.006, 'gun', 0xffffff, H, 0, 0, 22);
-  b.add(new THREE.RingGeometry(0.016, 0.0216, 22), 'gun', 0xffffff, mat4(0, Y, Z - L / 2 - 0.0005, 0, Math.PI));
+  const g = new THREE.Group(), b = new Builder(), bb = new Builder(), Y = -0.026, L = gp ? 0.19 : 0.21, Z = gp ? -0.045 : -0.035;
+  // the barrel is its own group: the M203's slides forward to open the breech (the GP-25 is loaded from the muzzle)
+  bb.cyl(0, Y, Z, 0.0215, 0.0215, L, gp ? 'gun' : 'gunW', 0xffffff, H, 0, 0, 22);
+  for (const k of [0.25, 0.5, 0.75]) bb.cyl(0, Y, Z - L / 2 + L * k, 0.0228, 0.0228, 0.006, 'gun', 0xffffff, H, 0, 0, 22);
+  bb.add(new THREE.RingGeometry(0.016, 0.0216, 22), 'gun', 0xffffff, mat4(0, Y, Z - L / 2 - 0.0005, 0, Math.PI));
+  if (!gp) bb.add(new THREE.RingGeometry(0.016, 0.0216, 22), 'gun', 0xffffff, mat4(0, Y, Z + L / 2 + 0.0005)); // breech face
   b.boxC(0, -0.004, Z + 0.01, 0.028, 0.01, L * 0.9, 'gun', 0, 0, 0, 0, 0.002);            // mount clamp
   if (gp) { // GP-25: squared receiver + trigger housing with its own short grip
     b.boxC(0, -0.024, Z + L / 2 + 0.035, 0.044, 0.044, 0.07, 'gun', 0, 0, 0, 0, 0.005);
@@ -159,8 +161,9 @@ function buildM203(R, gp) {
     b.boxC(0.024, -0.018, Z + L / 2 + 0.03, 0.004, 0.012, 0.03, 'gunW', 0, 0, 0, 0, 0.001);
   }
   b.build(R, g, { cast: false });
-  const bore = new THREE.Mesh(new THREE.CircleGeometry(0.016, 18), R.bore); bore.position.set(0, Y, Z - L / 2 + 0.002); bore.rotation.y = Math.PI; g.add(bore);
-  return { g, muzzle: new THREE.Vector3(0, Y, Z - L / 2 - 0.01), hand: -0.046 };
+  const barrel = new THREE.Group(); bb.build(R, barrel, { cast: false }); g.add(barrel);
+  const bore = new THREE.Mesh(new THREE.CircleGeometry(0.016, 18), R.bore); bore.position.set(0, Y, Z - L / 2 + 0.002); bore.rotation.y = Math.PI; barrel.add(bore);
+  return { g, barrel, kind: gp ? 'gp' : 'gl', Y, Z, L, muzzle: new THREE.Vector3(0, Y, Z - L / 2 - 0.01), hand: -0.046 };
 }
 function buildMasterkey(R) {
   const g = new THREE.Group(), b = new Builder();
@@ -175,7 +178,7 @@ function buildMasterkey(R) {
   b.boxC(0, -0.03, -0.165, 0.03, 0.044, 0.014, 'gun', 0, 0, 0, 0, 0.003);                     // front band
   b.build(R, g, { cast: false });
   const bore = new THREE.Mesh(new THREE.CircleGeometry(0.0095, 14), R.bore); bore.position.set(0, -0.016, -0.171); bore.rotation.y = Math.PI; g.add(bore);
-  return { g, muzzle: new THREE.Vector3(0, -0.016, -0.18), hand: -0.04 };
+  return { g, kind: 'sg', muzzle: new THREE.Vector3(0, -0.016, -0.18), hand: -0.04 };
 }
 
 // full-ADS view through the 2x scope: the eye sits at the eyepiece, so the gun is hidden and only the eyepiece rim
