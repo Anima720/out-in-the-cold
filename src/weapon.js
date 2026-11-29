@@ -242,7 +242,7 @@ function buildSMG() {
   const g = new THREE.Group(), b = new Builder(), lb = new Builder(), SY = 0.07, RZ = 0.072, FZ = -0.322;
   b.boxC(0, 0, 0.03, 0.048, 0.07, 0.3, 'gun', 0, 0, 0, 0, 0.006);
   b.boxC(0, 0.04, 0.05, 0.044, 0.024, 0.25, 'gunW', 0, 0, 0, 0, 0.009);
-  for (let i = 0; i < 6; i++) b.boxC(0, 0.0535, -0.03 + i * 0.026, 0.04, 0.004, 0.006, 'gun', 0, 0, 0, 0, 0.001);
+  for (let i = 0; i < 6; i++) b.boxC(0, 0.0512, -0.03 + i * 0.026, 0.03, 0.0024, 0.005, 'gunW', 0, 0, 0, 0, 0.0009); // pressed ribs, ~1 mm proud
   b.boxC(0, 0.054, RZ, 0.03, 0.012, 0.03, 'gun', 0, 0, 0, 0, 0.002);                          // rear sight base
   for (const s of [-1, 1]) b.boxC(s * 0.009, SY - 0.004, RZ, 0.006, 0.016, 0.012, 'gun', 0, 0, 0, 0, 0.001);
   b.boxC(0, SY - 0.008, RZ, 0.012, 0.008, 0.008, 'gun', 0, 0, 0, 0, 0.001);
