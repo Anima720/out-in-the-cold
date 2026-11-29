@@ -5,14 +5,14 @@
 // guns keep working off the joints. One shared geometry and colour/normal/mask atlas per model; each faction recolours
 // the camouflage cloth in the shader from the mask (Russians winter white/grey, Delta a warm multi-tone), so both sides
 // share the textures. One draw call per soldier.
-import { G, THREE, clamp } from './core.js';
+import { G, THREE, clamp, smooth, yawOf, angDiff, fwdYaw, rightYaw, UP } from './core.js';
 import { indoor } from './indoor.js';
 
 export const AV = { ready: false, models: {}, mats: {}, live: new Set() };
 const NAMES = ['mm01', 'mm03', 'mm04', 'jugg', 'kras', 'price', 'yuri'], RU = ['mm01', 'mm03', 'mm04'];
 const B = { P: 0, S: 1, S1: 2, S2: 3, N: 4, H: 5, LC: 6, LU: 7, LF: 8, LH: 9, RC: 10, RU: 11, RF: 12, RH: 13, LT: 14, LK: 15, LA: 16, RT: 17, RK: 18, RA: 19 };
 // joint indices (humans.js J)
-const J = { Hc: 0, Ne: 1, P: 2, SL: 3, SR: 4, EL: 5, ER: 6, HL: 7, HR: 8, HPL: 9, HPR: 10, KL: 11, KR: 12, AL: 13, AR: 14, TL: 17, TR: 18 };
+const J = { Hc: 0, Ne: 1, P: 2, SL: 3, SR: 4, EL: 5, ER: 6, HL: 7, HR: 8, HPL: 9, HPR: 10, KL: 11, KR: 12, AL: 13, AR: 14, W0: 15, W1: 16, TL: 17, TR: 18 };
 
 // faction palettes (linear): camouflage tones dark -> light, and what leather (boots, straps) is multiplied by
 const PAL = {
@@ -101,7 +101,9 @@ function buildModel(name, src) {
   const Q = [], L = [];
   DRV.forEach((dv, i) => { segOf(dv, j, _seg); const F = frame(_seg[0], _seg[1], R[dv[2]], new THREE.Matrix4()); Q.push(F.invert().multiply(bind[i])); L.push(_seg[0].distanceTo(_seg[1])); });
   const tex = { map: texture(src.c, true), normalMap: texture(src.n), mask: texture(src.m) };
-  return { name, g, inv, Q, L, tex };
+  const model = { name, g, inv, Q, L, tex, bind, jb: j.map((v) => v.clone()) };
+  if (MO.ready) motionModel(model);
+  return model;
 }
 
 function material(model, fac) {
@@ -132,6 +134,7 @@ function material(model, fac) {
 export function initAvatars() {
   const src = typeof window !== 'undefined' && window.__AV;
   if (!src) return false;
+  initMotion();
   for (const n of NAMES) if (src[n]) AV.models[n] = buildModel(n, src[n]);
   AV.ready = Object.keys(AV.models).length > 0;
   return AV.ready;
@@ -149,21 +152,229 @@ export function makeAvatar(variant, fac) {
   mesh.castShadow = true; mesh.receiveShadow = true;
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1.3);
   G.scene.add(mesh);
-  const av = { mesh, bones, model, bulk: BULK[model.name] || 1, set: (j, hf) => pose(av, j, hf), dispose: () => { G.scene.remove(mesh); sk.dispose(); AV.live.delete(av); } };
+  const av = { mesh, bones, model, bulk: BULK[model.name] || 1, posed: false, set: (j, hf) => pose(av, j, hf), dispose: () => { G.scene.remove(mesh); sk.dispose(); AV.live.delete(av); } };
   AV.live.add(av);
   return av;
 }
 
-function pose(av, j, hf) {
+function pose(av, j, hf, out) { // joint-driven pose (ragdolls, the downed, posed corpses, special poses)
   refs(j, hf);
   const m = av.model;
   for (let i = 0; i < DRV.length; i++) {
     const dv = DRV[i]; segOf(dv, j, _seg);
     frame(_seg[0], _seg[1], R[dv[2]], _F);
-    const w = av.bulk !== 1 && i !== B.H && i !== B.LH && i !== B.RH && i !== B.N ? av.bulk : 1;
+    const w = av.bulk !== 1 && !out && i !== B.H && i !== B.LH && i !== B.RH && i !== B.N ? av.bulk : 1;
     if (dv[3]) { const k = clamp(_seg[0].distanceTo(_seg[1]) / m.L[i], 0.6, 1.6); _F.multiply(_S.makeScale(w, k, w)); }
     else if (w !== 1) _F.multiply(_S.makeScale(w, 1, w));
-    av.bones[i].matrixWorld.multiplyMatrices(_F, m.Q[i]);
+    (out ? out[i] : av.bones[i].matrixWorld).multiplyMatrices(_F, m.Q[i]);
   }
-  av.mesh.position.copy(j[J.P]);
+  if (!out) av.mesh.position.copy(j[J.P]);
 }
+
+// ---------- motion capture ----------
+// Rocketbox mocap clips (tools/avatar_anims.js -> assets/motion/anims.json): idle breathing, walks, jogs, runs, a sprint,
+// a crouch and a seated idle. Per bone a rotation relative to its parent, as a delta from the rest pose, so it goes on
+// any of the avatars' own bind poses. Each live soldier blends the clips by speed (gait phase kept, playback rate set so
+// feet do not slide), legs turned toward where he is going (walking backwards plays the gait in reverse), the spine
+// twisting and bending to where he aims, head looking along his aim; the arms are then solved onto the gun grips the
+// procedural rig placed (the gun riding on the mocap shoulder), and the joints are read back off the skeleton so hit
+// tests, the instanced gun and a ragdoll that takes over all start from what is on screen.
+const MO = { ready: false, clips: {}, parent: null, fps: 30 };
+const LOCO = ['walkSlow', 'walk', 'walkFast', 'jog', 'run', 'sprint'];
+function initMotion() {
+  const d = typeof window !== 'undefined' && window.__AVANIM;
+  if (!d || MO.ready) return;
+  MO.parent = d.parent; MO.fps = d.fps;
+  for (const [k, c] of Object.entries(d.clips)) {
+    const q16 = new Int16Array(b64(c.q)), p16 = new Int16Array(b64(c.p));
+    const q = new Float32Array(q16.length), pp = new Float32Array(p16.length);
+    for (let i = 0; i < q16.length; i++) q[i] = q16[i] / 32767;
+    for (let i = 0; i < p16.length; i++) pp[i] = p16[i] / 1000;
+    MO.clips[k] = { n: c.n, dur: c.dur, speed: c.speed, q, p: pp };
+  }
+  MO.loco = LOCO.filter((k) => MO.clips[k]).sort((a, b) => MO.clips[a].speed - MO.clips[b].speed);
+  MO.ready = true;
+}
+function motionModel(m) {
+  const par = (m.par = MO.parent), n = par.length;
+  m.bq = []; m.bp = [];
+  const _m = new THREE.Matrix4(), _s = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    if (par[i] < 0) _m.copy(m.bind[i]); else _m.copy(m.bind[par[i]]).invert().multiply(m.bind[i]);
+    const q = new THREE.Quaternion(), p = new THREE.Vector3(); _m.decompose(p, q, _s); q.normalize();
+    m.bq.push(q); m.bp.push(p);
+  }
+  // joints that are not bone origins, in their bone's frame
+  const loc = (bi, v) => v.clone().applyMatrix4(m.bind[bi].clone().invert());
+  m.off = { P: loc(B.P, m.jb[J.P]), Hc: loc(B.H, m.jb[J.Hc]), TL: loc(B.LA, m.jb[J.TL]), TR: loc(B.RA, m.jb[J.TR]) };
+  const d = (a, b) => m.jb[a].distanceTo(m.jb[b]);
+  m.len = { uaL: d(J.SL, J.EL), faL: d(J.EL, J.HL), uaR: d(J.SR, J.ER), faR: d(J.ER, J.HR), thL: d(J.HPL, J.KL), shL: d(J.KL, J.AL), thR: d(J.HPR, J.KR), shR: d(J.KR, J.AR) };
+}
+const NB = 20, _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _qy = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
+function mstate(av, h) {
+  const V3 = () => new THREE.Vector3(), Q4 = () => new THREE.Quaternion(), M4 = () => new THREE.Matrix4();
+  return { w: 0, ph: Math.random(), ti: Math.random() * 10, legYaw: h.yaw, acc: new Float32Array(NB * 4), root: V3(),
+    P: Array.from({ length: NB }, V3), Q: Array.from({ length: NB }, Q4), DM: Array.from({ length: NB }, M4), first: true,
+    lean: 0, crouchMv: 0, seat: 0, arms: 0 };
+}
+// add w x clip at time t (seconds, looping) into the accumulator, aligning each quaternion with what is there
+function addClip(st, name, t, w) {
+  const c = MO.clips[name]; if (!c || w < 1e-4) return;
+  let f = (t * MO.fps) % c.n; if (f < 0) f += c.n;
+  const i0 = Math.floor(f), i1 = (i0 + 1) % c.n, a = f - i0, A = st.acc, q = c.q;
+  for (let b = 0; b < NB; b++) {
+    const o0 = (i0 * NB + b) * 4, o1 = (i1 * NB + b) * 4;
+    let x = q[o0], y = q[o0 + 1], z = q[o0 + 2], ww = q[o0 + 3];
+    let x1 = q[o1], y1 = q[o1 + 1], z1 = q[o1 + 2], w1 = q[o1 + 3];
+    if (x * x1 + y * y1 + z * z1 + ww * w1 < 0) { x1 = -x1; y1 = -y1; z1 = -z1; w1 = -w1; }
+    x += (x1 - x) * a; y += (y1 - y) * a; z += (z1 - z) * a; ww += (w1 - ww) * a;
+    const k = b * 4, s = A[k] * x + A[k + 1] * y + A[k + 2] * z + A[k + 3] * ww < 0 ? -w : w;
+    A[k] += x * s; A[k + 1] += y * s; A[k + 2] += z * s; A[k + 3] += ww * s;
+  }
+  const p0 = i0 * 3, p1 = i1 * 3, p = c.p;
+  st.root.x += (p[p0] + (p[p1] - p[p0]) * a) * w; st.root.y += (p[p0 + 1] + (p[p1 + 1] - p[p0 + 1]) * a) * w; st.root.z += (p[p0 + 2] + (p[p1 + 2] - p[p0 + 2]) * a) * w;
+}
+function ik2(S, T, l1, l2, pole, outE, outH) {
+  const d = _v.subVectors(T, S); let dist = d.length();
+  const maxD = l1 + l2 - 0.002;
+  if (dist > maxD) { d.multiplyScalar(maxD / dist); dist = maxD; }
+  if (dist < 0.04) { d.set(0, -0.04, 0); dist = 0.04; }
+  outH.copy(S).add(d);
+  const n = d.multiplyScalar(1 / dist), a = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist), hh = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+  _v2.copy(pole).addScaledVector(n, -pole.dot(n)); if (_v2.lengthSq() < 1e-6) _v2.set(0, -1, 0); _v2.normalize();
+  outE.copy(S).addScaledVector(n, a).addScaledVector(_v2, hh);
+}
+const _jE = new THREE.Vector3(), _jH = new THREE.Vector3(), _jT = new THREE.Vector3(), _pole = new THREE.Vector3(), _cf = new THREE.Vector3(), _cr = new THREE.Vector3(), _dR = new THREE.Vector3(), _sc = new THREE.Vector3(), _M = new THREE.Matrix4(), _Fb = new THREE.Matrix4();
+// set bone i from a segment frame (as the joint-driven pose does) - arms and legs after IK
+function segBone(st, m, i, A, Bv, ref) { frame(A, Bv, ref, _Fb).multiply(m.Q[i]).decompose(st.P[i], st.Q[i], _sc); }
+
+function solve(av, h, dt, st) {
+  const m = av.model, j = h.j, P = st.P, Qw = st.Q, A = st.acc;
+  // ---- what he is doing
+  const sit = !!h.sit, sp = sit ? 0 : h.spd || 0, c = sit ? 0 : h.crouch || 0;
+  const mw = smooth((sp - 0.12) / 0.45);
+  const chestYaw = yawOf(h.bodyFwd);
+  let legT = h.yaw, back = false;
+  if (mw > 0.01 && h.mvS) { const mv = yawOf(h.mvS), rel = angDiff(h.yaw, mv); if (Math.abs(rel) > 1.95) { back = true; legT = mv + Math.PI; } else legT = h.yaw + clamp(rel, -1.45, 1.45); }
+  if (st.first) { st.legYaw = legT; st.first = false; }
+  st.legYaw += angDiff(st.legYaw, legT) * (1 - Math.exp(-(mw > 0.3 ? 7 : 3.5) * dt));
+  // ---- clip weights and times
+  A.fill(0); st.root.set(0, 0, 0);
+  st.ti += dt;
+  if (sit) addClip(st, 'sit', st.ti, 1);
+  else {
+    const L = MO.loco; let ia = 0, ib = 0, wb = 0;
+    if (sp <= MO.clips[L[0]].speed) ia = ib = 0;
+    else if (sp >= MO.clips[L[L.length - 1]].speed) ia = ib = L.length - 1;
+    else { for (let i = 0; i < L.length - 1; i++) if (sp < MO.clips[L[i + 1]].speed) { ia = i; ib = i + 1; break; } wb = (sp - MO.clips[L[ia]].speed) / (MO.clips[L[ib]].speed - MO.clips[L[ia]].speed); }
+    const ca = MO.clips[L[ia]], cb = MO.clips[L[ib]], sN = ca.speed + (cb.speed - ca.speed) * wb;
+    const rate = (1 / ca.dur + (1 / cb.dur - 1 / ca.dur) * wb) * clamp(sp / sN, 0.45, 1.7);
+    st.ph = (st.ph + dt * rate * (back ? -1 : 1) * (mw > 0.01 ? 1 : 0) + 1) % 1;
+    addClip(st, L[ia], st.ph * ca.dur, mw * (1 - wb)); addClip(st, L[ib], st.ph * cb.dur, mw * wb);
+    addClip(st, 'idle', st.ti, (1 - mw) * (1 - c));
+    addClip(st, 'crouch', st.ti * 0.8, (1 - mw) * c);
+  }
+  // ---- forward kinematics: model faces +Z; turned to the legs' yaw, standing on h.pos
+  const th = st.legYaw + Math.PI;
+  _qy.setFromAxisAngle(UP, th);
+  st.crouchMv += ((sit ? 0 : c * mw) - st.crouchMv) * (1 - Math.exp(-8 * dt));
+  const drop = 0.34 * st.crouchMv;
+  // torso offsets (world-space, applied at each spine bone): twist toward the chest's yaw, lean with aim / crouch / hits
+  const twist = clamp(angDiff(st.legYaw, chestYaw), -1.0, 1.0);
+  const aimP = Math.asin(clamp(h.aim.y, -1, 1));
+  const leanT = (h.aimT || 0) * (0.1 - aimP * 0.45) + 0.28 * st.crouchMv - (h.flinch || 0) * 0.45 - (h.recoil || 0) * 0.06 + (sit ? 0 : 0);
+  st.lean += (leanT - st.lean) * (1 - Math.exp(-10 * dt));
+  const cy = st.legYaw + twist; rightYaw(cy, _cr); fwdYaw(cy, _cf);
+  for (let i = 0; i < NB; i++) {
+    const p = MO.parent[i];
+    _q.set(A[i * 4], A[i * 4 + 1], A[i * 4 + 2], A[i * 4 + 3]); if (_q.lengthSq() < 1e-8) _q.identity(); else _q.normalize();
+    if (p < 0) {
+      Qw[i].copy(_qy).multiply(m.bq[i]).multiply(_q);
+      P[i].copy(m.bp[i]).add(st.root).applyQuaternion(_qy).add(h.pos); P[i].y -= drop;
+    } else {
+      P[i].copy(m.bp[i]).applyQuaternion(Qw[p]).add(P[p]);
+      Qw[i].copy(Qw[p]).multiply(m.bq[i]).multiply(_q);
+      if (i === B.S || i === B.S1 || i === B.S2) {
+        const k = i === B.S ? 0.3 : 0.35;
+        Qw[i].premultiply(_q2.setFromAxisAngle(UP, twist * k)).premultiply(_q2.setFromAxisAngle(_cr, -st.lean * k));
+        if (h.flinch) Qw[i].premultiply(_q2.setFromAxisAngle(_cf, (h.flinchSide || 1) * h.flinch * 0.25 * k));
+      } else if (i === B.N || i === B.H) { // look along the aim: what the spine has not turned, the neck and head do
+        const hf = h.headFwd, k = i === B.N ? 0.4 : 0.6;
+        const hy = clamp(angDiff(cy, yawOf(hf)), -1.1, 1.1), hp = clamp(Math.asin(clamp(hf.y, -1, 1)) + st.lean * 0.8, -0.8, 0.7);
+        Qw[i].premultiply(_q2.setFromAxisAngle(UP, hy * k)).premultiply(_q2.setFromAxisAngle(_cr, hp * k));
+      }
+    }
+  }
+  // seated: the pelvis joint goes onto the seat
+  if (sit) { _v3.copy(m.off.P).applyQuaternion(Qw[B.P]).add(P[B.P]); _v3.subVectors(h.sit.seat, _v3); for (let i = 0; i < NB; i++) P[i].add(_v3); }
+  // ---- arms onto the grips (the gun rides on the mocap shoulder: grips and gun moved by the shoulder's offset)
+  const holds = !!(h.grips || (h.sit && h.sit.driver) || !h.noWeapon || h.handL || h.sidearm);
+  st.arms += ((holds ? 1 : 0) - st.arms) * (1 - Math.exp(-10 * dt));
+  if (st.arms > 0.02) {
+    const fixed = !!(h.grips || (h.sit && h.sit.driver));
+    _dR.set(0, 0, 0); if (!fixed) _dR.subVectors(P[B.RU], j[J.SR]);
+    j[J.W0].add(_dR); j[J.W1].add(_dR);
+    for (const sd of [0, 1]) {
+      const S = sd ? B.RU : B.LU, Ei = sd ? B.RF : B.LF, Hi = sd ? B.RH : B.LH, l1 = sd ? m.len.uaR : m.len.uaL, l2 = sd ? m.len.faR : m.len.faL;
+      _jT.copy(j[sd ? J.HR : J.HL]); if (!(sd === 0 && h.handL)) _jT.add(_dR);
+      // blend from the clip's own hand position while picking the gun up / putting it away
+      if (st.arms < 0.98) _jT.lerpVectors(P[Hi], _jT, st.arms);
+      if (sd) _pole.set(0, -0.8, 0).addScaledVector(_cr, 0.75).addScaledVector(_cf, -0.2);
+      else _pole.set(0, -1, 0).addScaledVector(_cr, -0.4).addScaledVector(_cf, -0.1);
+      ik2(P[S], _jT, l1, l2, _pole, _jE, _jH);
+      // reference frames as the joint-driven pose builds them
+      const e = _v3.subVectors(_jE, P[S]).normalize(), f = _v.subVectors(_jH, _jE).normalize();
+      const ua = R.tA.copy(f).addScaledVector(e, -f.dot(e)); const w1 = clamp(ua.length() * 3, 0, 1); ua.normalize().multiplyScalar(w1).addScaledVector(_cf, 1 - w1).normalize();
+      const fa = R.tB.copy(e).negate().addScaledVector(f, e.dot(f)); const w2 = clamp(fa.length() * 3, 0, 1); fa.normalize().multiplyScalar(w2).addScaledVector(_cf, 1 - w2).normalize();
+      segBone(st, m, S, P[S], _jE, ua);
+      segBone(st, m, Ei, _jE, _jH, fa);
+      _v2.subVectors(_jH, _jE).normalize().multiplyScalar(HAND).add(_jH);
+      segBone(st, m, Hi, _jH, _v2, fa);
+    }
+  }
+  // ---- crouched walking: pelvis lowered, feet kept on the ground by bending the knees
+  if (drop > 0.004) {
+    for (const sd of [0, 1]) {
+      const T = sd ? B.RT : B.LT, K = sd ? B.RK : B.LK, Af = sd ? B.RA : B.LA, l1 = sd ? m.len.thR : m.len.thL, l2 = sd ? m.len.shR : m.len.shL;
+      _jT.copy(P[Af]); _jT.y += drop;
+      const kd = _pole.subVectors(P[K], P[T]); kd.addScaledVector(_v.subVectors(P[Af], P[T]).normalize(), -kd.dot(_v)); kd.addScaledVector(_cf, 0.3).normalize();
+      ik2(P[T], _jT, l1, l2, kd, _jE, _jH);
+      const kref = R.tA.copy(kd);
+      const qf = _q.copy(Qw[Af]);
+      segBone(st, m, T, P[T], _jE, kref); segBone(st, m, K, _jE, _jH, kref);
+      P[Af].copy(_jH); Qw[Af].copy(qf);
+    }
+  }
+}
+
+// Called after Human.animate(): poses the skeleton from the clips (blending in from / out to the joint-driven pose
+// over a quarter second) and writes the joints back. Returns false when the joint-driven pose should be used.
+export function avMotion(av, h, dt) {
+  if (!MO.ready || !av.model.par) return false;
+  const st = av.st || (av.st = mstate(av, h));
+  const ok = h.alive && !h.downed && !h.rag && !h.slump && !h.hidden && !(h.meleeT >= 0) && !h.noMocap;
+  st.w = clamp(st.w + (ok ? dt : -dt) / 0.25, 0, 1);
+  if (st.w <= 0) { st.first = true; return false; }
+  if (ok) solve(av, h, dt, st);
+  const m = av.model, j = h.j;
+  if (st.w < 1) { // blend with the joint-driven pose of this frame's joints
+    pose(av, j, h.headFwd, st.DM);
+    for (let i = 0; i < NB; i++) { st.DM[i].decompose(_v, _q, _sc); P_[i].copy(_v).lerp(st.P[i], st.w); Q_[i].copy(_q).slerp(st.Q[i], st.w); }
+  } else for (let i = 0; i < NB; i++) { P_[i].copy(st.P[i]); Q_[i].copy(st.Q[i]); }
+  const bk = av.bulk;
+  for (let i = 0; i < NB; i++) {
+    const w = bk !== 1 && i !== B.H && i !== B.LH && i !== B.RH && i !== B.N ? bk : 1;
+    av.bones[i].matrixWorld.compose(P_[i], Q_[i], _sc.set(1, w, w));
+  }
+  av.mesh.position.copy(P_[B.P]);
+  av.posed = true;
+  if (ok) { // joints read back off the skeleton
+    const bp = (bi, out) => out.copy(P_[bi]), bo = (bi, off, out) => out.copy(off).applyQuaternion(Q_[bi]).add(P_[bi]);
+    bp(B.N, j[J.Ne]); bo(B.H, m.off.Hc, j[J.Hc]); bo(B.P, m.off.P, j[J.P]);
+    bp(B.LU, j[J.SL]); bp(B.LF, j[J.EL]); bp(B.LH, j[J.HL]); bp(B.RU, j[J.SR]); bp(B.RF, j[J.ER]); bp(B.RH, j[J.HR]);
+    bp(B.LT, j[J.HPL]); bp(B.LK, j[J.KL]); bp(B.LA, j[J.AL]); bp(B.RT, j[J.HPR]); bp(B.RK, j[J.KR]); bp(B.RA, j[J.AR]);
+    bo(B.LA, m.off.TL, j[J.TL]); bo(B.RA, m.off.TR, j[J.TR]);
+  }
+  return true;
+}
+const P_ = Array.from({ length: NB }, () => new THREE.Vector3()), Q_ = Array.from({ length: NB }, () => new THREE.Quaternion());

@@ -8,6 +8,7 @@ export const IN = {
   u: {
     uInN: { value: 0 }, uInMin: { value: Array.from({ length: NB }, () => new THREE.Vector3()) }, uInMax: { value: Array.from({ length: NB }, () => new THREE.Vector3()) },
     uInWN: { value: 0 }, uInW: { value: Array.from({ length: NW }, () => new THREE.Vector4()) }, uInK: { value: 0.28 },
+    uSnowCov: { value: 0 }, uSnowY: { value: 0 }, uSnowR: { value: 33 },
   },
   boxes: [], wins: [], cam: 0,
 };
@@ -20,6 +21,34 @@ float indoorK(vec3 p){
   float w = 0.0;
   for (int i = 0; i < ${NW}; i++) { if (i >= uInWN) break; vec3 d = p - uInW[i].xyz; w += exp(-dot(d, d) / (uInW[i].w * uInW[i].w)); }
   return k * (1.0 - min(w, 0.8));
+}`;
+// Weathering on opted-in building materials (outdoors, uSnowCov > 0): snow settles on up-facing faces, drifts against the foot of
+// walls, and a wet grime band darkens the bottom of walls inside the compound (flat ground at uSnowY, radius uSnowR).
+const SNOW_GLSL = `
+uniform float uSnowCov; uniform float uSnowY; uniform float uSnowR;
+float snH(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float snV(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(snH(i), snH(i + vec3(1,0,0)), f.x), mix(snH(i + vec3(0,1,0)), snH(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(snH(i + vec3(0,0,1)), snH(i + vec3(1,0,1)), f.x), mix(snH(i + vec3(0,1,1)), snH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float inBoxK(vec3 p){ float k = 0.0;
+  for (int i = 0; i < ${NB}; i++) { if (i >= uInN) break; vec3 q = min(p - uInMin[i], uInMax[i] - p); k = max(k, smoothstep(-0.06, 0.1, min(q.x, min(q.y, q.z)))); }
+  return k; }`;
+const SNOW_FRAG = `
+if (uSnowCov > 0.0) {
+  vec3 sWP = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
+  vec3 sN = normalize((vec4(nonPerturbedNormal, 0.0) * viewMatrix).xyz);
+  float sOut = 1.0 - inBoxK(sWP);
+  float nz = snV(sWP * 2.1) * 0.65 + snV(sWP * 6.7) * 0.35;
+  float cmp = 1.0 - smoothstep(uSnowR - 2.0, uSnowR + 4.0, max(abs(sWP.x), abs(sWP.z)));
+  float h = sWP.y - uSnowY, side = 1.0 - smoothstep(0.45, 0.7, abs(sN.y));
+  float sTop = smoothstep(0.5, 0.8, sN.y + (nz - 0.5) * 0.55);
+  float sBase = (1.0 - smoothstep(0.02, 0.07 + 0.25 * nz, h)) * side * cmp;
+  float sK = uSnowCov * sOut * max(sTop, sBase);
+  float gK = uSnowCov * (1.0 - smoothstep(0.15, 0.75 + 0.5 * nz, h)) * side * cmp * (0.45 + 0.55 * nz) * step(-0.2, h);
+  diffuseColor.rgb *= 1.0 - 0.38 * gK;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.585, 0.62), sK);
+  roughnessFactor = mix(roughnessFactor, 0.78, sK); metalnessFactor = mix(metalnessFactor, 0.0, sK);
+  normal = normalize(mix(normal, nonPerturbedNormal, sK * 0.85));
 }`;
 const FRAG = `
 { vec3 inWP = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz; float inK = indoorK(inWP);
@@ -40,9 +69,11 @@ export function indoor(m) {
   m.onBeforeCompile = (sh, r) => {
     if (prev) prev.call(m, sh, r);
     Object.assign(sh.uniforms, IN.u);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG);
+    const sn = !!m.userData.snowCov;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL + (sn ? SNOW_GLSL : '')).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG);
+    if (sn) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + SNOW_FRAG);
   };
-  m.customProgramCacheKey = () => prevKey() + '|in1';
+  m.customProgramCacheKey = () => prevKey() + (m.userData.snowCov ? '|in1s' : '|in1');
   m.needsUpdate = true;
   return m;
 }

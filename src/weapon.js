@@ -1292,7 +1292,9 @@ export function updateViewmodel(dt, p) {
 
 export function renderViewmodel(renderer) {
   renderer.clearDepth();
+  const sc = IN.u.uSnowCov.value; IN.u.uSnowCov.value = 0;
   renderer.render(WP.scene, WP.cam);
+  IN.u.uSnowCov.value = sc;
 }
 
 // test hooks (headless checks in tools/test_weapons.py)

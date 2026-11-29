@@ -195,7 +195,7 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), smoothstep(0.55, 0.3,
       const a = rs() * 6.28, tilt = 0.15 + rs() * 0.55, h = 0.35 + rs() * 0.75, tone = 0.55 + rs() * 0.5;
       b4.cyl(Math.cos(a) * 0.08, h / 2 - 0.05, Math.sin(a) * 0.08, 0.016, 0.004, h, 'k', new THREE.Color(0.36 * tone, 0.3 * tone, 0.2 * tone), Math.sin(a) * tilt, 0, -Math.cos(a) * tilt, 4);
     }
-    b4.sphere(0, 0, 0, 0.3, 'k', new THREE.Color(1.7, 1.72, 1.78), 1, 0.25, 1, 7);
+    b4.sphere(0, 0, 0, 0.3, 'k', new THREE.Color(1.05, 1.07, 1.1), 1, 0.25, 1, 12);
     W.geo.scrub = b4.geometry('k');
     W.mat.scrub = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   }

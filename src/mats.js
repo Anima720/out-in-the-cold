@@ -139,8 +139,23 @@ function fabric(base, blobs, seed, weave = 0.14, N = 256) {
   }, 2);
 }
 
+// photo-scanned replacements (assets/tex, built by tools/make_textures.py); ?proc=1 keeps the procedural set
+const PHOTO = typeof window !== 'undefined' && window.__TEX && !/[?&]proc=1/.test(location.search) ? window.__TEX : {};
+async function photoTex(e, max) {
+  const ld = async (b64, srgb) => {
+    let im = new Image(); im.src = 'data:image/jpeg;base64,' + b64; await im.decode();
+    if (im.width > max) { const c = canvas(max); c.getContext('2d').drawImage(im, 0, 0, max, max); im = c; } // low preset: half-size
+    const t = new THREE.Texture(im); t.needsUpdate = true;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAXA;
+    return t;
+  };
+  const [map, normalMap, orm] = await Promise.all([ld(e.c, true), ld(e.n, false), ld(e.r, false)]);
+  return { map, normalMap, orm, photo: true };
+}
 export const TX = {}, M = {}, TILE = {};
-export async function makePBR(renderer, onStep) {
+if (typeof window !== "undefined") window.__TX = TX; // tests and tools/make_textures.py read the procedural means
+export async function makePBR(renderer, onStep, opt = {}) {
   MAXA = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const steps = [];
   const add = (name, f) => steps.push([name, f]);
@@ -253,7 +268,7 @@ export async function makePBR(renderer, onStep) {
 
   for (let i = 0; i < steps.length; i++) {
     const [name, f] = steps[i];
-    TX[name] = f();
+    TX[name] = PHOTO[name] ? await photoTex(PHOTO[name], opt.texMax || 1024) : f();
     if (onStep) await onStep(name, (i + 1) / steps.length);
   }
 
@@ -283,6 +298,8 @@ export async function makePBR(renderer, onStep) {
     burlap: 0.5, tarp: 1.0, bark: 1.0, dark: 1.2, paint: 1.6,
   });
   M.dark = M.steel; M.paint = M.pOlive; M.cloth = M.tarp;
+  // outdoor weathering (snow on top faces, drifts and grime at the foot of walls) where a level turns it on: see indoor.js
+  for (const k of ['concrete', 'wood', 'crate', 'rock', 'steel', 'pGreen', 'pRed', 'pRust', 'pOlive', 'pGrey', 'pBridge', 'pWhite', 'tarp', 'burlap']) M[k].userData.snowCov = true;
   gunWear(M.gun, 1.0); gunWear(M.gunW, 0.8); gunWear(M.poly, 0.35, [0.16, 0.16, 0.16], 0.6, 0.0);
   return M;
 }

@@ -1,7 +1,7 @@
 // Epilogue: "three months later · Dubai" code-driven cutscene, credits roll, post-credits scene.
 import { G, THREE, clamp, lerp, smooth, rr, mulberry32 } from './core.js';
 import { Builder } from './geom.js';
-import { M } from './mats.js';
+import { M, TX } from './mats.js';
 import { W } from './world.js';
 import { Human, J, clearHumans } from './humans.js';
 import { HUD } from './hud.js';
@@ -137,22 +137,118 @@ function buildDubai() {
   return g;
 }
 
+// SUV cabin, seen from the back seat in the epilogue: shaped dashboard with an instrument binnacle (two lit dials),
+// centre stack with a dim screen, vents and a glovebox seam; a real steering wheel (rim, three spokes, airbag hub) on
+// its column; front seats with bolsters, tilted backrests and headrests on posts; centre console with a gear lever,
+// cupholders and an armrest; door cards with armrests, pulls, handles and speaker grilles; a rear bench; a light
+// headliner with sun visors, a dome lamp and the rear-view mirror; carpet and pedals.
+const IM = () => {
+  // fine grain on the soft surfaces (the stippled-polymer normal map, much finer than on a gun grip)
+  const grain = (rep, k) => { const t = TX.poly.normalMap.clone(); t.repeat.set(rep, rep); t.needsUpdate = true; return { normalMap: t, normalScale: new THREE.Vector2(k, k) }; };
+  return {
+    leather: new THREE.MeshStandardMaterial({ color: 0x5a4434, roughness: 0.58, metalness: 0.0, envMapIntensity: 0.55, ...grain(5, 0.35) }),
+    plastic: new THREE.MeshStandardMaterial({ color: 0x2e3033, roughness: 0.8, metalness: 0.0, envMapIntensity: 0.4, ...grain(7, 0.5) }),
+    trim: new THREE.MeshStandardMaterial({ color: 0x55585d, roughness: 0.5, metalness: 0.15, envMapIntensity: 0.6 }),
+    liner: new THREE.MeshStandardMaterial({ color: 0x9a948a, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.3, ...grain(3, 0.25) }),
+    carpet: new THREE.MeshStandardMaterial({ color: 0x25231f, roughness: 1.0, metalness: 0.0, ...grain(2, 0.8) }),
+    chrome: new THREE.MeshStandardMaterial({ color: 0xb8bcc2, roughness: 0.22, metalness: 1.0 }),
+    gauge: new THREE.MeshStandardMaterial({ color: 0x050607, emissive: 0xffb070, emissiveIntensity: 0.9, roughness: 0.3 }),
+    screen: new THREE.MeshStandardMaterial({ color: 0x050608, emissive: 0x3a6a9a, emissiveIntensity: 0.55, roughness: 0.15 }),
+    mirror: new THREE.MeshStandardMaterial({ color: 0x9aa4ae, roughness: 0.05, metalness: 1.0 }),
+  };
+};
+function interiorSUV(b) {
+  const P = 'plastic', T = 'trim', Lh = 'leather', Ln = 'liner';
+  // floor: carpet, transmission tunnel, pedals
+  b.boxC(0, 0.37, 0.35, 1.78, 0.03, 2.9, 'carpet', 0xffffff);
+  b.boxC(0, 0.45, -0.3, 0.26, 0.16, 1.5, 'carpet', 0xffffff, 0, 0, 0, 0.05);
+  for (const [x, w] of [[-0.58, 0.07], [-0.45, 0.09], [-0.3, 0.07]]) b.boxC(x, 0.5, -0.92, w, 0.11, 0.025, 'chrome', 0xffffff, -0.5, 0, 0, 0.01);
+  // dashboard: lower panel, upper pad sloping up to the windscreen base, a brow over the binnacle
+  b.boxC(0, 0.82, -1.0, 1.86, 0.36, 0.34, P, 0xffffff, 0, 0, 0, 0.04);
+  b.boxC(0, 1.06, -0.98, 1.86, 0.14, 0.52, P, 0xffffff, -0.18, 0, 0, 0.05);
+  b.boxC(0, 1.0, -0.73, 1.84, 0.05, 0.06, T, 0xffffff, 0, 0, 0, 0.02);                      // trim strip along the face
+  b.boxC(-0.45, 1.17, -0.8, 0.44, 0.09, 0.22, P, 0xffffff, -0.12, 0, 0, 0.04);              // binnacle hood
+  for (const dx of [-0.09, 0.09]) { b.cyl(-0.45 + dx, 1.08, -0.83, 0.065, 0.065, 0.01, 'gauge', 0xffffff, Math.PI / 2 - 0.25, 0, 0, 24); b.cyl(-0.45 + dx, 1.08, -0.828, 0.072, 0.072, 0.008, 'chrome', 0xffffff, Math.PI / 2 - 0.25, 0, 0, 24); }
+  b.boxC(0.06, 0.95, -0.76, 0.3, 0.17, 0.03, 'screen', 0xffffff, -0.15, 0, 0, 0.01);          // centre screen
+  b.boxC(0.06, 0.95, -0.77, 0.34, 0.21, 0.025, T, 0xffffff, -0.15, 0, 0, 0.01);
+  for (const x of [-0.8, -0.16, 0.28, 0.8]) for (let k = 0; k < 4; k++) b.boxC(x, 1.0 - 0.012 + k * 0.014 - 0.02, -0.745, 0.14, 0.006, 0.02, T, 0xffffff); // air vents
+  b.boxC(0.06, 0.78, -0.78, 0.3, 0.1, 0.03, T, 0xffffff, 0, 0, 0, 0.01);                      // climate panel
+  for (let k = 0; k < 3; k++) b.cyl(-0.04 + k * 0.1, 0.78, -0.762, 0.018, 0.018, 0.015, 'chrome', 0xffffff, Math.PI / 2, 0, 0, 12);
+  b.boxC(0.52, 0.84, -0.83, 0.5, 0.004, 0.01, T, 0xffffff);                                  // glovebox seam
+  b.boxC(0.52, 0.8, -0.828, 0.08, 0.02, 0.01, 'chrome', 0xffffff, 0, 0, 0, 0.004);
+  // steering wheel: column, hub, three spokes, rim (tilted toward the driver)
+  const wc = new THREE.Vector3(-0.45, 1.2, -0.12), tilt = 1.1;
+  b.cyl(-0.45, 1.08, -0.4, 0.04, 0.055, 0.5, P, 0xffffff, tilt, 0, 0, 12);
+  const wm = new THREE.Matrix4().makeRotationX(tilt - Math.PI / 2).setPosition(wc);
+  b.add(new THREE.TorusGeometry(0.175, 0.016, 10, 40), Lh, 0xffffff, wm);
+  b.add(new THREE.CylinderGeometry(0.06, 0.065, 0.05, 20).rotateX(Math.PI / 2), P, 0xffffff, wm);
+  for (const a of [0, Math.PI * 0.92, -Math.PI * 0.92 + Math.PI * 2]) {
+    const sm = new THREE.Matrix4().makeRotationZ(a - Math.PI / 2).premultiply(wm);
+    b.add(new THREE.BoxGeometry(0.03, 0.12, 0.014).translate(0, 0.11, 0), T, 0xffffff, sm);
+  }
+  // front seats: cushion with bolsters, backrest tilted back, headrest on two posts
+  for (const sx of [-1, 1]) {
+    const x = sx * 0.45, z = 0.38;
+    b.boxC(x, 0.54, z, 0.52, 0.12, 0.55, Lh, 0xffffff, 0.06, 0, 0, 0.05);
+    for (const bx of [-1, 1]) b.boxC(x + bx * 0.23, 0.6, z, 0.07, 0.1, 0.5, Lh, 0xffffff, 0.06, 0, 0, 0.03);
+    b.boxC(x, 0.44, z, 0.44, 0.1, 0.45, P, 0xffffff);                                         // base / rails
+    b.boxC(x, 0.95, z + 0.33, 0.5, 0.68, 0.13, Lh, 0xffffff, -0.18, 0, 0, 0.05);
+    for (const bx of [-1, 1]) b.boxC(x + bx * 0.23, 0.92, z + 0.31, 0.07, 0.58, 0.15, Lh, 0xffffff, -0.18, 0, 0, 0.03);
+    for (const px of [-0.07, 0.07]) b.cyl(x + px, 1.33, z + 0.43, 0.007, 0.007, 0.1, 'chrome', 0xffffff, -0.18, 0, 0, 6);
+    b.boxC(x, 1.43, z + 0.45, 0.26, 0.17, 0.1, Lh, 0xffffff, -0.12, 0, 0, 0.04);
+  }
+  // centre console between the seats: gear lever, cupholders, armrest lid
+  b.boxC(0, 0.56, -0.2, 0.24, 0.3, 0.6, P, 0xffffff, 0, 0, 0, 0.04);
+  b.boxC(0, 0.65, 0.35, 0.24, 0.22, 0.55, P, 0xffffff, 0, 0, 0, 0.04);
+  b.boxC(0, 0.78, 0.42, 0.25, 0.05, 0.38, Lh, 0xffffff, 0, 0, 0, 0.02);
+  b.boxC(0, 0.715, -0.2, 0.15, 0.01, 0.2, T, 0xffffff);
+  b.cyl(0, 0.78, -0.24, 0.008, 0.01, 0.13, 'chrome', 0xffffff); b.sphere(0, 0.85, -0.24, 0.028, Lh, 0xffffff, 1, 1.25, 1, 12);
+  for (const dz of [0.0, 0.09]) b.cyl(0, 0.705, -0.04 + dz, 0.035, 0.035, 0.02, 'carpet', 0xffffff, 0, 0, 0, 14);
+  // door cards: panel, armrest, pull handle, chrome latch, speaker grille, sill
+  for (const sx of [-1, 1]) for (const [z0, len] of [[-0.35, 1.25], [1.15, 0.95]]) {
+    const x = sx * 0.9;
+    b.boxC(x, 0.75, z0, 0.05, 0.7, len, P, 0xffffff, 0, 0, 0, 0.02);
+    b.boxC(x - sx * 0.05, 0.82, z0 + 0.05, 0.08, 0.05, len * 0.55, Lh, 0xffffff, 0, 0, 0, 0.02);
+    b.boxC(x - sx * 0.03, 0.97, z0 - len * 0.2, 0.03, 0.05, 0.12, 'chrome', 0xffffff, 0, 0, 0, 0.01);
+    b.cyl(x - sx * 0.03, 0.55, z0 - len * 0.25, 0.075, 0.075, 0.02, T, 0xffffff, 0, 0, Math.PI / 2, 18);
+    b.boxC(x - sx * 0.01, 1.08, z0, 0.06, 0.03, len, T, 0xffffff, 0, 0, 0, 0.01);
+  }
+  // rear bench: cushion, backrest, two headrests
+  b.boxC(0, 0.58, 1.48, 1.62, 0.16, 0.55, Lh, 0xffffff, 0.05, 0, 0, 0.06);
+  b.boxC(0, 0.98, 1.78, 1.62, 0.66, 0.14, Lh, 0xffffff, -0.15, 0, 0, 0.05);
+  for (const sx of [-1, 1]) b.boxC(sx * 0.48, 1.4, 1.84, 0.26, 0.15, 0.1, Lh, 0xffffff, -0.1, 0, 0, 0.04);
+  // headliner, pillars, visors, dome lamp, mirror
+  b.boxC(0, 1.73, 0.425, 1.8, 0.02, 2.65, Ln, 0xffffff);
+  for (const sx of [-1, 1]) {
+    b.boxC(sx * 0.86, 1.38, -0.93, 0.07, 0.75, 0.07, Ln, 0xffffff, 0.42, 0, 0, 0.02);       // A-pillar trim
+    b.boxC(sx * 0.9, 1.38, 0.35, 0.06, 0.66, 0.12, Ln, 0xffffff, 0, 0, 0, 0.02);              // B-pillar trim
+    b.boxC(sx * 0.45, 1.7, -0.74, 0.5, 0.025, 0.2, Ln, 0xffffff, 0.08, 0, 0, 0.01);          // sun visor
+    b.boxC(sx * 0.72, 1.69, 0.12, 0.04, 0.03, 0.16, P, 0xffffff, 0, 0, 0, 0.01);              // grab handle
+  }
+  b.boxC(0, 1.7, -0.2, 0.22, 0.03, 0.12, T, 0xffffff, 0, 0, 0, 0.01);
+  b.boxC(0, 1.69, -0.2, 0.16, 0.01, 0.07, 'gauge', 0xffffff);                                 // dome lamp (dim)
+  b.cyl(0, 1.66, -0.8, 0.012, 0.012, 0.08, P, 0xffffff);
+  b.boxC(0, 1.61, -0.8, 0.26, 0.07, 0.03, P, 0xffffff, 0.1, 0, 0, 0.02);
+  b.boxC(0, 1.61, -0.787, 0.24, 0.055, 0.005, 'mirror', 0xffffff, 0.1, 0, 0, 0.01);
+}
+
 function buildSUV() {
   const g = new THREE.Group(), b = new Builder();
-  b.boxC(0, 0.68, 0, 2.0, 0.76, 4.8, 'car', 0xffffff, 0, 0, 0, 0.12);
+  // body as a shell around the cabin (bonnet, tailgate, door skins, underbody), so the interior is not buried in a block
+  b.boxC(0, 0.68, -1.79, 2.0, 0.76, 1.22, 'car', 0xffffff, 0, 0, 0, 0.12);                  // bonnet / engine bay
+  b.boxC(0, 0.68, 2.15, 2.0, 0.76, 0.5, 'car', 0xffffff, 0, 0, 0, 0.12);                    // tailgate
+  for (const sx of [-1, 1]) b.boxC(sx * 0.96, 0.68, 0.36, 0.08, 0.76, 3.1, 'car', 0xffffff, 0, 0, 0, 0.03); // door skins
+  b.boxC(0, 0.31, 0.36, 1.92, 0.04, 3.1, 'dark', 0x202224);                                 // underbody
   b.boxC(0, 0.33, 0.35, 1.8, 0.06, 2.9, 'dark', 0x202224);                                  // cabin floor
-  b.boxC(0, 1.79, 0.35, 1.9, 0.1, 2.9, 'car', 0xffffff, 0, 0, 0, 0.05);
-  for (const sx of [-1, 1]) for (const z of [-0.95, 0.35, 1.75]) b.boxC(sx * 0.95, 1.41, z, 0.08, 0.7, 0.12, 'car', 0xffffff);
+  b.boxC(0, 1.79, 0.425, 1.9, 0.1, 2.75, 'car', 0xffffff, 0, 0, 0, 0.05);
+  for (const sx of [-1, 1]) for (const z of [-0.95, 0.35, 1.75]) b.boxC(sx * 0.95, 1.41, z, 0.08, 0.7, 0.12, 'car', 0xffffff, z < 0 ? 0.42 : 0);
   b.boxC(0, 1.41, 1.85, 1.9, 0.7, 0.06, 'car', 0xffffff);
   for (const [x, z] of [[-0.95, -1.55], [0.95, -1.55], [-0.95, 1.55], [0.95, 1.55]]) b.cyl(x, 0.42, z, 0.42, 0.42, 0.32, 'dark', 0x151515, 0, 0, Math.PI / 2, 16);
   for (const sx of [-1, 1]) { b.boxC(sx * 0.7, 0.95, -2.41, 0.42, 0.14, 0.04, 'head', 0); b.boxC(sx * 0.75, 0.95, 2.41, 0.32, 0.14, 0.04, 'tail', 0); }
-  b.boxC(0, 0.95, -0.75, 1.7, 0.35, 0.5, 'dark', 0x202224);                                 // dashboard
-  b.cyl(-0.45, 1.2, -0.12, 0.17, 0.17, 0.035, 'dark', 0x111111, 1.1, 0, 0, 18);       // steering wheel (driver reach)
-  b.cyl(-0.45, 1.1, -0.33, 0.035, 0.045, 0.46, 'dark', 0x1a1a1a, 1.1, 0, 0, 8);       // steering column into the dash
-  for (const sx of [-1, 1]) b.boxC(sx * 0.45, 0.6, 0.35, 0.55, 0.15, 0.6, 'dark', 0x2a2420);
-  b.build({ ...M, car: new THREE.MeshStandardMaterial({ color: 0x46515a, roughness: 0.48, metalness: 0.22, envMapIntensity: 0.8 }), head: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xfff2d8, emissiveIntensity: 7 }), tail: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xff2a1a, emissiveIntensity: 5 }) }, g);
+  interiorSUV(b);
+  b.build({ ...M, ...IM(), car: new THREE.MeshStandardMaterial({ color: 0x46515a, roughness: 0.48, metalness: 0.22, envMapIntensity: 0.8 }), head: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xfff2d8, emissiveIntensity: 7 }), tail: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xff2a1a, emissiveIntensity: 5 }) }, g);
   const glass = new THREE.MeshStandardMaterial({ color: 0x182028, roughness: 0.05, metalness: 0.7, transparent: true, opacity: 0.32, depthWrite: false });
-  const ws = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.75), glass); ws.position.set(0, 1.42, -1.0); ws.rotation.x = -0.4; g.add(ws);
+  const ws = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.75), glass); ws.position.set(0, 1.42, -1.0); ws.rotation.x = 0.4; g.add(ws);
   for (const sx of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 0.68), glass); w.position.set(sx * 0.97, 1.41, 0.4); w.rotation.y = sx * Math.PI / 2; g.add(w); }
   const fill = new THREE.PointLight(0xc6d6eb, 10, 11, 2); fill.position.set(-3.2, 3.2, 0.8); g.add(fill); // sky bounce on the shaded doors and faces
   G.scene.add(g); C.objs.push(g);

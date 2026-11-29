@@ -3,7 +3,7 @@ import { TEX, triUV, mat4, rbox } from './geom.js';
 import { TX } from './mats.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { raySegment, raySphere, groundY } from './physics.js';
-import { initAvatars, makeAvatar } from './avatars.js';
+import { initAvatars, makeAvatar, avMotion } from './avatars.js';
 
 // joints
 const NEARJ = [0, 1, 2, 3, 4, 5, 6]; // head, neck, pelvis, shoulders, elbows
@@ -686,7 +686,7 @@ export class Human {
       this.headFwd.copy(this.bodyFwd);
     }
     const bf = this.bodyFwd;
-    if (this.av) { this.av.mesh.visible = true; this.av.set(j, this.headFwd); }
+    if (this.av) { this.av.mesh.visible = true; if (!this.av.posed) this.av.set(j, this.headFwd); this.av.posed = false; }
     else {
     M[this.torsoPart || 'torso'].setMatrixAt(s, segMatrix(j[J.P], j[J.Ne], bf));
     M[this.headPart].setMatrixAt(s, segMatrix(j[J.Ne], j[J.Hc], this.headFwd));
@@ -846,7 +846,7 @@ export class Human {
 
   update(dt) {
     if (this.removed) return;
-    if (this.alive) { if (this.downed) this.poseDowned(dt); else if (!this.hidden) this.animate(dt); }
+    if (this.alive) { if (this.downed) this.poseDowned(dt); else if (!this.hidden) this.animate(dt); if (this.av && !this.hidden) avMotion(this.av, this, dt); }
     else if (this.slump) this.poseSlump(dt);
     else if (this.rag) {
       this.deadT += dt;

@@ -1,0 +1,47 @@
+{
+ "concrete": {
+  "src": "concrete_slab_wall"
+ },
+ "steel": {
+  "src": "Metal063"
+ },
+ "wood": {
+  "src": "weathered_planks"
+ },
+ "crate": {
+  "src": "old_planks_02"
+ },
+ "gravel": {
+  "src": "gray_rocks"
+ },
+ "rock": {
+  "src": "rock_face"
+ },
+ "mfloor": {
+  "src": "brown_mud_rocks_01"
+ },
+ "pGreen": {
+  "src": "green_metal_rust"
+ },
+ "pOlive": {
+  "src": "green_metal_rust"
+ },
+ "pRed": {
+  "src": "rusty_metal_03"
+ },
+ "pRust": {
+  "src": "rust_coarse_01"
+ },
+ "pGrey": {
+  "src": "blue_metal_plate"
+ },
+ "pWhite": {
+  "src": "rusty_metal_02"
+ },
+ "pBridge": {
+  "src": "rusty_metal_sheet"
+ },
+ "bark": {
+  "src": "pine_bark"
+ }
+}

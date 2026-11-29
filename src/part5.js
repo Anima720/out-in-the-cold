@@ -20,7 +20,7 @@ import { Builder } from './geom.js';
 import { M } from './mats.js';
 const GUN0 = GUN_PIVOT.clone();
 import { W } from './world.js';
-import { setIndoor, indoorScene } from './indoor.js';
+import { setIndoor, indoorScene, IN } from './indoor.js';
 import { sendHelos, updateHelos, clearHelos, helosBusy, prewarmHelo } from './helo.js';
 import { INSIDE, IN_BLDG, ENTRY, route, walk, prep, Raider, visibleMate, mateCustom, goMate, placeMate } from './raider.js';
 export { prep, Raider, mateCustom, goMate, placeMate };
@@ -275,7 +275,7 @@ function enterLevel5() {
   stationColliders();
   W.fogTarget = W.fogDensity = 0.0125;
   if (A.trainLoop) A.trainLoop.setVol(0);
-  setIndoor(STATION_IN, STATION_WIN); indoorScene();
+  setIndoor(STATION_IN, STATION_WIN); indoorScene(); IN.u.uSnowCov.value = 1;
 }
 // interiors: operations block and armory shed; daylight leaks in through every window and door
 const STATION_IN = [[-7.85, 0.0, -4.85, 7.85, 4.15, 4.85], [-22.08, -0.1, 7.92, -15.92, 2.92, 13.08]];
@@ -284,7 +284,7 @@ const STATION_WIN = [[-4.6, 1.58, -4.85, 1.7], [0, 1.58, -4.85, 1.7], [4.6, 1.58
 G.p5HeloDown = () => say('P5_GRIN_16', 0.8);
 G.leavePart5 = () => {
   if (G.lvl !== 5) return;
-  setIndoor([]);
+  setIndoor([]); IN.u.uSnowCov.value = 0;
   hideStation(); clear5();
   if (T.wheels) T.wheels.visible = true;
   if (T.dshk) { T.dshk.unglue(); GUN_PIVOT.copy(GUN0); T.dshk.yaw.position.copy(GUN0); T.dshk.yaw.visible = true; }

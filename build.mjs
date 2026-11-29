@@ -20,7 +20,13 @@ if (fs.existsSync('assets/avatars')) for (const f of fs.readdirSync('assets/avat
   const n = f.replace('.json', ''), rd = (s) => fs.readFileSync(`assets/avatars/${n}${s}`).toString('base64');
   av[n] = { mesh: fs.readFileSync(`assets/avatars/${f}`, 'utf8'), c: rd('_c.jpg'), n: rd('_n.jpg'), m: rd('_m.jpg') };
 }
-const html = tpl.replace('/*VO*/', () => 'window.__VO=' + JSON.stringify(vo) + ';window.__MUSIC=' + JSON.stringify(mus) + ';window.__SFX=' + JSON.stringify(sfx) + ';window.__AV=' + JSON.stringify(av) + ';').replace('/*SCRIPT*/', () => js);
+const tex = {}; // photo-scanned surface textures (CC0, Poly Haven / ambientCG), see tools/make_textures.py
+if (fs.existsSync('assets/tex')) for (const f of fs.readdirSync('assets/tex')) if (f.endsWith('_c.jpg')) {
+  const n = f.replace('_c.jpg', ''), rd = (s) => fs.readFileSync(`assets/tex/${n}${s}`).toString('base64');
+  tex[n] = { c: rd('_c.jpg'), n: rd('_n.jpg'), r: rd('_r.jpg') };
+}
+const anim = fs.existsSync('assets/motion/anims.json') ? fs.readFileSync('assets/motion/anims.json', 'utf8') : 'null'; // motion-capture clips (Rocketbox, MIT)
+const html = tpl.replace('/*VO*/', () => 'window.__VO=' + JSON.stringify(vo) + ';window.__MUSIC=' + JSON.stringify(mus) + ';window.__SFX=' + JSON.stringify(sfx) + ';window.__AV=' + JSON.stringify(av) + ';window.__AVANIM=' + anim + ';window.__TEX=' + JSON.stringify(tex) + ';').replace('/*SCRIPT*/', () => js);
 fs.mkdirSync('dist', { recursive: true });
 fs.writeFileSync('dist/index.html', html);
 console.log('built dist/index.html', (html.length / 1024).toFixed(0) + ' KB');

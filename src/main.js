@@ -38,7 +38,7 @@ async function boot() {
   input.sens = +(lsGet('tiema_sens') || 1);
   const bootMsg = document.getElementById('boot-msg');
   const renderer = createRenderer(canvas, Q);
-  await makePBR(renderer, async (name, k) => { bootMsg.textContent = `正在生成材质 ${Math.round(k * 100)}%`; await new Promise((r) => setTimeout(r, 0)); });
+  await makePBR(renderer, async (name, k) => { bootMsg.textContent = `正在生成材质 ${Math.round(k * 100)}%`; await new Promise((r) => setTimeout(r, 0)); }, { texMax: Q.name === 'low' ? 512 : 1024 });
   bootMsg.textContent = '正在搭建列车……'; await new Promise((r) => setTimeout(r, 0));
   makeTextures();
   initWorld(canvas, Q);

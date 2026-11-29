@@ -7,6 +7,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { IN } from './indoor.js';
 import { G } from './core.js';
 
 export const PP = { composer: null, noAO: [] };
@@ -34,7 +35,9 @@ class ViewmodelPass extends Pass {
     const v = this.get(); if (!v) return;
     r.setRenderTarget(readBuffer);
     const ac = r.autoClear; r.autoClear = false; r.clearDepth();
+    const sc = IN.u.uSnowCov.value; IN.u.uSnowCov.value = 0; // the gun sits at the origin of its own scene: no world weathering
     r.render(v.scene, v.cam);
+    IN.u.uSnowCov.value = sc;
     r.autoClear = ac;
   }
 }
