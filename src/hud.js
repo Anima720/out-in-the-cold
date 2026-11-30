@@ -248,7 +248,7 @@ function initMinimap(ui) {
 function buildFoot() {
   let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; const list = MM.list || (MM.list = []); list.length = 0;
   for (const b of G.boxes) {
-    if (!b.enabled || b.inv || b.max.y - b.min.y < 0.05) continue;
+    if (!b.enabled || b.inv || b.tag === 'glass' || b.max.y - b.min.y < 0.05) continue;
     const w = b.max.x - b.min.x, d = b.max.z - b.min.z; if (w > 120 || d > 120) continue;
     list.push(b); x0 = Math.min(x0, b.min.x); z0 = Math.min(z0, b.min.z); x1 = Math.max(x1, b.max.x); z1 = Math.max(z1, b.max.z);
   }

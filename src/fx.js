@@ -98,6 +98,35 @@ class Pool {
 
 const hex = (h) => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
 
+const ND = 320; // bullet holes kept
+// 2x2 bullet-hole atlas drawn once: [metal, concrete / wood, rock] (row 0 at the bottom of the texture)
+function holeAtlas() {
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S * 2; const g = c.getContext('2d');
+  let q = 9; const r = () => (q = (q * 16807) % 2147483647) / 2147483647;
+  const cell = (ix, iy, fn) => { g.save(); g.translate(ix * S + S / 2, (1 - iy) * S + S / 2); fn(); g.restore(); };
+  const blob = (rad, col, n = 14, jag = 0.35) => { g.fillStyle = col; g.beginPath(); for (let i = 0; i <= n; i++) { const a = i / n * 6.283, rr2 = rad * (1 - jag / 2 + r() * jag); g.lineTo(Math.cos(a) * rr2, Math.sin(a) * rr2); } g.fill(); };
+  cell(0, 0, () => { // metal: punched hole, bright torn rim, scorched ring
+    const gr = g.createRadialGradient(0, 0, 4, 0, 0, 40); gr.addColorStop(0, 'rgba(20,18,16,0.85)'); gr.addColorStop(0.5, 'rgba(40,34,28,0.35)'); gr.addColorStop(1, 'rgba(40,34,28,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 40, 0, 7); g.fill();
+    blob(13, 'rgba(190,190,185,0.95)', 12, 0.4); blob(9, 'rgba(6,5,5,1)', 10, 0.3);
+  });
+  cell(1, 0, () => { // concrete: pale dust halo, rough crater with chipped edge, dark core
+    const gr = g.createRadialGradient(0, 0, 10, 0, 0, 60); gr.addColorStop(0, 'rgba(200,196,188,0.55)'); gr.addColorStop(1, 'rgba(200,196,188,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 60, 0, 7); g.fill();
+    blob(30, 'rgba(120,116,110,0.95)', 18, 0.55); blob(20, 'rgba(85,82,78,1)', 14, 0.5); blob(9, 'rgba(25,23,22,1)', 10, 0.4);
+    for (let i = 0; i < 9; i++) { const a = r() * 6.28, d = 24 + r() * 22; g.fillStyle = 'rgba(110,106,100,0.8)'; g.beginPath(); g.arc(Math.cos(a) * d, Math.sin(a) * d, 1.5 + r() * 3, 0, 7); g.fill(); }
+  });
+  cell(0, 1, () => { // wood: splintered hole, pale fibres torn along the grain (x)
+    blob(22, 'rgba(205,170,120,0.9)', 16, 0.6);
+    for (let i = 0; i < 10; i++) { g.strokeStyle = `rgba(${215 + r() * 30},${180 + r() * 30},${125 + r() * 30},0.95)`; g.lineWidth = 2 + r() * 2; const y = (r() - 0.5) * 22, l = 18 + r() * 26, sx = r() < 0.5 ? -1 : 1; g.beginPath(); g.moveTo(sx * 6, y); g.lineTo(sx * l, y + (r() - 0.5) * 6); g.stroke(); }
+    blob(10, 'rgba(18,12,8,1)', 10, 0.4);
+  });
+  cell(1, 1, () => { // rock: chipped light scar, no hole
+    blob(26, 'rgba(150,146,140,0.85)', 16, 0.6); blob(14, 'rgba(110,106,100,0.9)', 12, 0.5); blob(6, 'rgba(50,48,46,0.9)', 8, 0.4);
+  });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
 export const FX = {};
 export function initFX() {
   FX.add = new Pool(1800, THREE.AdditiveBlending, TEX.soft);
@@ -109,14 +138,23 @@ export function initFX() {
   FX.tracerMesh.frustumCulled = false; FX.tracers = [];
   G.scene.add(FX.tracerMesh);
   // decals (bullet holes) on train surfaces
+  // bullet holes: a 2x2 atlas (metal puncture, concrete crater, wood splinter hole, rock chip), cell per instance
   const dg = new THREE.PlaneGeometry(1, 1);
-  FX.decalMesh = new THREE.InstancedMesh(dg, new THREE.MeshStandardMaterial({ map: TEX.hole, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, roughness: 1 }), 160);
+  FX.decalCell = new THREE.InstancedBufferAttribute(new Float32Array(ND), 1); dg.setAttribute('aCell', FX.decalCell);
+  const dm = new THREE.MeshStandardMaterial({ map: holeAtlas(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, roughness: 0.95, metalness: 0 });
+  dm.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCell;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vMapUv * 0.5 + vec2(mod(aCell, 2.0), floor(aCell / 2.0)) * 0.5;');
+  };
+  dm.customProgramCacheKey = () => 'decalAtlas1';
+  FX.decalMesh = new THREE.InstancedMesh(dg, dm, ND);
   FX.decalMesh.frustumCulled = false; FX.decalN = 0; FX.decalCount = 0;
-  for (let i = 0; i < 160; i++) FX.decalMesh.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
+  for (let i = 0; i < ND; i++) FX.decalMesh.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
   G.scene.add(FX.decalMesh);
   // debris chunks
   const bg = new THREE.BoxGeometry(1, 1, 1);
-  FX.debrisMesh = new THREE.InstancedMesh(bg, new THREE.MeshStandardMaterial({ color: 0x3a3632, roughness: 0.8 }), 220);
+  FX.debrisMesh = new THREE.InstancedMesh(bg, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), 220);
+  FX.debrisMesh.setColorAt(0, new THREE.Color(0x3a3632));
   FX.debrisMesh.frustumCulled = false; FX.debris = [];
   FX.debrisMesh.castShadow = true;
   G.scene.add(FX.debrisMesh);
@@ -128,7 +166,7 @@ export function initFX() {
   FX.shakeCB = null;
 }
 
-const _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1);
+const _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1), _dc = new THREE.Color(0x3a3632);
 
 FX.flash = (pos, color = 0xffb060, I = 30, dist = 16, dur = 0.06) => {
   let best = FX.lights[0];
@@ -160,19 +198,26 @@ FX.tracer = (from, to, o = {}) => {
   FX.tracers.push({ from: from.clone(), dir, L, d: o.start ?? 1.5, speed: o.speed || 420, len: o.len || 3.2, w: o.width || 0.025 });
 };
 
-FX.decal = (point, normal, size = 0.09) => {
-  const i = FX.decalN; FX.decalN = (FX.decalN + 1) % 160;
+const CELL = { metal: 0, concrete: 1, wood: 2, rock: 3, ore: 3 };
+FX.decal = (point, normal, size = 0.09, mat = 'metal') => {
+  const i = FX.decalN; FX.decalN = (FX.decalN + 1) % ND;
   _v.copy(point).addScaledVector(normal, 0.012);
-  _q.setFromUnitVectors(_z, normal);
-  _m.compose(_v, _q, _s.set(size, size, size));
+  _q.setFromUnitVectors(_z, normal).multiply(_q2.setFromAxisAngle(_z, rr(0, 6.283)));   // each hole turned its own way
+  const k = size * (mat === 'concrete' || mat === 'rock' ? rr(1.6, 2.3) : rr(0.9, 1.25));
+  _m.compose(_v, _q, _s.set(k, k, k));
   FX.decalMesh.setMatrixAt(i, _m); FX.decalMesh.instanceMatrix.needsUpdate = true;
+  FX.decalCell.array[i] = CELL[mat] ?? 0; FX.decalCell.needsUpdate = true;
 };
 
+const DEBRIS_C = { concrete: 0x8a8782, rock: 0x5a5650, wood: 0x9a7a52, metal: 0x3a3a3c, glass: 0xb8d4dc };
 FX.debrisBurst = (pos, n = 6, o = {}) => {
   for (let i = 0; i < n; i++) {
     if (FX.debris.length >= 220) FX.debris.shift();
-    const sp = o.speed || 8;
-    FX.debris.push({ p: pos.clone(), v: new THREE.Vector3(rr(-1, 1) * sp, rr(0.4, 1.2) * sp, rr(-1, 1) * sp), r: new THREE.Euler(rr(0, 6), rr(0, 6), 0), av: rr(-12, 12), s: rr(0.05, o.size || 0.25), t: 0, life: rr(2, 4), wind: o.wind ?? 0 });
+    const sp = o.speed || 8, dir = o.dir;
+    const v = dir ? new THREE.Vector3(dir.x * sp * rr(0.4, 1) + rr(-0.5, 0.5) * sp, dir.y * sp * rr(0.4, 1) + rr(0.1, 0.8) * sp, dir.z * sp * rr(0.4, 1) + rr(-0.5, 0.5) * sp)
+      : new THREE.Vector3(rr(-1, 1) * sp, rr(0.4, 1.2) * sp, rr(-1, 1) * sp);
+    FX.debris.push({ p: pos.clone(), v, r: new THREE.Euler(rr(0, 6), rr(0, 6), 0), av: rr(-12, 12), s: rr(o.min || 0.05, o.size || 0.25), t: 0, life: rr(2, 4), wind: o.wind ?? 0,
+      c: new THREE.Color(o.color ?? DEBRIS_C[o.mat] ?? 0x3a3632).multiplyScalar(rr(0.8, 1.15)), sh: o.shape || null });
   }
 };
 
@@ -185,10 +230,16 @@ FX.impact = (p, n, mat) => {
   } else if (mat === 'snow' || mat === 'ice' || mat === 'gravel') {
     const c = mat === 'gravel' ? [0.62, 0.6, 0.58] : [0.93, 0.95, 0.98];
     for (let i = 0; i < 5; i++) FX.alpha.spawn(p.x, p.y, p.z, rr(-1.2, 1.2), rr(1, 3.5), rr(-1.2, 1.2), { life: rr(0.5, 0.9), size: 0.12, grow: 4, c, alpha: 0.7, grav: 4, drag: 2, wind: 0.6 });
-  } else { // wood / ore
+  } else if (mat === 'concrete' || mat === 'rock' || mat === 'ore') { // a jet of grit along the normal, a slow dust cloud, chips
+    const c = mat === 'concrete' ? [0.6, 0.59, 0.56] : [0.42, 0.4, 0.37];
+    for (let i = 0; i < 7; i++) FX.alpha.spawn(p.x, p.y, p.z, n.x * rr(2, 6) + rr(-0.6, 0.6), n.y * rr(2, 6) + rr(-0.3, 0.9), n.z * rr(2, 6) + rr(-0.6, 0.6), { life: rr(0.18, 0.35), size: 0.035, grow: 2, c: [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8], alpha: 0.9, grav: 9, drag: 1.5 });
+    for (let i = 0; i < 3; i++) FX.alpha.spawn(p.x + n.x * 0.05, p.y + n.y * 0.05, p.z + n.z * 0.05, n.x * 0.9 + rr(-0.3, 0.3), n.y * 0.9 + rr(0, 0.4), n.z * 0.9 + rr(-0.3, 0.3), { life: rr(0.9, 1.5), size: 0.1, grow: 3.2, c: [c[0] * 0.75, c[1] * 0.75, c[2] * 0.75], alpha: 0.3, drag: 1.6, wind: 0.6, fadeIn: 0.05 });
+    if (Math.random() < 0.25) FX.add.spawn(p.x, p.y, p.z, n.x * 3 + rr(-2, 2), n.y * 3 + rr(0, 2), n.z * 3 + rr(-2, 2), { life: 0.08, size: 0.04, c: [1, 0.85, 0.6], grav: 10, drag: 1 });
+    FX.debrisBurst(p, 3, { speed: 3.5, size: 0.035, min: 0.012, mat: mat === 'concrete' ? 'concrete' : 'rock', dir: n });
+  } else { // wood / soft
     const c = mat === 'wood' ? [0.62, 0.5, 0.36] : [0.35, 0.33, 0.31];
     for (let i = 0; i < 4; i++) FX.alpha.spawn(p.x, p.y, p.z, n.x * 2 + rr(-1, 1), n.y * 2 + rr(0, 2), n.z * 2 + rr(-1, 1), { life: rr(0.4, 0.8), size: 0.08, grow: 4, c, alpha: 0.6, grav: 4, drag: 2, wind: 0.5 });
-    if (mat === 'wood') FX.debrisBurst(p, 2, { speed: 3, size: 0.05 });
+    if (mat === 'wood') FX.debrisBurst(p, 4, { speed: 3.5, size: 0.06, min: 0.02, mat: 'wood', dir: n, shape: 'splinter' });
   }
 };
 
@@ -244,10 +295,12 @@ export function updateFX(dt) {
   }
   for (const d of FX.debris) {
     _q.setFromEuler(d.r);
-    _m.compose(d.p, _q, _s.set(d.s, d.s * 0.6, d.s * 0.8));
+    if (d.sh === 'splinter') _s.set(d.s * 0.25, d.s * 0.18, d.s * 1.6); else if (d.sh === 'shard') _s.set(d.s, d.s * 0.04, d.s * 0.7); else _s.set(d.s, d.s * 0.6, d.s * 0.8);
+    _m.compose(d.p, _q, _s);
+    if (d.c) FX.debrisMesh.setColorAt(n, d.c); else FX.debrisMesh.setColorAt(n, _dc);
     FX.debrisMesh.setMatrixAt(n++, _m);
   }
-  FX.debrisMesh.count = n; FX.debrisMesh.instanceMatrix.needsUpdate = true;
+  FX.debrisMesh.count = n; FX.debrisMesh.instanceMatrix.needsUpdate = true; if (FX.debrisMesh.instanceColor) FX.debrisMesh.instanceColor.needsUpdate = true;
   for (const L of FX.lights) {
     L.t += dt;
     L.l.intensity = L.t < L.max ? L.I * (1 - L.t / L.max) : 0;
@@ -256,7 +309,7 @@ export function updateFX(dt) {
 
 export function clearFX() {
   FX.add.clear(); FX.alpha.clear(); FX.tracers.length = 0; FX.debris.length = 0;
-  for (let i = 0; i < 160; i++) FX.decalMesh.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
+  for (let i = 0; i < ND; i++) FX.decalMesh.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
   FX.decalMesh.instanceMatrix.needsUpdate = true;
   clearBlood();
 }

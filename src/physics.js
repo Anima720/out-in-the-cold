@@ -69,10 +69,10 @@ export function rayBox(o, d, b, max, outN) {
 
 // bullet = true: projectiles / line of sight. They ignore invisible player-only walls and see-through
 // colliders (tag 'fence': chain-link that blocks walking and vehicles, but not bullets, LOS, grenades or rockets).
-export function rayBoxes(o, d, max, bullet = true) {
+export function rayBoxes(o, d, max, bullet = true, glass = false) {
   let best = max, hb = null; const n = new THREE.Vector3();
   for (const b of G.boxes) {
-    if (!b.enabled || (bullet && (b.inv || b.tag === 'fence'))) continue;
+    if (!b.enabled || (bullet && (b.inv || b.tag === 'fence')) || (b.tag === 'glass' && !glass)) continue; // glass: seen through, only bullets stop on it
     const t = rayBox(o, d, b, best, _n);
     if (t >= 0 && t < best) { best = t; hb = b; n.copy(_n); }
   }
@@ -108,7 +108,17 @@ export function rayGround(o, d, max) {
 // full scene raycast for bullets: boxes, ground, entities (with rayTest)
 export function raycast(o, d, max, ignore = null, opts = {}) {
   let best = null;
-  const hb = rayBoxes(o, d, max, true);
+  const hb = rayBoxes(o, d, max, true, !opts.noGlass);
+  if (hb && hb.box.tag === 'glass') { // the round breaks the pane (if nothing nearer stops it first) and flies on
+    const near = raycast(o, d, hb.t, ignore, { ...opts, noGlass: true });
+    if (near) return near;
+    const pt = new THREE.Vector3().copy(o).addScaledVector(d, hb.t);
+    if (G.onGlass) G.onGlass(hb.box, pt, d);
+    else hb.box.enabled = false;
+    const r = raycast(pt.addScaledVector(d, 0.03), d, max - hb.t - 0.03, ignore, opts);
+    if (r) r.t += hb.t + 0.03;
+    return r;
+  }
   if (hb) { best = hb; max = hb.t; }
   const hg = rayGround(o, d, max);
   if (hg) { best = hg; max = hg.t; }

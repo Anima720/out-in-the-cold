@@ -452,7 +452,7 @@ export class Human {
     this.gunKind = opts.gunKind || null; this.meleeT = -1; this.meleeKind = 'butt'; this.downed = false; this.down = null; this.dropM = null;
     // skinned soldier (avatars.js) for ordinary Russians and the Delta team; special characters keep their built bodies
     const avv = fname === 'ru' && !opts.head ? AVN++ : fname === 'us' ? AVHEAD[this.headPart] : fname === 'jg' ? 'jugg' : fname === 'kr' ? 'kras' : undefined;
-    if (avv !== undefined && !opts.noAvatar) { this.av = makeAvatar(avv, fname); if (this.av) this.writeZero(); }
+    if (avv !== undefined && !opts.noAvatar) { this.av = makeAvatar(avv, fname, this.name); if (this.av) this.writeZero(); }
     G.humans.push(this);
   }
   remove() {
@@ -740,12 +740,18 @@ export class Human {
     return best;
   }
 
+  react(dmg, dir, part, joint) { // queued for the skinned body's hit-reaction springs (avatars.js hitReact)
+    const hi = this.hitInfo || (this.hitInfo = { dir: new THREE.Vector3(), part: '', joint: -1, dmg: 0 });
+    if (dir) hi.dir.copy(dir); else hi.dir.set(0, 0, 0);
+    hi.part = part || 'torso'; hi.joint = joint ?? -1; hi.dmg = dmg; this.hitSeq = (this.hitSeq || 0) + 1;
+  }
   hurt(dmg, dir, part, joint, opts = {}) {
     if (!this.alive) { if (this.rag) this.rag.impulse(joint ?? J.P, dir, (opts.force || 4) * 0.5); return false; }
-    if (this.invuln) { this.flinch = 1; this.flinchSide = Math.random() < 0.5 ? -1 : 1; return false; }
+    if (this.invuln) { this.flinch = 1; this.flinchSide = Math.random() < 0.5 ? -1 : 1; this.react(dmg, dir, part, joint); return false; }
     const mult = part === 'head' ? 4 : part === 'torso' ? 1 : part === 'arm' ? 0.7 : part === 'leg' ? 0.75 : 1;
     this.hp -= dmg * mult;
     this.flinch = 1; this.flinchSide = Math.random() < 0.5 ? -1 : 1;
+    this.react(dmg * mult, dir, part, joint);
     if (this.onHurt) this.onHurt(dmg, dir, part, opts);
     if (this.hp <= 0) {
       // last stand: the AI may decide a lethal hit knocks him down instead (onLethal returns true)
@@ -982,3 +988,4 @@ export function clearHumans() {
   for (const h of [...G.humans]) h.remove();
   G.humans.length = 0;
 }
+if (typeof window !== 'undefined') window.__Human = Human; // test hook (lineup shots)

@@ -335,10 +335,60 @@ export function visibleMate(eye) {
 
 
 const mateMove = (h, dt) => moveChar(h, dt, false);
+// uplink operator: hands on the keyboard at the front of the west console, tapping; eyes on the panel screen with
+// glances up at the wall monitors, a shift of weight now and then
+const _ck = new THREE.Vector3(), _ce = new THREE.Vector3();
+function consoleHands(m, h, dt) {
+  const c = m.cons || (m.cons = { t: rr(0, 9), look: 0, lt: rr(2, 4), lz: 0, pause: 0 });
+  c.t += dt; m.typing = true;
+  h.grips = h.grips || { R: new THREE.Vector3(), L: new THREE.Vector3() };
+  c.pause -= dt; if (c.pause < -rr(2.5, 5)) c.pause = rr(0.6, 1.4);                 // stop typing for a moment and read
+  const ty = c.pause > 0 ? 0 : 1, kx = -6.33, ky = 1.035, kz = -2.55;
+  const tap = (ph, f) => ty * 0.014 * Math.max(0, Math.sin(c.t * f + ph)) ** 3;
+  h.grips.R.set(kx + 0.015 * Math.sin(c.t * 1.3), ky + tap(0, 10.5) + 0.006, kz + 0.1 + 0.03 * Math.sin(c.t * 0.65) * ty);
+  h.grips.L.set(kx + 0.015 * Math.sin(c.t * 1.1 + 1), ky + tap(1.9, 9.2) + 0.006, kz - 0.12 + 0.025 * Math.sin(c.t * 0.8 + 2) * ty);
+  c.lt -= dt; if (c.lt <= 0) { c.look = c.look ? 0 : 1; c.lt = c.look ? rr(1.0, 2.0) : rr(2.5, 5); c.lz = rr(-0.9, 0.6); }
+  if (c.look) _ck.set(-7.06, 1.4, -2.3 + c.lz); else _ck.set(-6.2, 0.82, -2.62);  // wall monitors / panel screen
+  _ce.set(h.pos.x, h.pos.y + 1.62, h.pos.z);
+  _ck.sub(_ce).normalize(); h.aim.lerp(_ck, 1 - Math.exp(-5 * dt)).normalize();
+}
+
+// where an idle or watching mate looks (head and shoulders follow h.aim): idle men glance about (ahead, aside, at the
+// player, at a buddy, now and then up), watching men sweep their sector around yaw0. Without this the aim kept pointing
+// wherever the last fight was and the head stayed wrung round that way.
+const _la = new THREE.Vector3(), _le = new THREE.Vector3();
+function idleLook(m, h, dt, watch) {
+  const c = m.idl || (m.idl = { next: rr(0.5, 2), kind: 'fwd', off: 0, pitch: 0, buddy: null });
+  c.next -= dt;
+  if (c.next <= 0) {
+    const r = Math.random();
+    if (watch) { c.kind = 'fwd'; c.off = rr(-0.6, 0.6); c.pitch = rr(-0.12, 0.04); c.next = rr(1.6, 3.4); }
+    else {
+      c.kind = r < 0.38 ? 'fwd' : r < 0.6 ? 'side' : r < 0.76 ? 'player' : r < 0.9 ? 'buddy' : 'up';
+      c.off = c.kind === 'side' ? rr(0.5, 1.0) * (Math.random() < 0.5 ? -1 : 1) : rr(-0.25, 0.25);
+      c.pitch = c.kind === 'up' ? rr(0.45, 0.8) : rr(-0.22, 0.05);
+      c.next = c.kind === 'fwd' ? rr(2.2, 4.5) : rr(1.1, 2.4);
+      c.buddy = c.kind === 'buddy' ? G.mates.find((o) => o !== m && o.h.alive && o.h.pos.distanceTo(h.pos) < 6) : null;
+      if (c.kind === 'buddy' && !c.buddy) c.kind = 'fwd';
+    }
+  }
+  _le.set(h.pos.x, h.pos.y + (h.crouchT > 0.5 ? 1.05 : 1.6), h.pos.z);
+  if (h.handL) { h.aim.lerp(_la.subVectors(h.handL, _le).normalize(), 1 - Math.exp(-5 * dt)).normalize(); return m.yaw0 ?? null; } // eyes on what the hand does
+  if (c.kind === 'player' && P.alive && P.pos.distanceTo(h.pos) < 12) _la.subVectors(P.eye, _le);
+  else if (c.kind === 'buddy' && c.buddy) _la.copy(c.buddy.h.pos).setY(c.buddy.h.pos.y + 1.55).sub(_le);
+  else { const y = (m.yaw0 ?? h.yaw) + c.off, cp = Math.cos(c.pitch); _la.set(-Math.sin(y) * cp, Math.sin(c.pitch), -Math.cos(y) * cp); }
+  h.aim.lerp(_la.normalize(), 1 - Math.exp(-(watch ? 2 : 3.2) * dt)).normalize();
+  // a look further round than the neck and shoulders go turns the feet part of the way
+  const base = m.yaw0 ?? null, ly = yawOf(_la), d = angDiff(base ?? h.yaw, ly);
+  if (!watch && Math.abs(d) > 0.85) return ly - Math.sign(d) * 0.55;
+  return base;
+}
+
 export function mateCustom(m) {
   return (dt) => {
     const h = m.h;
     if (!h.alive) return;
+    if (m.typing && m.p5 !== 'console') { m.typing = false; h.grips = null; }
     if (m.p5 === 'walk') {
       const wp = m.path[0];
       h.crouchT = 0; h.aimTarget = 0.25;
@@ -348,12 +398,12 @@ export function mateCustom(m) {
       return;
     }
     const fight = m.p5 === 'defend' || m.p5 === 'idle';
-    if ((fight || m.p5 === 'console' || m.p5 === 'kneel') && mateMelee(m, dt)) { moveChar(h, dt, false); return; }
+    if ((fight || m.p5 === 'console' || m.p5 === 'kneel') && mateMelee(m, dt)) { if (m.typing) { m.typing = false; h.grips = null; } moveChar(h, dt, false); return; }
     h.vel.x = h.vel.z = 0;
     if (!(fight && mateYield(m, dt, mateMove))) moveChar(h, dt, false);
     switch (m.p5) {
-      case 'idle': h.crouchT = 0; h.aimTarget = 0.2; if (m.yaw0 !== undefined) faceYaw(h, m.yaw0, dt); break;
-      case 'console': h.crouchT = 0; h.aimTarget = 0; h.noWeapon = true; faceYaw(h, Math.PI / 2, dt); break;
+      case 'idle': { h.crouchT = 0; h.aimTarget = 0.2; const by = idleLook(m, h, dt, false); if (by !== null) faceYaw(h, by, dt, 2.5); break; }
+      case 'console': h.crouchT = 0; h.aimTarget = 0; h.noWeapon = true; faceYaw(h, Math.PI / 2, dt); consoleHands(m, h, dt); break;
       case 'defend': { // crouch behind the post, rise (or fire crouched over low cover) when there is a target
         h.noWeapon = false;
         m.ct -= dt;
@@ -365,7 +415,7 @@ export function mateCustom(m) {
         }
         if (m.reloadT > 0) { m.reloadT -= dt; h.crouchT = 1; h.aimTarget = 0.25; faceYaw(h, m.yaw0 ?? 0, dt); break; }
         if (m.cs === 'crouch') {
-          h.crouchT = 1; h.aimTarget = 0.3; faceYaw(h, m.yaw0 ?? 0, dt);
+          h.crouchT = 1; h.aimTarget = 0.3; faceYaw(h, m.yaw0 ?? 0, dt); idleLook(m, h, dt, true);
           if (m.ct <= 0) {
             m.cs = 'peek'; m.ct = rr(2.4, 4.2);
             m.low = !!m.pickTarget(_e.set(h.pos.x, h.pos.y + 1.05, h.pos.z)); // a target visible from a crouch: stay low
@@ -373,7 +423,7 @@ export function mateCustom(m) {
         } else {
           const tgt = m.pickTarget();
           h.crouchT = m.low ? 0.85 : 0;
-          if (tgt) m.fireAt(tgt, dt); else { h.aimTarget = 0.6; faceYaw(h, m.yaw0 ?? 0, dt); }
+          if (tgt) m.fireAt(tgt, dt); else { h.aimTarget = 0.6; faceYaw(h, m.yaw0 ?? 0, dt); idleLook(m, h, dt, true); }
           if (m.ct <= 0 || (!tgt && m.ct > 1.2)) { m.cs = 'crouch'; m.ct = tgt ? rr(0.8, 1.6) : rr(0.6, 1.2); }
         }
         break;

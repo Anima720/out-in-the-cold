@@ -4,6 +4,7 @@ import { hit, key } from './input.js';
 import { Builder, canvasTex, labelTex } from './geom.js';
 import { M } from './mats.js';
 import { W } from './world.js';
+import { treeMeshes } from './trees.js';
 import { J } from './humans.js';
 import { Mate, TOK, shootAtPlayer } from './ai.js';
 import { explodeAt } from './vehicles.js';
@@ -328,9 +329,9 @@ function buildSurface() {
   for (const x of [-30, 34]) { const d = gLo(x - 6.5, -147.4, x + 6.5, -144.6); B.boxC(x, d + 2.35, -146, 13, 3.4, 2.9, 'paint', 0x6e3a2a, 0, 0, 0); B.boxC(x, d + 0.3, -146, 11, 0.7, 2.2, 'dark', 0x242422, 0, 0, 0); }
   // perimeter scatter
   const rng = mulberry32(77);
-  const tg = [W.geo.tree1, W.geo.tree2], mt = [[], []];
-  for (let i = 0; i < 160; i++) { const x = (rng() < 0.5 ? -1 : 1) * (42 + rng() * 120), z = 30 - rng() * 240; const s = 0.7 + rng() * 0.7; mt[i % 2].push(new THREE.Matrix4().compose(new THREE.Vector3(x, surfGround(x, z) - 0.3, z), new THREE.Quaternion(), new THREE.Vector3(s, s, s))); }
-  tg.forEach((geo, k) => { const im = new THREE.InstancedMesh(geo, W.mat.tree, mt[k].length); mt[k].forEach((m, i) => im.setMatrixAt(i, m)); im.computeBoundingSphere(); im.castShadow = true; g.add(im); });
+  const mt = [[], [], []];
+  for (let i = 0; i < 160; i++) { const x = (rng() < 0.5 ? -1 : 1) * (42 + rng() * 120), z = 30 - rng() * 240; const s = 0.7 + rng() * 0.7; mt[i % 3].push(new THREE.Matrix4().compose(new THREE.Vector3(x, surfGround(x, z) - 0.3, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, i * 2.39, 0)), new THREE.Vector3(s, s, s))); }
+  g.add(treeMeshes(mt, { shadow: true }));
   B.build({ ...M }, g);
   // the main shaft under the hoist house: lagged rock walls, timber sets every 2.5 m, guides, pipes, lamps, two
   // level stations and the bottom landing (the cage really travels up it, from CV.cageY0 to the floor)

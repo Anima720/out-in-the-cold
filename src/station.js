@@ -1,9 +1,11 @@
 // Part 5 "最后阵地": the abandoned Soviet early-warning radar station.
 // Static level (no train frame). North = -z. The station sits on a plateau at y=0; ridge to the north.
+import { treeMeshes } from './trees.js';
 import { G, THREE, clamp, lerp, mulberry32 } from './core.js';
 import { Builder, mat4 } from './geom.js';
 import { M } from './mats.js';
 import { addBox } from './physics.js';
+import { play } from './audio.js';
 import { W } from './world.js';
 
 export const S = { built: false, cols: [], cover: [], root: null, lights: [], powered: false };
@@ -122,18 +124,55 @@ export function buildStation() {
   solid(-8.2, R, -4.95, -7.95, R + 0.55, 4.95, 'concrete', CON);
   solid(7.95, R, -2.9, 8.2, R + 0.55, 4.95, 'concrete', CON);                        // east parapet, gap for the stairs
   // window frames + sills (visual), lintels over the door
+  // each window glazed in two panes either side of a mullion; the panes shatter when a round hits them (breakGlass)
+  S.panes = [];
+  const gm = new THREE.MeshStandardMaterial({ color: 0x8ea4ae, transparent: true, opacity: 0.2, roughness: 0.04, metalness: 0.15, envMapIntensity: 1.7, depthWrite: false, side: THREE.DoubleSide });
   for (const [x, z, w, rotY] of [[-4.6, -4.85, 2, 0], [0, -4.85, 2, 0], [4.6, -4.85, 2, 0], [-4.6, 4.85, 2, 0], [4.6, 4.85, 2, 0], [-7.85, 0, 2, Math.PI / 2], [7.85, 0, 2, Math.PI / 2]]) {
     B.boxC(x, 0.97, z, rotY ? 0.5 : w + 0.2, 0.08, rotY ? w + 0.2 : 0.5, 'steel', 0x6a6c6e);
     for (const sx of [-1, 1]) B.boxC(x + (rotY ? 0 : sx * (w / 2)), 1.58, z + (rotY ? sx * (w / 2) : 0), 0.06, 1.15, 0.06, 'paint', 0x4f5b4a);
+    B.boxC(x, 1.58, z, rotY ? 0.07 : 0.05, 1.15, rotY ? 0.05 : 0.07, 'paint', 0x4f5b4a);                                    // mullion
+    B.boxC(x, 2.13, z, rotY ? 0.07 : w, 0.05, rotY ? w : 0.07, 'paint', 0x4f5b4a);                                          // head rail
+    for (const sx of [-1, 1]) {
+      const cx = x + (rotY ? 0 : sx * w / 4), cz = z + (rotY ? sx * w / 4 : 0), pw = w / 2 - 0.06, ph = 1.08;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(rotY ? 0.008 : pw, ph, rotY ? pw : 0.008), gm);
+      mesh.position.set(cx, 1.565, cz); mesh.renderOrder = 2; root.add(mesh);
+      S.panes.push({ mesh, c: new THREE.Vector3(cx, 1.565, cz), w: pw, h: ph, rotY, col: rotY ? [cx - 0.01, 1.025, cz - pw / 2, cx + 0.01, 2.105, cz + pw / 2] : [cx - pw / 2, 1.025, cz - 0.01, cx + pw / 2, 2.105, cz + 0.01] });
+    }
   }
   B.boxC(0, 2.42, 5.1, 2.4, 0.16, 0.25, 'steel', 0x5c5f61);
   // stencilled band and pipes on the facade
   B.boxC(0, 3.3, -5.03, 16.2, 0.25, 0.06, 'paint', 0x7a3a2c);
   B.boxC(0, 3.3, 5.03, 16.2, 0.25, 0.06, 'paint', 0x7a3a2c);
   B.cyl(-7.4, 2.2, 5.15, 0.08, 0.08, 4.4, 'steel', STL);
+  // facade detail: corner downpipes with brackets and shoes, conduit under the band with junction boxes, a meter box
+  // by the door, caged bulkhead lamps, louvred vents high on the end walls, parapet copings, roof vent stacks
+  for (const [cx, cz] of [[-8.07, -5.07], [8.07, -5.07], [-8.07, 5.07], [8.07, 5.07]]) {
+    B.cyl(cx, 2.38, cz, 0.055, 0.055, 4.5, 'pGrey', 0x8a8e90, 0, 0, 0, 8);
+    B.cyl(cx, 4.66, cz, 0.09, 0.06, 0.16, 'pGrey', 0x8a8e90, 0, 0, 0, 8);                         // hopper head
+    for (let y = 0.9; y < 4.4; y += 1.2) B.boxC(cx, y, cz, 0.14, 0.03, 0.14, 'steel', STL);
+    B.cyl(cx + Math.sign(cx) * 0.08, 0.12, cz + Math.sign(cz) * 0.08, 0.055, 0.055, 0.22, 'pGrey', 0x8a8e90, Math.sign(cz) * 0.9, 0, -Math.sign(cx) * 0.9, 8); // shoe
+  }
+  for (const z of [-5.06, 5.06]) {
+    B.cyl(0, 3.62, z, 0.022, 0.022, 15.6, 'steel', 0x4a4d50, 0, 0, Math.PI / 2, 6);
+    for (const x of [-6.2, -2.3, 2.3, 6.2]) B.boxC(x, 3.62, z + Math.sign(z) * 0.02, 0.16, 0.16, 0.08, 'pGrey', 0x777b7d, 0, 0, 0, 0.01);
+  }
+  B.boxC(2.1, 1.55, 5.09, 0.42, 0.55, 0.16, 'pGrey', 0x6d7368, 0, 0, 0, 0.015); B.boxC(2.1, 1.55, 5.18, 0.36, 0.48, 0.01, 'steel', 0x3c3f41);
+  B.cyl(2.1, 2.6, 5.08, 0.02, 0.02, 1.55, 'steel', 0x4a4d50, 0, 0, 0, 6);
+  for (const [x, z, sz] of [[0, 5.05, 1], [-4.6, -5.05, -1], [4.6, -5.05, -1], [-1.6, -5.05, -1]]) {
+    B.boxC(x, 2.62, z + sz * 0.03, 0.22, 0.3, 0.05, 'steel', 0x3d4042);
+    B.cyl(x, 2.62, z + sz * 0.1, 0.075, 0.085, 0.1, 'light', 0, Math.PI / 2, 0, 0, 10);
+    for (const k of [-1, 0, 1]) B.boxC(x + k * 0.05, 2.62, z + sz * 0.16, 0.012, 0.2, 0.012, 'steel', 0x2e3032);
+  }
+  for (const x of [-8.06, 8.06]) {
+    B.boxC(x, 3.3, -2.6, 0.05, 0.6, 0.9, 'steel', 0x4e5254, 0, 0, 0, 0.01);
+    for (let i = 0; i < 6; i++) B.boxC(x + Math.sign(x) * 0.02, 3.08 + i * 0.09, -2.6, 0.03, 0.05, 0.84, 'pGrey', 0x6b7072, 0, 0, Math.sign(x) * 0.5);
+  }
+  for (const [x0, z0, x1, z1] of [[-8.25, -5.25, 8.25, -4.9], [-8.25, 4.9, 8.25, 5.25], [-8.25, -4.9, -7.9, 4.9]]) B.box(x0, H + 0.85, z0, x1, H + 0.9, z1, 'steel', 0x6a6e70);
+  for (const [x, z] of [[-6.2, 2.6], [5.6, 3.6], [-2.2, -3.9]]) { B.cyl(x, H + 0.6, z, 0.11, 0.11, 0.6, 'pGrey', 0x7d8183, 0, 0, 0, 10); B.cyl(x, H + 0.97, z, 0.22, 0.14, 0.12, 'pGrey', 0x7d8183, 0, 0, 0, 12); }
   // interior: consoles, racks, table, crates
   solid(-7.65, 0.15, -4.4, -6.3, 1.0, -0.3, 'steel', 0x6d7270, 'metal');
   for (const z of [-3.6, -2.3, -1.0]) { B.boxC(-7.2, 1.35, z, 0.25, 0.6, 0.85, 'steel', 0x2c2f31); B.boxC(-7.06, 1.35, z, 0.02, 0.48, 0.72, 'screen', 0); }
+  B.boxC(-6.36, 1.013, -2.55, 0.15, 0.026, 0.46, 'steel', 0x26292b); B.boxC(-6.36, 1.028, -2.55, 0.12, 0.006, 0.42, 'dark', 0x3a3d3f, 0, 0, -0.06); // operator keyboard
   solid(-7.65, 0.15, 1.0, -6.85, 2.3, 3.6, 'steel', 0x60666a, 'metal');
   for (const z of [1.4, 2.2, 3.0]) B.boxC(-6.84, 1.6, z, 0.03, 0.05, 0.3, 'screen', 0);
   solid(2.2, 0.15, 1.2, 4.4, 0.95, 2.6, 'wood', 0x7a6248, 'wood');
@@ -184,6 +223,15 @@ export function buildStation() {
   B.boxC(1, R + 0.06, -2.3, 14, 0.06, 0.18, 'steel', 0x45484a);
   // --- generator (west side)
   solid(-11.8, 0, -1.6, -9.4, 1.5, 1.6, 'paint', 0x5d6a4a, 'metal');
+  for (const [x, z, k, tilt] of [[-10.0, 2.35, 'pRust', 0], [-10.65, 2.5, 'pGreen', 0], [-10.3, 3.1, 'pRust', 0], [-11.4, 2.8, 'pGrey', 1]]) { // fuel drums (one on its side)
+    if (tilt) { B.cyl(x, 0.3, z, 0.29, 0.29, 0.88, k, 0xffffff, 0, 0.6, Math.PI / 2, 14); S.cols.push([x - 0.45, 0, z - 0.45, x + 0.45, 0.6, z + 0.45, 'metal']); continue; }
+    B.cyl(x, 0.44, z, 0.29, 0.29, 0.88, k, 0xffffff, 0, 0, 0, 14);
+    for (const y of [0.3, 0.6]) B.cyl(x, y, z, 0.3, 0.3, 0.025, 'steel', 0x5a5c5e, 0, 0, 0, 14);
+    B.cyl(x + 0.12, 0.89, z, 0.035, 0.035, 0.02, 'steel', 0x3a3c3e, 0, 0, 0, 8);
+    S.cols.push([x - 0.29, 0, z - 0.29, x + 0.29, 0.88, z + 0.29, 'metal']);
+  }
+  for (let i = 0; i < 5; i++) B.boxC(-8.32, 0.62, -3.9 + i * 0.2 - 0.4, 0.04, 1.2, 0.09, 'wood', 0x8a7458, 0, 0, -0.22); // pallet leaning on the wall
+  for (const y of [0.15, 0.62, 1.08]) B.boxC(-8.32 - (y - 0.62) * 0.22, y, -4.3, 0.09, 0.08, 1.0, 'wood', 0x7a6448, 0, 0, -0.22);
   B.boxC(-9.37, 1.0, 0, 0.06, 0.6, 0.8, 'steel', 0x2a2c2e);
   B.cyl(-11.2, 2.3, -1.0, 0.12, 0.12, 1.6, 'steel', 0x3b3a38);
   S.genPos = new THREE.Vector3(-8.9, 0, 0);
@@ -302,10 +350,8 @@ export function buildStation() {
     const s = 0.7 + rng() * 0.8;
     mtx[rng() < 0.5 ? 0 : 1].push(new THREE.Matrix4().compose(new THREE.Vector3(x, ground5(x, z) - 0.3, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rng() * 6.28, 0)), new THREE.Vector3(s, s * (0.85 + rng() * 0.3), s)));
   }
-  [W.geo.tree1, W.geo.tree2].forEach((g, k) => {
-    const im = new THREE.InstancedMesh(g, W.mat.tree, mtx[k].length);
-    mtx[k].forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); root.add(im);
-  });
+  mtx.push(mtx[1].filter((_, i) => i % 3 === 1)); mtx[1] = mtx[1].filter((_, i) => i % 3 !== 1);
+  root.add(treeMeshes(mtx, { shadow: true }));
   const scrub = [];
   for (let i = 0; i < 260; i++) {
     const x = (rng() - 0.5) * 180, z = (rng() - 0.5) * 180;
@@ -403,10 +449,29 @@ export function buildStation() {
 
 export function stationColliders() {
   for (const c of S.cols) { const b = addBox(c[0], c[1], c[2], c[3], c[4], c[5], c[6] || 'concrete'); if (c[7]) b.tag = c[7]; }
+  for (const p of S.panes || []) { p.mesh.visible = true; p.box = addBox(...p.col, 'glass', 'glass'); p.box.pane = p; } // every restart: whole panes
   for (const c of S.cover) c.used = null;
 }
 
 // uplink panel screen: 'off' | 'up' (live %) | 'wait' (99%, manual send) | 'done'
+// a round through a pane: it vanishes into a shower of shards (falling mostly along the shot), a glitter of light,
+// the crash and tinkle; the opening is clear from then on
+const _gp = new THREE.Vector3();
+function breakGlass(box, pt, dir) {
+  box.enabled = false;
+  const p = box.pane; if (!p || !p.mesh.visible) return;
+  p.mesh.visible = false;
+  const fx = G.fx; if (!fx) return;
+  for (let i = 0; i < 22; i++) {
+    const u = (Math.random() - 0.5) * p.w, v = (Math.random() - 0.5) * p.h;
+    _gp.set(p.c.x + (p.rotY ? 0 : u), p.c.y + v, p.c.z + (p.rotY ? u : 0));
+    fx.debrisBurst(_gp, 1, { mat: 'glass', shape: 'shard', speed: 1.5 + Math.random() * 2.5, size: 0.16, min: 0.03, dir });
+  }
+  for (let i = 0; i < 14; i++) fx.add.spawn(pt.x, pt.y, pt.z, dir.x * 3 + (Math.random() - 0.5) * 4, dir.y * 3 + Math.random() * 2, dir.z * 3 + (Math.random() - 0.5) * 4, { life: 0.25 + Math.random() * 0.3, size: 0.03, c: [0.9, 0.95, 1], grav: 10, drag: 1 });
+  play('glass', { pos: pt, vol: 0.9, ref: 5 });
+}
+G.onGlass = breakGlass;
+
 export function setUplink(state, pct = 0) {
   const u = S.uplink; if (!u) return;
   pct = Math.floor(pct);

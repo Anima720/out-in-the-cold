@@ -3,6 +3,7 @@ import { Builder, TEX, mat4 } from './geom.js';
 import { M, TX, stdMat } from './mats.js';
 import { gorge } from './physics.js';
 import { IN, GLSL as IN_GLSL, indoorClip, indoorAt } from './indoor.js';
+import { initTrees, treeMeshes } from './trees.js';
 
 export const W = { chunks: new Map(), L: 80, fogTarget: 0.0115, fogDensity: 0.0115 };
 
@@ -159,32 +160,8 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), smoothstep(0.55, 0.3,
   W.geo = {};
   W.geo.sleeper = new THREE.BoxGeometry(2.7, 0.12, 0.26);
   {
-    // spruces: jagged, drooping branch skirts with snow loads (three variants)
-    const spruce = (seed, H, R, layers) => {
-      const r = mulberry32(seed), b = new Builder();
-      b.cyl(0, 1.0, 0, 0.09, 0.18, 2.4, 'k', 0x3e3026, 0, 0, 0, 7);
-      for (let i = 0; i < layers; i++) {
-        const u = i / layers, y = 1.3 + u * (H - 1.6), rad = R * Math.pow(1 - u, 0.85) + 0.25, lh = 1.7 * (1 - u * 0.5);
-        const cone = new THREE.ConeGeometry(rad, lh, 13, 2);
-        const p = cone.attributes.position;
-        for (let k = 0; k < p.count; k++) {
-          const yy = p.getY(k);
-          if (yy < -lh / 2 + 0.01) { const j = 0.7 + r() * 0.55; p.setX(k, p.getX(k) * j); p.setZ(k, p.getZ(k) * j); p.setY(k, yy - r() * 0.35 * j); }
-          else if (yy < 0.1) { const j = 0.9 + r() * 0.2; p.setX(k, p.getX(k) * j); p.setZ(k, p.getZ(k) * j); }
-        }
-        cone.computeVertexNormals();
-        const g = 0.11 + r() * 0.05;
-        b.add(cone, 'k', new THREE.Color(g * 0.55, g, g * 0.72), mat4(0, y, 0, (r() - 0.5) * 0.08, r() * 6, (r() - 0.5) * 0.08));
-        const cap = new THREE.ConeGeometry(rad * 0.82, lh * 0.42, 13, 1);
-        const cp = cap.attributes.position;
-        for (let k = 0; k < cp.count; k++) if (cp.getY(k) < 0) { const j = 0.55 + r() * 0.5; cp.setX(k, cp.getX(k) * j); cp.setZ(k, cp.getZ(k) * j); }
-        cap.computeVertexNormals();
-        b.add(cap, 'k', new THREE.Color(0.9, 0.93, 0.96), mat4(0, y + lh * 0.22, 0, 0, r() * 6, 0));
-      }
-      return b.geometry('k');
-    };
-    W.geo.tree1 = spruce(11, 8.5, 2.1, 6);
-    W.geo.tree2 = spruce(23, 11, 1.7, 8);
+    // spruces: card-built, see trees.js
+    initTrees();
     const b3 = new Builder();
     b3.add(new THREE.DodecahedronGeometry(1, 1), 'k', new THREE.Color(1.5, 1.5, 1.52), mat4(0, 0, 0, 0, 0, 0, 1.3, 0.7, 1), 0.4);
     b3.add(new THREE.DodecahedronGeometry(0.95, 1), 'k', new THREE.Color(2.6, 2.65, 2.7), mat4(0, 0.3, 0, 0, 0.5, 0, 1.2, 0.42, 0.95), 0.4);
@@ -195,7 +172,7 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), smoothstep(0.55, 0.3,
       const a = rs() * 6.28, tilt = 0.15 + rs() * 0.55, h = 0.35 + rs() * 0.75, tone = 0.55 + rs() * 0.5;
       b4.cyl(Math.cos(a) * 0.08, h / 2 - 0.05, Math.sin(a) * 0.08, 0.016, 0.004, h, 'k', new THREE.Color(0.36 * tone, 0.3 * tone, 0.2 * tone), Math.sin(a) * tilt, 0, -Math.cos(a) * tilt, 4);
     }
-    b4.sphere(0, 0, 0, 0.3, 'k', new THREE.Color(1.05, 1.07, 1.1), 1, 0.25, 1, 12);
+    b4.sphere(0, 0, 0, 0.3, 'k', new THREE.Color(0.64, 0.66, 0.7), 1, 0.25, 1, 12);
     W.geo.scrub = b4.geometry('k');
     W.mat.scrub = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   }
@@ -381,13 +358,8 @@ function buildChunk(k) {
     const im = new THREE.InstancedMesh(W.geo.scrub, W.mat.scrub, scrub.length);
     scrub.forEach((m, i) => im.setMatrixAt(i, m)); im.computeBoundingSphere(); im.castShadow = false; grp.add(im);
   }
-  const tg = [W.geo.tree1, W.geo.tree2];
-  trees.forEach((list, vi) => {
-    if (!list.length) return;
-    const im = new THREE.InstancedMesh(tg[vi], W.mat.tree, list.length);
-    list.forEach((m, i) => im.setMatrixAt(i, m));
-    im.castShadow = false; im.receiveShadow = false; im.computeBoundingSphere(); grp.add(im);
-  });
+  trees.push(trees[0].filter((_, i) => i % 3 === 2)); trees[0] = trees[0].filter((_, i) => i % 3 !== 2); // a third, shorter variant
+  grp.add(treeMeshes(trees));
   if (rocks.length) {
     const im = new THREE.InstancedMesh(W.geo.rock, W.mat.rock, rocks.length);
     rocks.forEach((m, i) => im.setMatrixAt(i, m)); im.computeBoundingSphere(); grp.add(im);

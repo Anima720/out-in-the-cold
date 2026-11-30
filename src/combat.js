@@ -54,7 +54,7 @@ export function shootAtPlayer(muzzle, o = {}) {
   } else {
     const h = raycast(muzzle, _sd, 300, null, { noCorpse: true });
     end = h ? h.point.clone() : _so.copy(muzzle).addScaledVector(_sd, 300).clone();
-    if (h) { G.fx.impact(h.point, h.normal, h.mat); if (h.box && h.point.distanceTo(P.eye) < 12) G.fx.decal(h.point, h.normal, 0.07); if (h.point.distanceTo(P.eye) < 6) play(h.mat === 'metal' ? (Math.random() < 0.3 ? 'ricochet' : 'metal') : 'soft', { pos: h.point, vol: 0.6, ref: 3 }); }
+    if (h) { G.fx.impact(h.point, h.normal, h.mat); if (h.box && h.mat !== 'soft' && h.point.distanceTo(P.eye) < 12) G.fx.decal(h.point, h.normal, 0.07, h.mat); if (h.point.distanceTo(P.eye) < 6) play(h.mat === 'metal' ? (Math.random() < 0.3 ? 'ricochet' : 'metal') : 'soft', { pos: h.point, vol: 0.6, ref: 3 }); }
     // near miss whiz
     const toEye = _se.subVectors(P.eye, muzzle); const along = toEye.dot(_sd);
     if (along > 0 && along < muzzle.distanceTo(end) + 1) {

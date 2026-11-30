@@ -7,6 +7,8 @@
 // share the textures. One draw call per soldier.
 import { G, THREE, clamp, smooth, yawOf, angDiff, fwdYaw, rightYaw, UP } from './core.js';
 import { indoor } from './indoor.js';
+import { Builder } from './geom.js';
+import { TX } from './mats.js';
 
 export const AV = { ready: false, models: {}, mats: {}, live: new Set() };
 const NAMES = ['mm01', 'mm03', 'mm04', 'jugg', 'kras', 'price', 'yuri'], RU = ['mm01', 'mm03', 'mm04'];
@@ -22,6 +24,18 @@ const PAL = {
   kr: { c: null, leather: 1, bal: null, tint: [0.98, 0.93, 0.84] },  // Krasin: officer's uniform and peaked cap
 };
 const BULK = { jugg: 1.22 };  // juggernauts are padded out: torso and limbs scaled across their length
+// the named squad members: each his own build, cloth colour and headgear/neckwear so they read apart at a glance
+// (original looks for this campaign). pal: camouflage tones as PAL; acc: accessory set (accessory()); squash: fold the
+// model's cap brim flat against the forehead (y above, z beyond) so a hat can sit over it
+PAL.gr = { c: [[0.05, 0.058, 0.036], [0.135, 0.15, 0.09], [0.3, 0.3, 0.2]], lo: 0.06, hi: 0.42, leather: 1, bal: null };     // greener woodland
+PAL.pr = { c: [[0.062, 0.06, 0.044], [0.1, 0.098, 0.07], [0.16, 0.152, 0.11]], lo: 0.06, hi: 0.42, leather: 0.8, bal: null }; // plain field jacket
+PAL.yu = { c: [[0.045, 0.05, 0.045], [0.11, 0.12, 0.105], [0.235, 0.245, 0.215]], lo: 0.06, hi: 0.42, leather: 0.7, bal: null }; // grey-green flora
+const LOOK = {
+  TRUCK: { bulk: 1.08, acc: 'gaiter' },
+  GRINCH: { pal: 'gr', acc: 'shemagh' },
+  PRICE: { pal: 'pr', acc: 'beanie', squash: [1.688, 0.122] },
+  YURI: { pal: 'yu', acc: 'ushanka', squash: [1.688, 0.12] },
+};
 
 const b64 = (s) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
 function texture(data, srgb) {
@@ -140,19 +154,107 @@ export function initAvatars() {
   return AV.ready;
 }
 
+// ---------- squad accessories ----------
+function squashBrim(model, [y0, z0]) { // fold a cap's brim back onto the forehead (only the vertices riding the head)
+  const p = model.g.attributes.position, si = model.g.attributes.skinIndex, sw = model.g.attributes.skinWeight;
+  for (let i = 0; i < p.count; i++) {
+    let w = 0; for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === B.H) w += sw.getComponent(i, k);
+    if (w > 0.5 && p.getY(i) > y0 && p.getZ(i) > z0) p.setZ(i, z0 - (p.getZ(i) - z0) * 0.15);
+  }
+  p.needsUpdate = true; model.squashed = true;
+}
+let ACCM = null;
+function accMat() {
+  if (ACCM) return ACCM;
+  const n = TX.burlap ? TX.burlap.normalMap.clone() : null;
+  if (n) { n.repeat.set(36, 36); n.needsUpdate = true; }
+  ACCM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, envMapIntensity: 0.6, normalMap: n, normalScale: new THREE.Vector2(0.7, 0.7), side: THREE.DoubleSide });
+  indoor(ACCM);
+  return ACCM;
+}
+const ACC = {};
+// geometry in the avatars' common bind space (faces +Z, head bone at y 1.587, crown of the head ~1.81); parts keyed 'h'
+// ride the head bone, parts keyed 'n' the neck, sliding onto the upper chest below the collar
+function accessory(kind) {
+  if (ACC[kind]) return ACC[kind];
+  const b = new Builder(), C = (h) => new THREE.Color(h);
+  const ring = (y, R, t, col, sx = 1.18, sz = 1, rx = 0, z = 0) => b.add(new THREE.TorusGeometry(R, t, 8, 22), 'n', C(col), mat(0, y, z, Math.PI / 2 + rx, 0, 0, sx, sz, 1));
+  const dome = (y, r, sy, sz, col, theta, rx, z = 0.008, key = 'h') => b.add(new THREE.SphereGeometry(r, 20, 12, 0, Math.PI * 2, 0, Math.PI * theta), key, C(col), mat(0, y, z, rx, 0, 0, 1, sy, sz));
+  const band = (y, r, h, sz, col, rx, z = 0.008) => b.add(new THREE.CylinderGeometry(r, r * 1.01, h, 22, 1, true), 'h', C(col), mat(0, y, z, rx, 0, 0, 1, 1, sz));
+  if (kind === 'beanie') {       // knit watch cap, cuff turned up, charcoal
+    dome(1.735, 0.104, 1.18, 1.22, 0x34363a, 0.6, -0.16);
+    band(1.722, 0.108, 0.05, 1.2, 0x2c2e31, -0.16);
+    b.cyl(0, 1.858, -0.004, 0.012, 0.03, 0.024, 'h', C(0x34363a), -0.16, 0, 0, 8);
+    ring(1.53, 0.088, 0.03, 0x4b4f49); ring(1.565, 0.078, 0.026, 0x52574f, 1.15, 1, 0.08, 0.004);   // wool scarf, two turns
+    b.boxC(0.05, 1.44, 0.118, 0.075, 0.16, 0.024, 'n', C(0x4b4f49), 0.12, 0, 0.06);                  // its tail on the chest
+  } else if (kind === 'ushanka') { // fur hat, flaps tied up: cloth crown inside a fur roll, curved flaps hugging the crown
+    const seg = (y, r, h, t0, tl, col, rx = 0, sz = 1.18) => b.add(new THREE.CylinderGeometry(r * 0.96, r, h, 14, 2, true, t0, tl), 'h', C(col), mat(0, y, 0.01, rx, 0, 0, 1, 1, sz));
+    dome(1.745, 0.104, 0.96, 1.2, 0x3a3c31, 0.52, -0.1);
+    b.add(new THREE.TorusGeometry(0.112, 0.024, 8, 24), 'h', C(0x5c5043), mat(0, 1.722, 0.01, Math.PI / 2 - 0.1, 0, 0, 1, 1.2, 1)); // fur roll
+    seg(1.782, 0.126, 0.085, -0.95, 1.9, 0x625545, -0.16);                                   // front flap turned up
+    for (const sx of [-1, 1]) seg(1.79, 0.122, 0.075, sx * Math.PI / 2 - 0.75, 1.5, 0x5a4e41, 0, 1.12); // ear flaps up
+    b.cyl(0, 1.862, 0.0, 0.005, 0.005, 0.17, 'h', C(0x2a2620), 0, 0, Math.PI / 2, 5);         // tie over the crown
+  } else if (kind === 'gaiter') { // fleece neck gaiter, coyote, bunched
+    ring(1.515, 0.096, 0.03, 0x6e6250, 1.15, 1.02); ring(1.548, 0.09, 0.028, 0x76695a, 1.12, 1, 0.06, 0.004); ring(1.578, 0.082, 0.024, 0x6e6250, 1.1, 1, 0.1, 0.006);
+  } else if (kind === 'shemagh') { // tan scarf, wrapped twice, a fold hanging over the chest
+    ring(1.512, 0.098, 0.034, 0x8c7b5c, 1.18, 1.04); ring(1.552, 0.088, 0.03, 0x7f6f52, 1.14, 1, 0.07, 0.006);
+    b.add(new THREE.ConeGeometry(0.085, 0.13, 4, 1), 'n', C(0x8c7b5c), mat(0, 1.43, 0.12, Math.PI, Math.PI / 4, 0, 1, 1, 0.22));
+  }
+  const parts = [];
+  for (const key of ['h', 'n']) {
+    const g = b.geometry(key); if (!g) continue;
+    const n = g.attributes.position.count, si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      if (key === 'h') { si[i * 4] = B.H; sw[i * 4] = 255; continue; }
+      const w = clamp((g.attributes.position.getY(i) - 1.47) / 0.07, 0, 1);       // neck above the collar, chest below
+      si[i * 4] = B.N; si[i * 4 + 1] = B.S2; sw[i * 4] = Math.round(w * 255); sw[i * 4 + 1] = 255 - sw[i * 4];
+    }
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4, true));
+    parts.push(g);
+  }
+  // knit / fur unevenness: small pseudo-random push along the normal and a colour wobble
+  const g = parts.length > 1 ? mergeG(parts) : parts[0], P = g.attributes.position, N = g.attributes.normal, Cc = g.attributes.color;
+  for (let i = 0; i < P.count; i++) {
+    const h = Math.sin(P.getX(i) * 412.1 + P.getY(i) * 289.3 + P.getZ(i) * 517.7) * 43758.5453, r = h - Math.floor(h);
+    const d = (r - 0.5) * (kind === 'ushanka' ? 0.008 : 0.003);
+    P.setXYZ(i, P.getX(i) + N.getX(i) * d, P.getY(i) + N.getY(i) * d, P.getZ(i) + N.getZ(i) * d);
+    const k = 0.9 + r * 0.2; Cc.setXYZ(i, Cc.getX(i) * k, Cc.getY(i) * k, Cc.getZ(i) * k);
+  }
+  return (ACC[kind] = g);
+}
+function mergeG(list) {
+  const out = new THREE.BufferGeometry(), names = ['position', 'normal', 'uv', 'color', 'skinIndex', 'skinWeight'];
+  for (const nm of names) {
+    const a0 = list[0].attributes[nm], tot = list.reduce((s, g) => s + g.attributes[nm].array.length, 0);
+    const arr = new a0.array.constructor(tot); let o = 0;
+    for (const g of list) { arr.set(g.attributes[nm].array, o); o += g.attributes[nm].array.length; }
+    out.setAttribute(nm, new THREE.BufferAttribute(arr, a0.itemSize, a0.normalized));
+  }
+  return out;
+}
+const mat = (x, y, z, rx, ry, rz, sx, sy, sz) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
+
 // variant: index into the models (or a name); fac: 'ru' | 'us'
-export function makeAvatar(variant, fac) {
+export function makeAvatar(variant, fac, name) {
   if (!AV.ready) return null;
   const model = AV.models[typeof variant === 'string' ? variant : RU[variant % RU.length]];
   if (!model) return null;
+  const lk = LOOK[name] || {};
+  if (lk.squash && !model.squashed) squashBrim(model, lk.squash);
   const bones = model.inv.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; });
   const sk = new THREE.Skeleton(bones, model.inv);
-  const mesh = new THREE.SkinnedMesh(model.g, material(model, fac));
+  const mesh = new THREE.SkinnedMesh(model.g, material(model, lk.pal || fac));
   mesh.bind(sk, new THREE.Matrix4());
   mesh.castShadow = true; mesh.receiveShadow = true;
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1.3);
+  if (lk.acc) { // headgear / neckwear: its own skinned mesh on the same skeleton, a child so it hides and goes with the body
+    const am = new THREE.SkinnedMesh(accessory(lk.acc), accMat());
+    am.bind(sk, new THREE.Matrix4()); am.castShadow = true; am.receiveShadow = true;
+    am.boundingSphere = mesh.boundingSphere; am.frustumCulled = false;
+    mesh.add(am);
+  }
   G.scene.add(mesh);
-  const av = { mesh, bones, model, bulk: BULK[model.name] || 1, posed: false, set: (j, hf) => pose(av, j, hf), dispose: () => { G.scene.remove(mesh); sk.dispose(); AV.live.delete(av); } };
+  const av = { mesh, bones, model, bulk: lk.bulk || BULK[model.name] || 1, posed: false, set: (j, hf) => pose(av, j, hf), dispose: () => { G.scene.remove(mesh); sk.dispose(); AV.live.delete(av); } };
   AV.live.add(av);
   return av;
 }
@@ -215,7 +317,7 @@ function mstate(av, h) {
   const V3 = () => new THREE.Vector3(), Q4 = () => new THREE.Quaternion(), M4 = () => new THREE.Matrix4();
   return { w: 0, ph: Math.random(), ti: Math.random() * 10, legYaw: h.yaw, acc: new Float32Array(NB * 4), root: V3(),
     P: Array.from({ length: NB }, V3), Q: Array.from({ length: NB }, Q4), DM: Array.from({ length: NB }, M4), first: true,
-    lean: 0, crouchMv: 0, seat: 0, arms: 0 };
+    lean: 0, crouchMv: 0, seat: 0, arms: 0, hitSeq: h.hitSeq || 0, hA: V3(), hV: V3(), push: V3(), pushV: V3(), knee: 0, kneeV: 0 };
 }
 // add w x clip at time t (seconds, looping) into the accumulator, aligning each quaternion with what is there
 function addClip(st, name, t, w) {
@@ -248,6 +350,28 @@ const _jE = new THREE.Vector3(), _jH = new THREE.Vector3(), _jT = new THREE.Vect
 // set bone i from a segment frame (as the joint-driven pose does) - arms and legs after IK
 function segBone(st, m, i, A, Bv, ref) { frame(A, Bv, ref, _Fb).multiply(m.Q[i]).decompose(st.P[i], st.Q[i], _sc); }
 
+// hit reactions: each new hit (h.hitSeq, set in Human.hurt) kicks a damped spring. A torso hit snaps the chest away
+// along the bullet and shoves the body a few centimetres; an arm hit wrenches that shoulder back; a leg hit buckles the
+// knees (the crouch-walk leg IK keeps the feet planted); the head snaps with the chest. Strength from the damage.
+const _hd = new THREE.Vector3(), _ha = new THREE.Vector3();
+function hitReact(st, h, dt, sit) {
+  if ((h.hitSeq || 0) !== st.hitSeq) {
+    st.hitSeq = h.hitSeq || 0;
+    const hi = h.hitInfo, k = clamp((hi?.dmg || 30) / 34, 0.6, 1.6) * (sit ? 0.5 : 1);
+    _hd.copy(hi?.dir || _ha.set(Math.random() - 0.5, 0, Math.random() - 0.5)); _hd.y = 0;
+    if (_hd.lengthSq() < 1e-6) _hd.set(0, 0, 1); _hd.normalize();
+    const part = hi?.part || 'torso';
+    if (part === 'leg') { st.kneeV += 5.5 * k; st.hV.addScaledVector(_ha.crossVectors(UP, _hd), 3.5 * k); }
+    else if (part === 'arm') { const left = hi.joint === J.SL || hi.joint === J.EL || hi.joint === J.HL; st.hV.addScaledVector(UP, (left ? 1 : -1) * 7.5 * k); st.hV.addScaledVector(_ha.crossVectors(UP, _hd), 2 * k); }
+    else { st.hV.addScaledVector(_ha.crossVectors(UP, _hd), (part === 'head' ? 7 : 9) * k); st.pushV.addScaledVector(_hd, 1.1 * k); st.kneeV += 0.8 * k; }
+  }
+  // springs: angle (omega 13, zeta 0.42) -> a quick snap that overshoots once; shove (omega 8, zeta 0.85); knees (omega 9)
+  const sub = Math.min(dt, 0.05);
+  st.hV.addScaledVector(st.hA, -169 * sub).multiplyScalar(Math.max(0, 1 - 2 * 0.42 * 13 * sub)); st.hA.addScaledVector(st.hV, sub);
+  st.pushV.addScaledVector(st.push, -64 * sub).multiplyScalar(Math.max(0, 1 - 2 * 0.85 * 8 * sub)); st.push.addScaledVector(st.pushV, sub);
+  st.kneeV += -81 * st.knee * sub; st.kneeV *= Math.max(0, 1 - 2 * 0.6 * 9 * sub); st.knee += st.kneeV * sub;
+  if (st.hA.lengthSq() > 0.49) st.hA.setLength(0.7);
+}
 function solve(av, h, dt, st) {
   const m = av.model, j = h.j, P = st.P, Qw = st.Q, A = st.acc;
   // ---- what he is doing
@@ -278,11 +402,12 @@ function solve(av, h, dt, st) {
   const th = st.legYaw + Math.PI;
   _qy.setFromAxisAngle(UP, th);
   st.crouchMv += ((sit ? 0 : c * mw) - st.crouchMv) * (1 - Math.exp(-8 * dt));
-  const drop = 0.34 * st.crouchMv;
+  hitReact(st, h, dt, sit);
+  const drop = 0.34 * st.crouchMv + 0.3 * Math.max(0, st.knee);
   // torso offsets (world-space, applied at each spine bone): twist toward the chest's yaw, lean with aim / crouch / hits
   const twist = clamp(angDiff(st.legYaw, chestYaw), -1.0, 1.0);
   const aimP = Math.asin(clamp(h.aim.y, -1, 1));
-  const leanT = (h.aimT || 0) * (0.1 - aimP * 0.45) + 0.28 * st.crouchMv - (h.flinch || 0) * 0.45 - (h.recoil || 0) * 0.06 + (sit ? 0 : 0);
+  const leanT = (h.aimT || 0) * (0.1 - aimP * 0.45) + 0.28 * st.crouchMv - (h.flinch || 0) * 0.15 - (h.recoil || 0) * 0.06 + (sit ? 0 : 0);
   st.lean += (leanT - st.lean) * (1 - Math.exp(-10 * dt));
   const cy = st.legYaw + twist; rightYaw(cy, _cr); fwdYaw(cy, _cf);
   for (let i = 0; i < NB; i++) {
@@ -290,14 +415,15 @@ function solve(av, h, dt, st) {
     _q.set(A[i * 4], A[i * 4 + 1], A[i * 4 + 2], A[i * 4 + 3]); if (_q.lengthSq() < 1e-8) _q.identity(); else _q.normalize();
     if (p < 0) {
       Qw[i].copy(_qy).multiply(m.bq[i]).multiply(_q);
-      P[i].copy(m.bp[i]).add(st.root).applyQuaternion(_qy).add(h.pos); P[i].y -= drop;
+      P[i].copy(m.bp[i]).add(st.root).applyQuaternion(_qy).add(h.pos).add(st.push); P[i].y -= drop;
     } else {
       P[i].copy(m.bp[i]).applyQuaternion(Qw[p]).add(P[p]);
       Qw[i].copy(Qw[p]).multiply(m.bq[i]).multiply(_q);
       if (i === B.S || i === B.S1 || i === B.S2) {
         const k = i === B.S ? 0.3 : 0.35;
         Qw[i].premultiply(_q2.setFromAxisAngle(UP, twist * k)).premultiply(_q2.setFromAxisAngle(_cr, -st.lean * k));
-        if (h.flinch) Qw[i].premultiply(_q2.setFromAxisAngle(_cf, (h.flinchSide || 1) * h.flinch * 0.25 * k));
+        if (h.flinch) Qw[i].premultiply(_q2.setFromAxisAngle(_cf, (h.flinchSide || 1) * h.flinch * 0.1 * k));
+        const ha = st.hA.length(); if (ha > 1e-4) Qw[i].premultiply(_q2.setFromAxisAngle(_v.copy(st.hA).divideScalar(ha), ha * (i === B.S ? 0.22 : i === B.S1 ? 0.33 : 0.45)));
       } else if (i === B.N || i === B.H) { // look along the aim: what the spine has not turned, the neck and head do
         const hf = h.headFwd, k = i === B.N ? 0.4 : 0.6;
         const hy = clamp(angDiff(cy, yawOf(hf)), -1.1, 1.1), hp = clamp(Math.asin(clamp(hf.y, -1, 1)) + st.lean * 0.8, -0.8, 0.7);

@@ -68,6 +68,14 @@ function buildBuffers() {
   B.metal = [0, 1, 2].map((k) => mk(0.3, (d, n) => tone(d, n, [[1700 + k * 650, 0.6, 0.04], [2900 + k * 400, 0.35, 0.03], [4600, 0.2, 0.02]], 0.9, 0.006)));
   B.ricochet = mk(0.45, (d, n) => { let ph = 0; for (let i = 0; i < n; i++) { const t = i / SR, f = 2900 * Math.exp(-t * 2.4) + 700; ph += (TAU * f) / SR; d[i] = Math.sin(ph) * Math.exp(-t / 0.18) * Math.min(1, t / 0.01) + rnd() * 0.2 * Math.exp(-t / 0.01); } });
   B.soft = mk(0.15, (d, n) => noiseShape(d, n, 1400, (t) => Math.exp(-t / 0.03)));
+  // window glass giving way: a bright crack, then a shower of tinkling fragments over ~0.8 s
+  B.glass = mk(1.0, (d, n) => {
+    noiseShape(d, n, 7000, (t) => 0.9 * Math.exp(-t / 0.05) + 0.25 * Math.exp(-t / 0.35), true);
+    for (let k = 0; k < 26; k++) {
+      const t0 = Math.pow(rnd() * 0.5 + 0.5, 2) * 0.75, f = 2400 + (rnd() * 0.5 + 0.5) * 5200, a = 0.12 + (rnd() * 0.5 + 0.5) * 0.25, o = Math.floor(t0 * SR);
+      for (let i = o; i < Math.min(n, o + Math.floor(0.06 * SR)); i++) { const t = (i - o) / SR; d[i] += Math.sin(TAU * f * t) * a * Math.exp(-t / 0.012); }
+    }
+  });
   B.flesh = mk(0.18, (d, n) => { noiseShape(d, n, 500, (t) => Math.exp(-t / 0.035)); for (let i = 0; i < n; i++) d[i] += Math.sin(TAU * 120 * i / SR) * Math.exp(-i / SR / 0.04) * 0.5; });
   B.whiz = mk(0.22, (d, n) => { let lp = 0, bp = 0; for (let i = 0; i < n; i++) { const t = i / SR, f = 2600 - t * 7000; const a = lpA(Math.max(300, f)); const x = rnd(); lp += a * (x - lp); bp += a * (lp - bp); d[i] = (lp - bp) * Math.sin(Math.PI * t / 0.22) ** 2; } });
   B.crack = mk(0.08, (d, n) => { let prev = 0; for (let i = 0; i < n; i++) { const x = rnd(), t = i / SR; d[i] = (x - prev) * Math.exp(-t / 0.006); prev = x; } });

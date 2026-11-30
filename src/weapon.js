@@ -101,6 +101,25 @@ function doveBracket(g, z) {
   b.build(VM, br, { cast: false }); br.visible = false; g.add(br); return br;
 }
 
+// AK magazine side profile swept along its curve (centre line and tilt as the old stacked boxes), extruded 30 mm thick
+let AKMAG = null;
+function akMagGeo() {
+  if (AKMAG) return AKMAG;
+  const f = [], r = [];
+  for (let k = 0; k <= 20; k++) {
+    const t = -0.5 + k * 0.25, a = 0.11 * t, yc = -0.035 - t * 0.034, zc = -0.06 - t * t * 0.0045 - t * 0.008;
+    f.push([zc - 0.037 * Math.cos(a), yc + 0.037 * Math.sin(a)]); r.push([zc + 0.037 * Math.cos(a), yc - 0.037 * Math.sin(a)]);
+  }
+  const sh = new THREE.Shape(); sh.moveTo(...f[0]);
+  for (const p of f.slice(1)) sh.lineTo(...p);
+  for (const p of r.reverse()) sh.lineTo(...p);
+  sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.026, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.0025, bevelSegments: 2, curveSegments: 4 });
+  const P = g.attributes.position;
+  for (let i = 0; i < P.count; i++) { const a = P.getX(i), bb = P.getY(i), c = P.getZ(i); P.setXYZ(i, 0.013 - c, bb, a); }
+  g.deleteAttribute('normal'); g.computeVertexNormals();
+  return (AKMAG = g);
+}
 function buildAK(o = {}) {
   const g = new THREE.Group(), b = new Builder(), lb = new Builder(), SY = 0.07, E = o.ext || 0, BR = o.barrel || 0.0105, MK = o.rail ? 'poly' : 'plum';
   b.boxC(0, 0, 0.03, 0.048, 0.07, 0.3, 'gun', 0, 0, 0, 0, 0.006);
@@ -113,6 +132,14 @@ function buildAK(o = {}) {
   b.boxC(0, -0.002, -0.29, 0.056, 0.056, 0.21, 'poly', 0, 0, 0, 0, 0.016);
   for (let i = 0; i < 6; i++) for (const s of [-1, 1]) b.boxC(s * 0.0285, -0.004, -0.37 + i * 0.03, 0.002, 0.03, 0.012, 'gun', 0, 0, 0, 0, 0.001);
   b.boxC(0, 0.028, -0.43, 0.028, 0.044, 0.04, 'gun', 0, 0, 0, 0, 0.005);
+  // between the receiver and the handguard: front trunnion, rear-sight base down onto it, gas-tube lock, handguard retainer,
+  // and the barrel running back into the trunnion (this stretch used to be empty under the floating rear sight)
+  b.boxC(0, 0.0, -0.155, 0.046, 0.062, 0.075, 'gun', 0, 0, 0, 0, 0.005);
+  b.boxC(0, 0.03, -0.168, 0.034, 0.024, 0.074, 'gun', 0, 0, 0, 0, 0.004);
+  b.cyl(0, 0.038, -0.212, 0.0118, 0.0118, 0.032, 'gun', 0xffffff, H, 0, 0, 12);
+  b.boxC(0.014, 0.043, -0.205, 0.006, 0.01, 0.022, 'gun', 0, 0, 0, 0.35, 0.0015);
+  b.boxC(0, -0.004, -0.19, 0.059, 0.059, 0.012, 'gun', 0, 0, 0, 0, 0.004);
+  b.cyl(0, 0.004, -0.3, BR * 1.2, BR * 1.2, 0.24, 'gun', 0xffffff, H, 0, 0, 12);
   b.cyl(0, 0.004, -0.5 - E / 2, BR, BR, 0.22 + E, 'gun', 0xffffff, H, 0, 0, 14);
   b.boxC(0, 0.03, -0.556 - E, 0.022, 0.058, 0.03, 'gun', 0, 0, 0, 0, 0.004);
   for (const s of [-1, 1]) b.boxC(s * 0.008, SY - 0.005, -0.556 - E, 0.004, 0.024, 0.016, 'gun', 0, 0, 0, 0, 0.001);
@@ -146,7 +173,8 @@ function buildAK(o = {}) {
   else if (o.mag === 'short') { mb.boxC(0, -0.07, -0.07, 0.032, 0.1, 0.07, 'gun', 0xffffff, 0.12, 0, 0, 0.005); }
   else if (o.mag === 'can') { mb.boxC(0.055, -0.08, -0.03, 0.07, 0.11, 0.13, 'pGreen', 0xffffff, 0, 0, 0, 0.008); for (let i = 0; i < 6; i++) mb.cyl(0.03 - i * 0.012, -0.015, -0.03, 0.005, 0.005, 0.05, 'shell', 0xffffff, H, 0, 0, 6); }
   else {
-  for (let i = 0; i < 5; i++) mb.boxC(0, -0.035 - i * 0.034, -0.06 - i * i * 0.0045 - i * 0.008, 0.03, 0.04, 0.074, MK, 0xffffff, 0.11 * i, 0, 0, 0.004);
+  mb.add(akMagGeo(), MK, 0xffffff, null); // one smooth curved body (the stacked boxes it replaces stair-stepped)
+  for (let i = 0; i < 5; i++) mb.prims.push({ box: [[0, -0.035 - i * 0.034, -0.06 - i * i * 0.0045 - i * 0.008], [0.015, 0.02, 0.037], [0.11 * i, 0, 0]] }); // hand targets as before
   for (let i = 0; i < 4; i++) mb.boxC(0.0155, -0.05 - i * 0.034, -0.06 - i * i * 0.0045 - i * 0.008, 0.002, 0.012, 0.05, MK, 0xffffff, 0.11 * i, 0, 0, 0);
   mb.boxC(0, -0.2, -0.095, 0.034, 0.012, 0.08, 'poly', 0xffffff, 0.5, 0, 0, 0.004);
   }
@@ -791,7 +819,7 @@ function hitResult(hit, dir, dmg, force, heavy = false) {
     return killed ? 2 : 1;
   }
   G.fx.impact(hit.point, hit.normal, hit.mat);
-  if (hit.box && (hit.mat === 'metal' || hit.mat === 'wood')) G.fx.decal(hit.point, hit.normal, hit.mat === 'metal' ? 0.07 : 0.09);
+  if (hit.box && (hit.mat === 'metal' || hit.mat === 'wood' || hit.mat === 'concrete' || hit.mat === 'rock' || hit.mat === 'ore')) G.fx.decal(hit.point, hit.normal, hit.mat === 'metal' ? 0.07 : 0.09, hit.mat);
   const mt = hit.mat === 'metal' ? 'metal' : 'soft';
   if (Math.random() < 0.5) play(mt === 'metal' && Math.random() < 0.25 ? 'ricochet' : mt, { pos: hit.point, vol: 0.5, ref: 3 });
   return 0;
