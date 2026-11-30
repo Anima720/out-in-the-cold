@@ -1,5 +1,5 @@
 import { G, THREE, mulberry32, clamp, smooth, damp } from './core.js';
-import { Builder, TEX, mat4 } from './geom.js';
+import { Builder, TEX, mat4, gable, labelTex } from './geom.js';
 import { M, TX, stdMat } from './mats.js';
 import { gorge } from './physics.js';
 import { IN, GLSL as IN_GLSL, indoorClip, indoorAt } from './indoor.js';
@@ -297,6 +297,54 @@ function groundGeo(d0, d1, segX = 40) {
   return g;
 }
 
+let TSM = null;
+function trackside(grp, d0, halt) {
+  const b = new Builder(), H = (x, d) => hill(x, d);
+  if (!TSM) TSM = { ...M, glass: new THREE.MeshStandardMaterial({ color: 0x1a2226, roughness: 0.08, metalness: 0.6, envMapIntensity: 1.5 }), lampOff: new THREE.MeshStandardMaterial({ color: 0xd8d2c0, emissive: 0xffd9a0, emissiveIntensity: 0.3, roughness: 0.4 }) };
+  if (halt) {
+    // low platform with a white edge, four lamp posts, two benches
+    const da = d0 + 20, db = d0 + 56;
+    b.box(2.9, 0.0, -db, 5.8, 0.48, -da, 'concrete', 0x8e8a82); b.box(2.9, 0.48, -db, 3.2, 0.51, -da, 'pWhite', 0xd8d4c8);
+    b.box(3.0, 0.5, -db + 0.2, 5.7, 0.56, -da - 0.2, 'snow', 0xffffff);
+    for (let d = da + 4; d < db; d += 9) { b.cyl(5.3, 2.6, -d, 0.06, 0.08, 4.2, 'pGrey', 0x5a5e5a, 0, 0, 0, 8); b.boxC(4.9, 4.65, -d, 0.8, 0.08, 0.08, 'pGrey', 0x5a5e5a); b.boxC(4.5, 4.55, -d, 0.3, 0.14, 0.3, 'lampOff', 0); }
+    for (const d of [da + 9, db - 13]) { b.boxC(5.2, 0.95, -d, 0.45, 0.06, 1.8, 'wood', 0x6e5a42); b.boxC(5.42, 1.25, -d, 0.06, 0.5, 1.8, 'wood', 0x6e5a42); for (const e of [-0.75, 0.75]) b.boxC(5.2, 0.72, -d + e, 0.4, 0.45, 0.06, 'steel', 0x333333); }
+    // station house: plastered and painted, white trim, gabled iron roof along the line, chimney, two doors, windows
+    const x0 = 8, x1 = 14.5, dc = d0 + 38, hl = 5.5, g = Math.min(H(x0, dc), H(x1, dc), H(x0, dc - hl), H(x1, dc + hl)) - 0.2, h = 3.6;
+    b.box(x0, g, -dc - hl, x1, g + h, -dc + hl, 'pWhite', 0xd9bf86);                                                     // limewashed ochre
+    b.box(x0 - 0.06, g, -dc - hl - 0.06, x1 + 0.06, g + 0.55, -dc + hl + 0.06, 'concrete', 0x8a7a62);                        // plinth
+    b.box(x0 - 0.08, g + h - 0.25, -dc - hl - 0.08, x1 + 0.08, g + h, -dc + hl + 0.08, 'pWhite', 0xe8e2d4);              // cornice
+    for (const dz of [-hl, hl]) for (const xx of [x0, x1]) b.boxC(xx, g + h / 2, -dc + dz, 0.3, h, 0.3, 'pWhite', 0xe8e2d4); // corner pilasters
+    gable(b, (x0 + x1) / 2, g + h, -dc, x1 - x0, hl * 2, 1.6, 'pWhite', 0xd9bf86, false);
+    b.box(11.6, g + h + 0.8, -dc - 2.4, 12.2, g + h + 2.6, -dc - 1.8, 'concrete', 0x7a4a3a);
+    for (const dz of [-4.0, -1.6, 1.6, 4.0]) { // windows on the platform side
+      b.boxC(x0 - 0.04, g + 1.9, -dc + dz, 0.04, 1.3, 0.85, 'glass', 0); b.boxC(x0 - 0.07, g + 1.9, -dc + dz, 0.04, 1.5, 1.05, 'pWhite', 0xe8e2d4);
+      b.boxC(x0 - 0.1, g + 1.9, -dc + dz, 0.04, 1.3, 0.05, 'pWhite', 0xe8e2d4); b.boxC(x0 - 0.12, g + 1.15, -dc + dz, 0.2, 0.06, 1.15, 'pWhite', 0xe8e2d4);
+    }
+    b.boxC(x0 - 0.05, g + 1.15, -dc, 0.06, 2.3, 1.1, 'pGreen', 0xffffff); b.boxC(x0 - 0.08, g + 1.2, -dc, 0.05, 2.5, 1.3, 'pWhite', 0xe8e2d4);
+    b.boxC(x0 - 0.6, g + 2.55, -dc, 1.2, 0.08, 2.0, 'pGrey', 0x8a8e86, 0, 0, 0.18);                                       // door canopy
+    b.boxC(x0 - 0.15, g + 2.75, -dc + 2.8, 0.2, 0.14, 0.2, 'lampOff', 0);
+    const nm = ['ПЛАТФОРМА 112 КМ', 'РАЗЪЕЗД ТАЁЖНЫЙ', 'ОСТ. ПУНКТ 147 КМ', 'РАЗЪЕЗД КЕДРОВЫЙ'][Math.floor(d0 / 720) % 4];
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.62), new THREE.MeshStandardMaterial({ map: labelTex(nm, { bg: '#2a3f6a', fg: '#f0ece0', font: 'bold 64px Arial' }), roughness: 0.6 }));
+    sign.position.set(x0 - 0.12, g + h + 0.35, -dc); sign.rotation.y = -Math.PI / 2; grp.add(sign);
+    // a picket fence along the back, a woodpile, a water barrel
+    for (let d = dc - 14; d < dc + 14; d += 0.35) b.boxC(17.5, H(17.5, d) + 0.55, -d, 0.06, 1.1, 0.1, 'wood', 0x5e4e3c);
+    for (const y of [0.35, 0.85]) b.box(17.45, H(17.5, dc) + y, -dc - 14, 17.55, H(17.5, dc) + y + 0.08, -dc + 14, 'wood', 0x5e4e3c);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 7 - i; j++) b.cyl(15.6, H(15.6, dc + 6) + 0.12 + i * 0.22, -(dc + 6.2 - j * 0.24 - i * 0.12), 0.11, 0.11, 1.1, 'wood', 0x6a5238, Math.PI / 2, 0, 0, 7);
+    b.cyl(14.9, H(14.9, dc - 4) + 0.45, -dc + 4, 0.32, 0.32, 0.9, 'pRust', 0xffffff, 0, 0, 0, 12);
+  } else {
+    // linesman's hut: log walls, gabled roof across the line, a stovepipe, a door toward the track, a little porch
+    const dc = d0 + 50, x0 = 6.5, x1 = 9.7, g = Math.min(H(x0, dc - 1.8), H(x1, dc + 1.8)) - 0.15, h = 2.5;
+    b.box(x0, g, -dc - 1.8, x1, g + h, -dc + 1.8, 'wood', 0x5e4a36);
+    for (let y = g + 0.12; y < g + h; y += 0.22) for (const xx of [x0 - 0.03, x1 + 0.03]) b.boxC(xx, y, -dc, 0.06, 0.05, 3.85, 'wood', 0x4e3c2c);
+    gable(b, (x0 + x1) / 2, g + h, -dc, x1 - x0, 3.6, 1.1, 'wood', 0x5e4a36, true);
+    b.boxC(x0 - 0.04, g + 1.0, -dc + 0.5, 0.06, 2.0, 0.85, 'wood', 0x3e3024); b.boxC(x0 - 0.05, g + 1.55, -dc - 0.9, 0.04, 0.6, 0.6, 'glass', 0);
+    b.boxC(x0 - 0.06, g + 1.55, -dc - 0.9, 0.04, 0.72, 0.72, 'pWhite', 0xe0dcd0);
+    b.cyl(9.0, g + h + 1.1, -dc - 1.0, 0.07, 0.07, 1.8, 'steel', 0x2e2e2c, 0, 0, 0, 8);
+    b.boxC(5.9, g + 0.12, -dc + 0.5, 1.1, 0.12, 1.4, 'wood', 0x6a5640);
+  }
+  b.build(TSM, grp, { cast: true });
+}
+
 function buildChunk(k) {
   const L = W.L, d0 = k * L, d1 = d0 + L;
   const grp = new THREE.Group();
@@ -328,6 +376,11 @@ function buildChunk(k) {
     for (let i = 0; i < n; i++) { m4.makeTranslation(0, 0.31, -(a + 0.3 + i * 0.65)); sl.setMatrixAt(i, m4); }
     sl.receiveShadow = true; sl.computeBoundingSphere(); grp.add(sl);
   }
+  // trackside buildings: every ninth chunk a halt (platform, station house, lamps, name board), else every fourth a
+  // linesman's hut; both on the right of the line (the telegraph poles run on the left). Trees and rocks keep clear.
+  const halt = k % 9 === 4 && !inG(d0 + 40, 30), hut = !halt && k % 4 === 1 && !inG(d0 + 50, 10);
+  const clear = (x, d) => (halt && x > 0 && x < 22 && d > d0 + 12 && d < d0 + 68) || (hut && x > 4 && x < 15 && d > d0 + 42 && d < d0 + 58);
+  if (halt || hut) trackside(grp, d0, halt);
   // trees & rocks
   const trees = [[], []], rocks = [];
   const nT = 95;
@@ -337,13 +390,14 @@ function buildChunk(k) {
     const d = d0 + r() * L;
     if (inG(d, 4)) continue;
     if (Math.abs(x + 9) < 3) continue; // pole line
+    if (clear(x, d)) continue;
     const s = 0.75 + r() * 0.9;
     const m = mat4(x, hill(x, d) - 0.3, -d, (r() - 0.5) * 0.06, r() * 6.28, (r() - 0.5) * 0.06, s, s * (0.9 + r() * 0.35), s);
     trees[r() < 0.55 ? 0 : 1].push(m);
   }
   for (let i = 0; i < 14; i++) {
     const side = r() < 0.5 ? -1 : 1, x = side * (5 + r() * 120), d = d0 + r() * L;
-    if (inG(d, 3)) continue;
+    if (inG(d, 3) || clear(x, d)) continue;
     const s = 0.4 + r() * 1.6;
     rocks.push(mat4(x, hill(x, d) - s * 0.25, -d, 0, r() * 6, 0, s, s, s));
   }

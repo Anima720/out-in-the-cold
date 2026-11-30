@@ -182,23 +182,23 @@ function accessory(kind) {
   const dome = (y, r, sy, sz, col, theta, rx, z = 0.008, key = 'h') => b.add(new THREE.SphereGeometry(r, 20, 12, 0, Math.PI * 2, 0, Math.PI * theta), key, C(col), mat(0, y, z, rx, 0, 0, 1, sy, sz));
   const band = (y, r, h, sz, col, rx, z = 0.008) => b.add(new THREE.CylinderGeometry(r, r * 1.01, h, 22, 1, true), 'h', C(col), mat(0, y, z, rx, 0, 0, 1, 1, sz));
   if (kind === 'beanie') {       // knit watch cap, cuff turned up, charcoal
-    dome(1.735, 0.104, 1.18, 1.22, 0x34363a, 0.6, -0.16);
-    band(1.722, 0.108, 0.05, 1.2, 0x2c2e31, -0.16);
+    dome(1.735, 0.11, 1.16, 1.24, 0x34363a, 0.6, -0.16);
+    band(1.722, 0.113, 0.05, 1.22, 0x2c2e31, -0.16);
     b.cyl(0, 1.858, -0.004, 0.012, 0.03, 0.024, 'h', C(0x34363a), -0.16, 0, 0, 8);
-    ring(1.53, 0.088, 0.03, 0x4b4f49); ring(1.565, 0.078, 0.026, 0x52574f, 1.15, 1, 0.08, 0.004);   // wool scarf, two turns
+    ring(1.538, 0.08, 0.021, 0x4b4f49, 1.08, 1.05, 0, 0.012); ring(1.566, 0.074, 0.019, 0x52574f, 1.06, 1.04, 0.06, 0.014);   // wool scarf, two turns
     b.boxC(0.05, 1.44, 0.118, 0.075, 0.16, 0.024, 'n', C(0x4b4f49), 0.12, 0, 0.06);                  // its tail on the chest
-  } else if (kind === 'ushanka') { // fur hat, flaps tied up: cloth crown inside a fur roll, curved flaps hugging the crown
-    const seg = (y, r, h, t0, tl, col, rx = 0, sz = 1.18) => b.add(new THREE.CylinderGeometry(r * 0.96, r, h, 14, 2, true, t0, tl), 'h', C(col), mat(0, y, 0.01, rx, 0, 0, 1, 1, sz));
-    dome(1.745, 0.104, 0.96, 1.2, 0x3a3c31, 0.52, -0.1);
-    b.add(new THREE.TorusGeometry(0.112, 0.024, 8, 24), 'h', C(0x5c5043), mat(0, 1.722, 0.01, Math.PI / 2 - 0.1, 0, 0, 1, 1.2, 1)); // fur roll
-    seg(1.782, 0.126, 0.085, -0.95, 1.9, 0x625545, -0.16);                                   // front flap turned up
-    for (const sx of [-1, 1]) seg(1.79, 0.122, 0.075, sx * Math.PI / 2 - 0.75, 1.5, 0x5a4e41, 0, 1.12); // ear flaps up
-    b.cyl(0, 1.862, 0.0, 0.005, 0.005, 0.17, 'h', C(0x2a2620), 0, 0, Math.PI / 2, 5);         // tie over the crown
+  } else if (kind === 'ushanka') { // rounded fur hat, flaps tied up against the crown
+    const blob = (x, y, z, r, sx, sy, sz, col, ry = 0) => b.add(new THREE.SphereGeometry(r, 16, 10), 'h', C(col), mat(x, y, z, 0, ry, 0, sx, sy, sz));
+    dome(1.738, 0.113, 1.0, 1.17, 0x4f4539, 0.56, -0.1);
+    b.add(new THREE.TorusGeometry(0.112, 0.022, 8, 24), 'h', C(0x5a4f42), mat(0, 1.716, 0.01, Math.PI / 2 - 0.1, 0, 0, 1, 1.18, 1)); // fur roll
+    for (const sx of [-1, 1]) blob(sx * 0.104, 1.772, 0.0, 0.06, 0.34, 0.85, 1.35, 0x5e5244);            // ear flaps folded up
+    blob(0, 1.77, 0.118, 0.07, 1.45, 0.72, 0.34, 0x625546);                                                // front flap turned up
+    b.cyl(0, 1.858, 0.0, 0.004, 0.004, 0.2, 'h', C(0x2a2620), 0, 0, Math.PI / 2, 5);
   } else if (kind === 'gaiter') { // fleece neck gaiter, coyote, bunched
-    ring(1.515, 0.096, 0.03, 0x6e6250, 1.15, 1.02); ring(1.548, 0.09, 0.028, 0x76695a, 1.12, 1, 0.06, 0.004); ring(1.578, 0.082, 0.024, 0x6e6250, 1.1, 1, 0.1, 0.006);
+    ring(1.535, 0.082, 0.02, 0x6e6250, 1.06, 1.04, 0, 0.012); ring(1.562, 0.078, 0.019, 0x76695a, 1.05, 1.03, 0.05, 0.013); ring(1.59, 0.072, 0.017, 0x6e6250, 1.04, 1.02, 0.08, 0.014);
   } else if (kind === 'shemagh') { // tan scarf, wrapped twice, a fold hanging over the chest
-    ring(1.512, 0.098, 0.034, 0x8c7b5c, 1.18, 1.04); ring(1.552, 0.088, 0.03, 0x7f6f52, 1.14, 1, 0.07, 0.006);
-    b.add(new THREE.ConeGeometry(0.085, 0.13, 4, 1), 'n', C(0x8c7b5c), mat(0, 1.43, 0.12, Math.PI, Math.PI / 4, 0, 1, 1, 0.22));
+    ring(1.528, 0.088, 0.026, 0x8c7b5c, 1.1, 1.05, 0, 0.012); ring(1.562, 0.078, 0.022, 0x7f6f52, 1.06, 1.04, 0.07, 0.014);
+    b.add(new THREE.ConeGeometry(0.085, 0.13, 4, 1), 'n', C(0x8c7b5c), mat(0, 1.45, 0.112, Math.PI, Math.PI / 4, 0, 0.8, 0.85, 0.2));
   }
   const parts = [];
   for (const key of ['h', 'n']) {

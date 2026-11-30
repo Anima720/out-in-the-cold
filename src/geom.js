@@ -251,3 +251,25 @@ export function labelTex(text, { w = 512, h = 128, bg = null, fg = '#e8e2d0', fo
     g.fillText(text, w / 2, h / 2 + 4);
   }, { repeat: false });
 }
+
+// gabled roof on a box building whose walls top out at y: triangular end walls (key/color), two corrugated slopes with
+// an overhang and a snow layer, a ridge cap. alongX: ridge runs along x (w), else along z (d).
+export function gable(b, x, y, z, w, d, rise, key, color, alongX) { // triangular end walls + two roof slopes (corrugated sheet) with overhang
+  const sh = new THREE.Shape(); const hw = (alongX ? d : w) / 2;
+  sh.moveTo(-hw, 0); sh.lineTo(hw, 0); sh.lineTo(0, rise); sh.closePath();
+  const tri = new THREE.ExtrudeGeometry(sh, { depth: 0.25, bevelEnabled: false });
+  const L = alongX ? w : d;
+  for (const e of [-1, 1]) {
+    const m = new THREE.Matrix4();
+    if (alongX) m.compose(new THREE.Vector3(x + e * (L / 2) - (e > 0 ? 0.25 : 0), y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0)), new THREE.Vector3(1, 1, 1));
+    else m.compose(new THREE.Vector3(x, y, z + e * (L / 2) - (e > 0 ? 0.25 : 0)), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
+    b.add(tri, key, color, m);
+  }
+  const ang = Math.atan2(rise, hw), sl = Math.hypot(hw, rise) + 0.35;
+  for (const s of [-1, 1]) {
+    const cx = s * (hw / 2 + 0.12), cy = y + rise / 2 + 0.06;
+    if (alongX) { b.boxC(x, cy, z + cx, L + 0.6, 0.07, sl, 'pGrey', 0x8a8e86, s * ang, 0, 0); b.boxC(x, cy + 0.07, z + cx * 0.96, L + 0.5, 0.06, sl * 0.9, 'snow', 0xffffff, s * ang, 0, 0); }
+    else { b.boxC(x + cx, cy, z, sl, 0.07, L + 0.6, 'pGrey', 0x8a8e86, 0, 0, -s * ang); b.boxC(x + cx * 0.96, cy + 0.07, z, sl * 0.9, 0.06, L + 0.5, 'snow', 0xffffff, 0, 0, -s * ang); }
+  }
+  if (alongX) b.boxC(x, y + rise + 0.08, z, L + 0.6, 0.1, 0.16, 'steel', 0x5a5c58); else b.boxC(x, y + rise + 0.08, z, 0.16, 0.1, L + 0.6, 'steel', 0x5a5c58);
+}

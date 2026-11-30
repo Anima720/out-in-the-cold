@@ -1,7 +1,7 @@
 // Part 1 "坍塌" (collapsed mine) and Part 2 "升井" (cage elevator + blizzard yard + BTR).
 import { G, THREE, rr, ri, clamp, damp, lerp, smooth, yawOf, angDiff, reseed, mulberry32 } from './core.js';
 import { hit, key } from './input.js';
-import { Builder, canvasTex, labelTex } from './geom.js';
+import { Builder, canvasTex, labelTex, gable } from './geom.js';
 import { M } from './mats.js';
 import { W } from './world.js';
 import { treeMeshes } from './trees.js';
@@ -223,6 +223,120 @@ function buildMine() {
   CV.colsMine = CV.cols;
 }
 
+// ---------- Part 2 detail: sheds, hoist house, conveyor gallery, freight yard ----------
+let _sg = null;
+const SGLASS = () => _sg || (_sg = new THREE.MeshStandardMaterial({ color: 0x1a2226, roughness: 0.08, metalness: 0.6, envMapIntensity: 1.5 }));
+function shedDetail(x, z, w, d, h, g0) {
+  const top = g0 + h, alongX = w >= d;
+  gable(B, x, top, z, w, d, Math.min(w, d) * 0.18 + 0.4, 'concrete', 0x8a867e, alongX);
+  B.box(x - w / 2 - 0.05, top - 0.25, z - d / 2 - 0.05, x + w / 2 + 0.05, top, z + d / 2 + 0.05, 'concrete', 0x77736c);   // ring beam
+  B.box(x - w / 2 - 0.04, g0 - 0.1, z - d / 2 - 0.04, x + w / 2 + 0.04, g0 + 0.35, z + d / 2 + 0.04, 'concrete', 0x6e6a63); // plinth
+  // steel door on the south face, frame, lamp over it; two small windows; a downpipe; a vent stack
+  const fz = z + d / 2 + 0.02;
+  B.boxC(x - w * 0.2, g0 + 1.05, fz + 0.03, 1.1, 2.1, 0.06, 'pGreen', 0xffffff); B.boxC(x - w * 0.2, g0 + 1.1, fz, 1.3, 2.25, 0.04, 'steel', 0x4a4c4a);
+  B.boxC(x - w * 0.2 + 0.4, g0 + 1.05, fz + 0.08, 0.05, 0.2, 0.05, 'steel', 0x2a2a2a);
+  B.boxC(x - w * 0.2, g0 + 2.45, fz + 0.12, 0.2, 0.12, 0.2, 'lampOff', 0); B.boxC(x - w * 0.2, g0 + 2.55, fz + 0.06, 0.28, 0.05, 0.2, 'steel', 0x333333);
+  for (const ox of [w * 0.12, w * 0.32]) { B.boxC(x + ox, g0 + 1.75, fz + 0.01, 0.9, 0.7, 0.04, 'glass', 0); B.boxC(x + ox, g0 + 1.75, fz + 0.03, 1.0, 0.8, 0.02, 'steel', 0x5c5f5a); B.boxC(x + ox, g0 + 1.75, fz + 0.05, 0.04, 0.7, 0.03, 'steel', 0x5c5f5a); B.boxC(x + ox, g0 + 1.37, fz + 0.1, 1.05, 0.06, 0.18, 'concrete', 0x77736c); }
+  B.cyl(x + w / 2 + 0.08, g0 + h / 2, z + d / 2 + 0.08, 0.05, 0.05, h, 'pGrey', 0x8a8e90, 0, 0, 0, 8);
+  B.cyl(x + w * 0.25, top + 1.1, z - d * 0.15, 0.12, 0.12, 1.6, 'pRust', 0xffffff, 0, 0, 0, 10); B.cyl(x + w * 0.25, top + 1.95, z - d * 0.15, 0.2, 0.2, 0.08, 'pRust', 0xffffff, 0, 0, 0, 10);
+}
+function hoistDetail() {
+  // outside: pilasters, a band of high strip windows between them, coping, the big door's steel frame and track,
+  // lamps, corner downpipes, the shaft number, a lean-to annex on the east wall
+  const H = 9;
+  for (const [x0, x1, z, sz] of [[-8.5, 8.5, 10.5, 1], [-8.5, 8.5, -6.5, -1]]) {
+    for (let x = -8.2; x <= 8.21; x += 3.28) B.boxC(x, H / 2, z + sz * 0.15, 0.5, H, 0.3, 'concrete', 0x8a867e);
+    for (let x = -6.56; x <= 6.6; x += 3.28) {
+      if (sz < 0 && Math.abs(x) < 3.4) continue; // over the big door
+      B.boxC(x, 6.9, z + sz * 0.02, 2.4, 1.5, 0.05, 'glass', 0); for (const k of [-1, 0, 1]) B.boxC(x + k * 0.8, 6.9, z + sz * 0.05, 0.06, 1.5, 0.05, 'steel', 0x50534e);
+      B.boxC(x, 6.12, z + sz * 0.14, 2.5, 0.08, 0.26, 'concrete', 0x77736c); B.boxC(x, 7.68, z + sz * 0.05, 2.5, 0.06, 0.06, 'steel', 0x50534e);
+    }
+  }
+  for (const [x, sx] of [[-8.5, -1], [8.5, 1]]) {
+    for (let z = -6.2; z <= 10.21; z += 3.28) B.boxC(x + sx * 0.15, H / 2, z, 0.3, H, 0.5, 'concrete', 0x8a867e);
+    for (let z = -4.56; z <= 8.6; z += 3.28) { B.boxC(x + sx * 0.02, 6.9, z, 0.05, 1.5, 2.4, 'glass', 0); for (const k of [-1, 0, 1]) B.boxC(x + sx * 0.05, 6.9, z + k * 0.8, 0.05, 1.5, 0.06, 'steel', 0x50534e); B.boxC(x + sx * 0.14, 6.12, z, 0.26, 0.08, 2.5, 'concrete', 0x77736c); }
+  }
+  B.box(-8.7, H - 0.1, -6.7, 8.7, H + 0.15, 10.7, 'concrete', 0x77736c);
+  // big door: steel frame, overhead track, a half-open leaf, lamps and the shaft number
+  B.boxC(0, 4.35, -6.62, 6.4, 0.3, 0.2, 'steel', 0x4a4c4a); for (const sx of [-1, 1]) B.boxC(sx * 3.1, 2.1, -6.62, 0.2, 4.3, 0.2, 'steel', 0x4a4c4a);
+  B.boxC(1.5, 4.62, -6.75, 9.5, 0.14, 0.12, 'steel', 0x3a3c3a); B.boxC(5.1, 2.25, -6.8, 3.0, 4.2, 0.08, 'pGreen', 0xffffff);
+  for (let i = 0; i < 6; i++) B.boxC(5.1, 0.5 + i * 0.7, -6.85, 3.0, 0.05, 0.03, 'steel', 0x3d4a35);
+  for (const sx of [-1, 1]) { B.boxC(sx * 4.0, 5.2, -6.75, 0.24, 0.16, 0.26, 'lampOff', 0); B.boxC(sx * 4.0, 5.32, -6.72, 0.36, 0.05, 0.3, 'steel', 0x333333); }
+  for (const [x, z] of [[-8.6, -6.6], [8.6, -6.6], [-8.6, 10.6], [8.6, 10.6]]) B.cyl(x, H / 2, z, 0.08, 0.08, H, 'pGrey', 0x8a8e90, 0, 0, 0, 8);
+  // lean-to annex (compressor room) on the east wall
+  const ax0 = 8.5, ax1 = 12.5, az0 = 0.5, az1 = 6.5, ag = gLo(ax0, az0, ax1, az1);
+  solid(ax0, 0, az0, ax1, 3.4, az1, 'concrete', 0x8e8a82, 'concrete');
+  B.boxC((ax0 + ax1) / 2 + 0.1, ag + 3.62, (az0 + az1) / 2, ax1 - ax0 + 0.5, 0.08, az1 - az0 + 0.5, 'pGrey', 0x8a8e86, 0, 0, -0.1);
+  B.boxC((ax0 + ax1) / 2 + 0.1, ag + 3.7, (az0 + az1) / 2, ax1 - ax0 + 0.4, 0.06, az1 - az0 + 0.4, 'snow', 0xffffff, 0, 0, -0.1);
+  B.boxC(ax1 + 0.02, ag + 1.05, 3.5, 0.06, 2.1, 1.1, 'pGreen', 0xffffff); B.boxC(ax1 + 0.03, ag + 2.0, 1.6, 0.04, 0.6, 0.9, 'glass', 0);
+  for (let i = 0; i < 5; i++) B.boxC(ax1 + 0.04, ag + 2.6 - i * 0.12, 5.4, 0.05, 0.06, 0.6, 'steel', 0x5c5f5a, 0, 0, 0.5); // louvre
+  // inside: crane girder across, wall lamps, cable trays, switch cabinets, a control booth with windows
+  B.box(-8, 7.9, 1.0, 8, 8.4, 1.4, 'pRust', 0xffffff); B.box(-8, 7.9, -1.6, 8, 8.4, -1.2, 'pRust', 0xffffff);
+  B.boxC(-3, 7.6, -0.1, 1.2, 0.5, 3.2, 'pRed', 0xffffff); B.cyl(-3, 6.6, -0.1, 0.02, 0.02, 2.0, 'dark', 0x222222, 0, 0, 0, 5); B.boxC(-3, 5.6, -0.1, 0.25, 0.2, 0.15, 'steel', 0x8a6a2a);
+  for (const [x, z, ry] of [[-7.9, -2, Math.PI / 2], [-7.9, 3, Math.PI / 2], [7.9, -2, -Math.PI / 2], [7.9, 3, -Math.PI / 2]]) { B.boxC(x + Math.sin(ry) * 0.1, 4.6, z, 0.14, 0.24, 0.24, 'lampOff', 0, 0, ry); }
+  for (const x of [-7.85, 7.85]) B.box(x - 0.08, 3.6, -5.5, x + 0.08, 3.68, 9.0, 'steel', 0x50534e);
+  for (let i = 0; i < 4; i++) { solid(7.95 - 0.6, 0, -5.4 + i * 0.85, 7.95, 2.1, -5.4 + i * 0.85 + 0.8, 'pGrey', 0x6d7368, 'metal'); B.boxC(7.3, 1.5, -5.0 + i * 0.85, 0.02, 0.3, 0.2, 'steel', 0xd0c080); }
+  // control booth in the south-west corner: half-height wall, glazing, a desk
+  solid(-8, 0, 7.0, -5.0, 1.1, 7.15, 'concrete', 0x8a867e, 'concrete'); solid(-5.15, 0, 7.15, -5.0, 1.1, 9.5, 'concrete', 0x8a867e, 'concrete');
+  B.box(-8, 1.1, 7.04, -5.0, 2.6, 7.08, 'glass', 0); B.box(-5.11, 1.1, 7.15, -5.04, 2.6, 9.5, 'glass', 0);
+  B.box(-8, 2.6, 7.0, -5.0, 2.75, 9.5, 'concrete', 0x77736c); for (const x of [-7.0, -6.0]) B.boxC(x, 1.85, 7.06, 0.06, 1.5, 0.08, 'steel', 0x50534e);
+  B.boxC(-6.5, 0.85, 8.4, 2.4, 0.08, 0.7, 'wood', 0x6e5a42); B.boxC(-6.5, 1.05, 8.6, 0.6, 0.35, 0.05, 'dark', 0x222222);
+}
+function conveyorDetail() {
+  // the gallery: ribbed cladding, small windows, a ridge roof; X-bracing and cross beams between the trestles
+  for (let z = -11; z > -116; z -= 0.75) for (const x of [-27.82, -24.18]) B.boxC(x, 6.9, z, 0.05, 1.4, 0.06, 'paint', 0x6e5e40);
+  for (let z = -14; z > -114; z -= 6) for (const x of [-27.84, -24.16]) B.boxC(x, 7.1, z, 0.03, 0.4, 0.8, 'glass', 0);
+  for (const s of [-1, 1]) B.boxC(-26 + s * 0.95, 7.82, -63, 2.0, 0.06, 106.4, 'pRust', 0xffffff, 0, 0, -s * 0.22);
+  B.boxC(-26, 8.0, -63, 2.4, 0.05, 106, 'snow', 0xffffff);
+  for (let z = -16; z > -112; z -= 12) {
+    B.boxC(-26, 6.05, z, 2.9, 0.22, 0.22, 'steel', 0x6a5a3a); B.boxC(-26, 3.2, z, 2.6, 0.16, 0.16, 'steel', 0x6a5a3a);
+    strut(B, -27.2, 0.4, z, -24.8, 6.0, z, 0.08, 'steel', 0x6a5a3a); strut(B, -24.8, 0.4, z, -27.2, 6.0, z, 0.08, 'steel', 0x6a5a3a);
+    for (const sx of [-1, 1]) B.boxC(-26 + sx * 1.2, gS(-26 + sx * 1.2, z) + 0.15, z, 0.6, 0.3, 0.6, 'concrete', 0x8a867e);
+  }
+}
+function wagonDetail(x, z, d) { // a covered goods wagon on its own siding: ribs, doors on their rail, roof walk, bogies, buffers
+  const y0 = d + 0.65, H = 3.4, L = 13;
+  for (let u = -6.2; u <= 6.21; u += 0.95) for (const s of [-1, 1]) B.boxC(x + u, y0 + H / 2 + 0.03, z + s * 1.47, 0.08, H - 0.1, 0.05, 'paint', 0x5e3022);
+  for (const s of [-1, 1]) { B.boxC(x, y0 + 1.75, z + s * 1.52, 2.6, 2.7, 0.05, 'paint', 0x63352a); B.boxC(x, y0 + 3.2, z + s * 1.53, 5.6, 0.08, 0.07, 'steel', 0x2a2a28); B.boxC(x, y0 + 0.35, z + s * 1.53, 5.6, 0.08, 0.07, 'steel', 0x2a2a28); for (const k of [-1, 1]) B.boxC(x + k * 1.2, y0 + 1.75, z + s * 1.555, 0.06, 2.5, 0.04, 'steel', 0x2a2a28); }
+  B.boxC(x, y0 + H + 0.12, z, L, 0.14, 3.1, 'paint', 0x5a3428); B.boxC(x, y0 + H + 0.25, z, L - 0.4, 0.05, 0.5, 'wood', 0x4e4032);
+  B.boxC(x, y0 + H + 0.32, z, L - 0.2, 0.06, 2.9, 'snow', 0xffffff);
+  for (const e of [-1, 1]) { B.boxC(x + e * 6.55, y0 + 0.15, z, 0.12, 0.3, 2.8, 'steel', 0x2c2c2a); for (const s of [-1, 1]) B.cyl(x + e * 6.75, y0 + 0.05, z + s * 0.85, 0.16, 0.16, 0.3, 'steel', 0x3a3a38, 0, 0, Math.PI / 2, 10); for (let i = 0; i < 6; i++) B.boxC(x + e * 6.52, y0 + 0.6 + i * 0.45, z + 1.2, 0.05, 0.04, 0.4, 'steel', 0x2c2c2a); }
+  for (const e of [-1, 1]) { // bogies
+    B.boxC(x + e * 4.4, d + 0.55, z, 2.6, 0.32, 2.3, 'dark', 0x1e1e1c);
+    for (const a of [-0.9, 0.9]) for (const s of [-1, 1]) B.cyl(x + e * 4.4 + a, d + 0.47, z + s * 0.76, 0.46, 0.46, 0.12, 'steel', 0x2e2e2c, Math.PI / 2, 0, 0, 14);
+  }
+  for (let u = -8; u <= 8; u += 0.9) B.boxC(x + u, gS(x + u, z) + 0.04, z, 0.22, 0.2, 2.6, 'wood', 0x4e4032);   // the siding under it
+  for (const s of [-1, 1]) B.box(x - 8, d + 0.02, z + s * 0.76 - 0.04, x + 8, d + 0.2, z + s * 0.76 + 0.04, 'steel', 0x6a6e70);
+}
+function yardDetail() {
+  // the freight yard's low platform beside the main track, its lamp posts and a timber yard office with a gabled roof,
+  // a water tower, buffer stops, a signal and stacks of spare sleepers
+  const pz0 = -139.1, pz1 = -136.0;
+  for (let x = -24; x < 24; x += 4) { const g = gLo(x, pz0, x + 4, pz1); B.box(x, g - 0.2, pz0, x + 4.02, g + 0.3, pz1, 'concrete', 0x8e8a82); B.box(x, g + 0.3, pz0 - 0.02, x + 4.02, g + 0.34, pz0 + 0.3, 'pWhite', 0xd8d4c8); }
+  for (let x = -20; x <= 20; x += 10) { const g = gS(x, -136.5); B.cyl(x, g + 2.4, -136.5, 0.07, 0.09, 4.6, 'pGrey', 0x5a5e5a, 0, 0, 0, 8); B.boxC(x, g + 4.6, -136.9, 0.1, 0.1, 0.8, 'pGrey', 0x5a5e5a); B.boxC(x, g + 4.55, -137.3, 0.3, 0.14, 0.3, 'lampOff', 0); }
+  // office: x -16..-8, z -133..-128, log walls, windows, porch, gable roof, chimney, a board with the station name
+  const ox0 = -16, ox1 = -8, oz0 = -133.2, oz1 = -128.2, og = gLo(ox0, oz0, ox1, oz1), oh = 3.2;
+  solid(ox0, 0, oz0, ox1, oh, oz1, 'wood', 0x6a5640, 'wood');
+  for (let y = og + 0.15; y < og + oh; y += 0.24) for (const z of [oz0 - 0.03, oz1 + 0.03]) B.boxC((ox0 + ox1) / 2, y, z, ox1 - ox0 + 0.3, 0.05, 0.06, 'wood', 0x5a4836);
+  gable(B, (ox0 + ox1) / 2, og + oh, (oz0 + oz1) / 2, ox1 - ox0, oz1 - oz0, 1.5, 'wood', 0x6a5640, true);
+  for (const x of [-14.6, -11.8, -9.4]) { B.boxC(x, og + 1.7, oz0 - 0.06, 0.95, 1.1, 0.04, 'glass', 0); B.boxC(x, og + 1.7, oz0 - 0.08, 1.15, 1.3, 0.03, 'pWhite', 0xe0dcd0); B.boxC(x, og + 1.7, oz0 - 0.1, 0.05, 1.1, 0.03, 'pWhite', 0xe0dcd0); B.boxC(x, og + 1.06, oz0 - 0.16, 1.2, 0.06, 0.2, 'pWhite', 0xe0dcd0); }
+  B.boxC(-13.2, og + 1.05, oz1 + 0.05, 1.0, 2.1, 0.06, 'pGreen', 0xffffff); B.boxC(-13.2, og + 2.35, oz1 + 0.6, 2.2, 0.08, 1.4, 'pGrey', 0x8a8e86, -0.15, 0, 0);
+  for (const sx of [-1, 1]) B.cyl(-13.2 + sx * 1.0, og + 1.15, oz1 + 1.2, 0.05, 0.05, 2.3, 'wood', 0x5a4836, 0, 0, 0, 6);
+  B.box(-11.2, og + oh + 0.6, -131.4, -10.6, og + oh + 2.2, -130.8, 'concrete', 0x7a4a3a);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.6), new THREE.MeshStandardMaterial({ map: labelTex('РАЗЪЕЗД 47 КМ', { bg: '#2a3f6a', fg: '#f0ece0', font: 'bold 64px Arial' }), roughness: 0.6 }));
+  sign.position.set(-12, og + oh + 0.25, oz0 - 0.12); sign.rotation.y = Math.PI; CV.root.surf.add(sign);
+  for (const [cx, cz] of [[-12, -134.2], [-17, -130.7], [-7, -130.7]]) cover(cx, cz, 1);
+  // water tower west of the yard
+  { const tx = -52, tz = -134, tg = gS(tx, tz);
+    for (const [a, b2] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) strut(B, tx + a * 1.6, tg, tz + b2 * 1.6, tx + a * 1.1, tg + 7, tz + b2 * 1.1, 0.22, 'wood', 0x4e4032);
+    B.cyl(tx, tg + 8.4, tz, 2.0, 2.0, 2.8, 'wood', 0x5e4a36, 0, 0, 0, 18); for (const y of [7.4, 8.4, 9.4]) B.cyl(tx, tg + y, tz, 2.04, 2.04, 0.08, 'steel', 0x3a3a38, 0, 0, 0, 18);
+    B.cyl(tx, tg + 10.3, tz, 0.3, 2.25, 1.0, 'pRust', 0xffffff, 0, 0, 0, 18); B.cyl(tx, tg + 10.75, tz, 0.15, 1.4, 0.5, 'snow', 0xffffff, 0, 0, 0, 18); }
+  // buffer stops at the siding ends, a semaphore signal, spare sleepers
+  for (const x of [-38.5, 42.5]) { const g = gS(x, -146); B.boxC(x, g + 0.6, -146, 0.5, 1.2, 2.4, 'paint', 0x8a2a1e); B.boxC(x, g + 0.95, -146, 0.55, 0.22, 2.0, 'pWhite', 0xe8e0d0); }
+  { const g = gS(26, -137.5); B.cyl(26, g + 3.2, -137.5, 0.08, 0.1, 6.4, 'pGrey', 0x5a5e5a, 0, 0, 0, 8); B.boxC(26.6, g + 6.0, -137.5, 1.3, 0.22, 0.06, 'pRed', 0xffffff, 0, 0, 0.6); B.cyl(26, g + 5.6, -137.45, 0.12, 0.12, 0.06, 'lampOff', 0, Math.PI / 2, 0, 0, 10); }
+  for (let i = 0; i < 4; i++) for (let k = 0; k < 6 - i; k++) { const g = gS(18, -131); B.boxC(16 + k * 0.28 + i * 0.14, g + 0.11 + i * 0.2, -131, 0.24, 0.2, 2.6, 'wood', 0x4a3c2e); }
+  solid(15.8, 0, -132.4, 17.9, 0.8, -129.6, 'wood', 0x4a3c2e, 'wood', false); cover(17, -133, 1);
+}
 // ---------- Part 2: hoist house + yard ----------
 function truckLike(b, x, z, ry) { // box truck seated on the snow: body above a dark chassis with six wheels
   const d = gLoR(x, z, 1.3, 3.5, ry), c = Math.cos(ry), s = Math.sin(ry), at = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
@@ -295,7 +409,12 @@ function buildSurface() {
   solid(4.4, 0, -5.4, 6.2, 0.7, -4.4, 'paint', 0x4f5b3f, 'metal'); B.boxC(5.3, 0.78, -4.9, 1.0, 0.1, 0.16, 'pGreen', 0xffffff); B.cyl(5.3, 0.84, -4.9, 0.04, 0.012, 0.22, 'pGreen', 0xffffff, 0, 0, Math.PI / 2);
   CV.rpgPos = new THREE.Vector3(5.3, 0, -3.6);
   // yard: sheds, trucks, crates, conveyor, blocks
-  const shed = (x, z, w, d, h) => { const g0 = gLo(x - w / 2, z - d / 2, x + w / 2, z + d / 2); solid(x - w / 2, 0, z - d / 2, x + w / 2, h, z + d / 2, 'concrete', 0x8a867e, 'concrete'); B.boxC(x, g0 + h + 0.08, z, w + 0.4, 0.16, d + 0.4, 'snow', 0xffffff); for (const [cx, cz] of [[x, z + d / 2 + 0.7], [x, z - d / 2 - 0.7], [x - w / 2 - 0.7, z], [x + w / 2 + 0.7, z]]) cover(cx, cz, 1); };
+  const shed = (x, z, w, d, h) => {
+    const g0 = gLo(x - w / 2, z - d / 2, x + w / 2, z + d / 2);
+    solid(x - w / 2, 0, z - d / 2, x + w / 2, h, z + d / 2, 'concrete', 0x8a867e, 'concrete');
+    shedDetail(x, z, w, d, h, g0);
+    for (const [cx, cz] of [[x, z + d / 2 + 0.7], [x, z - d / 2 - 0.7], [x - w / 2 - 0.7, z], [x + w / 2 + 0.7, z]]) cover(cx, cz, 1);
+  };
   shed(-16, -30, 8, 6, 4); shed(15, -48, 7, 9, 4.5); shed(-14, -78, 10, 6, 5); shed(17, -96, 8, 6, 4);
   for (const [x, z, ry] of [[9, -22, 0.2], [-8, -60, -0.3], [8, -84, 0.1]]) { const d = truckLike(B, x, z, ry); CV.cols.push([x - 1.8, d - 0.12, z - 3.6, x + 1.8, d + 2.7, z + 3.6, 'metal']); cover(x - 2.4, z, 0); cover(x + 2.4, z, 0); }
   for (const [x, z] of [[-4, -40], [5, -66], [-5, -102], [4, -115], [-20, -55], [22, -70]]) { solid(x - 1.1, 0, z - 0.35, x + 1.1, 1.0, z + 0.35, 'concrete', 0xa09d94, 'concrete'); cover(x, z - 0.9, 0); cover(x, z + 0.9, 1); }
@@ -323,16 +442,19 @@ function buildSurface() {
   // conveyor gantry
   for (let z = -16; z > -112; z -= 12) for (const sx of [-1, 1]) solid(-26 + sx * 1.2 - 0.15, 0, z - 0.15, -26 + sx * 1.2 + 0.15, 6.2, z + 0.15, 'steel', 0x6a5a3a, 'metal');
   B.box(-27.8, 6.2, -116, -24.2, 7.6, -10, 'paint', 0x7a6a4a);
+  conveyorDetail();
   // rail yard (north)
   for (const z of [-140, -141.5]) for (let x = -90; x < 90; x += 3) { const d = gLo(x, z, x + 3, z); B.box(x, d + 0.02, z - 0.04, x + 3.02, d + 0.22 + (gS(x + 3, z) - d), z + 0.04, 'steel', 0x6a6e70); } // rail in 3 m pieces that follow the snow
   for (let x = -90; x < 90; x += 0.9) B.boxC(x, gS(x, -140.75) + 0.04, -140.75, 0.22, 0.2, 2.6, 'wood', 0x4e4032);
-  for (const x of [-30, 34]) { const d = gLo(x - 6.5, -147.4, x + 6.5, -144.6); B.boxC(x, d + 2.35, -146, 13, 3.4, 2.9, 'paint', 0x6e3a2a, 0, 0, 0); B.boxC(x, d + 0.3, -146, 11, 0.7, 2.2, 'dark', 0x242422, 0, 0, 0); }
+  for (const x of [-30, 34]) { const d = gLo(x - 6.5, -147.4, x + 6.5, -144.6); B.boxC(x, d + 2.35, -146, 13, 3.4, 2.9, 'paint', 0x6e3a2a, 0, 0, 0); B.boxC(x, d + 0.3, -146, 11, 0.7, 2.2, 'dark', 0x242422, 0, 0, 0); wagonDetail(x, -146, d); }
+  yardDetail();
+  hoistDetail();
   // perimeter scatter
   const rng = mulberry32(77);
   const mt = [[], [], []];
   for (let i = 0; i < 160; i++) { const x = (rng() < 0.5 ? -1 : 1) * (42 + rng() * 120), z = 30 - rng() * 240; const s = 0.7 + rng() * 0.7; mt[i % 3].push(new THREE.Matrix4().compose(new THREE.Vector3(x, surfGround(x, z) - 0.3, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, i * 2.39, 0)), new THREE.Vector3(s, s, s))); }
   g.add(treeMeshes(mt, { shadow: true }));
-  B.build({ ...M }, g);
+  B.build({ ...M, glass: SGLASS(), lampOff: new THREE.MeshStandardMaterial({ color: 0xd8d2c0, emissive: 0xffd9a0, emissiveIntensity: 0.25, roughness: 0.4 }) }, g);
   // the main shaft under the hoist house: lagged rock walls, timber sets every 2.5 m, guides, pipes, lamps, two
   // level stations and the bottom landing (the cage really travels up it, from CV.cageY0 to the floor)
   const sh = new THREE.Group(), sb = new Builder(), RK = 0x5c544c, TB = 0x5a4632, Y0 = CV.cageY0 = -64, YB = -72;
@@ -635,6 +757,8 @@ function updateMine(dt) {
 function updateSurface(dt) {
   const C = D.cv; if (!C) return;
   C.t += dt;
+  { const inside = inHH(P.pos.x, P.pos.z, -0.4) || P.pos.y < -2; // no falling snow under the hoist house roof or down the shaft
+    W.snow.visible = !inside; if (W.drift) W.drift.forEach((d) => (d.visible = !inside)); }
   let prompt = null;
   if (C.ph === 'ride') {
     C.rideT += dt; const rt = C.rideT, tr = D.truck;

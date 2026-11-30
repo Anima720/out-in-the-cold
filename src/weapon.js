@@ -283,7 +283,7 @@ function buildPKM() {
   // the hand that works the feed cover: palm down on the cover's rear, fingers forward, forearm from the left
   const coverHand = new THREE.Group(), chh = new Builder();
   hand(chh, { side: 'L', tag: 'pkmCover', palm: [-0.004, CV[1] + 0.031, CV[2] + CL - 0.028], fwd: [0.35, -0.12, -0.93], up: [0.05, 1, -0.1], curl: 'relax', spread: 0.1, grip: false,
-    elbow: [-0.3, -0.3, 0.2] });
+    elbow: [-0.42, -0.13, 0.15] });
   chh.build(VM, coverHand, { cast: false }); coverHand.visible = false; g.add(coverHand);
   const m = reloadRig({ g, mag, lh, rh, sightY: SY, rearZ: -0.085, muzzle: new THREE.Vector3(0, 0.004, -0.75), eject: new THREE.Vector3(-0.03, 0.012, 0.11), ejectL: true, mount: null,
     hip: [0.12, -0.13, -0.3], adsZ: -0.2, sprint: [0.07, -0.19, -0.28], magY0: 0 }, HS.lw, { bolt: 'belt', gy: 0.45 });
@@ -1100,9 +1100,11 @@ export function updateViewmodel(dt, p) {
       // leaves the grip, pulls the charging handle and goes back. The support hand returns to the bipod legs.
       const K = mdl.pk, jolt = (tj, kk) => Math.max(0, 1 - Math.abs(u - tj) / 0.03) * kk;
       if (!K.dp) {
-        K.rot = [0.36, 0.34, 0.42];
-        const R = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...K.rot)), th = Math.tan(THREE.MathUtils.degToRad(25)), dep = 0.56;
-        K.dp = new THREE.Vector3(0.0 * dep * th, 0.05 * dep * th, -dep).sub(new THREE.Vector3(0.007, -0.03, -0.01).applyMatrix4(R)).sub(new THREE.Vector3(...mdl.hip));
+        // rolled well over (top of the receiver toward the eye), muzzle only a little up and left, the feed tray held
+        // low and a little left of centre so both hands work in the lower half of the frame and come in from below
+        K.rot = [0.14, 0.34, 0.5];
+        const R = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...K.rot));
+        K.dp = new THREE.Vector3(0.05, -0.1, -0.52).sub(new THREE.Vector3(0.007, -0.03, -0.01).applyMatrix4(R)).sub(new THREE.Vector3(...mdl.hip));
       }
       const TE = E ? 0.92 : 0.86, r = keys([[0, 0], [0.1, 1], [TE, 1], [Math.min(0.99, TE + 0.08), 0]], u);
       rx += r * K.rot[0]; ry += r * K.rot[1]; rz += r * K.rot[2]; x += r * K.dp.x; y += r * K.dp.y; z += r * K.dp.z;
@@ -1113,8 +1115,8 @@ export function updateViewmodel(dt, p) {
       const CHv = (u > 0.04 && u < 0.34) || (u > 0.6 && u < 0.86);
       K.coverHand.visible = CHv;
       if (CHv) {
-        const off = u < 0.5 ? keysV([[0.04, [-0.12, -0.2, 0.12]], [0.12, [0, 0, 0]], [0.255, [0, 0, 0]], [0.34, [-0.14, 0.06, 0.12]]], u)
-          : keysV([[0.6, [-0.12, 0.14, 0.1]], [0.68, [0, 0, 0]], [0.8, [0, 0, 0]], [0.86, [-0.14, -0.18, 0.12]]], u);
+        const off = u < 0.5 ? keysV([[0.04, [-0.1, -0.22, 0.12]], [0.12, [0, 0, 0]], [0.255, [0, 0, 0]], [0.34, [-0.1, -0.2, 0.12]]], u)
+          : keysV([[0.6, [-0.1, -0.2, 0.12]], [0.68, [0, 0, 0]], [0.8, [0, 0, 0]], [0.86, [-0.1, -0.22, 0.12]]], u);   // in and out from below
         const L0 = _rv1.set(K.CV[0], K.CV[1] + 0.012, K.CV[2] + K.CL - 0.004);
         _aq.setFromAxisAngle(_XA, -ca); const La = _rv2.set(0, 0.012, K.CL - 0.004).applyQuaternion(_aq).add(_rv3.fromArray(K.CV));
         _aq.setFromAxisAngle(_XA, -ca * 0.45);
