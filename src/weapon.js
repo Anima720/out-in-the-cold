@@ -6,7 +6,7 @@ import { hand, gloveMats } from './hands.js';
 import { IN } from './indoor.js';
 import { W as WLD } from './world.js';
 import { raycast } from './physics.js';
-import { play, gunShot, A } from './audio.js';
+import { play, gunShot, impactSnd, A } from './audio.js';
 import { fireGL, GL, throwNade } from './grenade.js';
 import { buildAttachments, fitAttachments } from './attach.js';
 import { T } from './train.js';
@@ -820,8 +820,7 @@ function hitResult(hit, dir, dmg, force, heavy = false) {
   }
   G.fx.impact(hit.point, hit.normal, hit.mat);
   if (hit.box && (hit.mat === 'metal' || hit.mat === 'wood' || hit.mat === 'concrete' || hit.mat === 'rock' || hit.mat === 'ore')) G.fx.decal(hit.point, hit.normal, hit.mat === 'metal' ? 0.07 : 0.09, hit.mat);
-  const mt = hit.mat === 'metal' ? 'metal' : 'soft';
-  if (Math.random() < 0.5) play(mt === 'metal' && Math.random() < 0.25 ? 'ricochet' : mt, { pos: hit.point, vol: 0.5, ref: 3 });
+  if (Math.random() < 0.5) impactSnd(hit.mat, hit.point, 0.5, 3);
   return 0;
 }
 

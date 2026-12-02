@@ -143,7 +143,7 @@ class StationHind extends Hind {
       this.pos.y = gy + 1;
       explodeAt(this.pos.clone(), 3.2, 14, 90);
       for (let i = 0; i < 3; i++) setTimeout(() => G.fx.explosion(this.pos.clone().add(_o.set(rr(-4, 4), rr(0, 3), rr(-4, 4))), 1.6, {}), 250 + i * 300);
-      play('crash', { pos: this.pos, vol: 1.8, ref: 50, roll: 0.5, rev: 0.6 });
+      play('crash_big', { pos: this.pos, vol: 1.8, ref: 50, roll: 0.5, rev: 0.6 });
       // burning wreck: lingering fire + smoke
       Q.wreck = { pos: this.pos.clone(), t: 0 };
       this.remove();

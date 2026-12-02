@@ -764,15 +764,15 @@ function updateSurface(dt) {
     C.rideT += dt; const rt = C.rideT, tr = D.truck;
     // Truck pulls the folding gate shut (left hand on the leading slat), latches it; three bells; the hoist takes up
     if (rt > 1.0 && !C.gateShut) {
-      if (!C.pull) { C.pull = true; goMate(tr, [[0.95, 5.3]], 'idle', 1.25); tr.yaw0 = -Math.PI / 2; play('metal', { pos: CV.cageGrp.position, vol: 0.3, ref: 3 }); }
+      if (!C.pull) { C.pull = true; goMate(tr, [[0.95, 5.3]], 'idle', 1.25); tr.yaw0 = -Math.PI / 2; play('clang', { pos: CV.cageGrp.position, vol: 0.25, ref: 3, rate: 1.25 }); }
       CV.gateK = Math.min(1, CV.gateK + dt / 1.6);
       const lead = CV.cageObj.setGate(CV.gateK);
       tr.h.handL = (tr.h.handL || new THREE.Vector3()).set(lead + 0.05, CV.cageY + 1.25, 4.62);
       if (Math.random() < dt * 6) play('clack', { pos: CV.cageGrp.position, vol: 0.12, ref: 3, rate: 1.6 });
-      if (CV.gateK >= 1) { C.gateShut = true; tr.h.handL = null; play('bolt', { pos: CV.cageGrp.position, vol: 0.8, ref: 4 }); play('metal', { pos: CV.cageGrp.position, vol: 0.5, ref: 3 }); tr.yaw0 = 2.8; }
+      if (CV.gateK >= 1) { C.gateShut = true; tr.h.handL = null; play('bolt', { pos: CV.cageGrp.position, vol: 0.8, ref: 4 }); play('clang', { pos: CV.cageGrp.position, vol: 0.6, ref: 3 }); tr.yaw0 = 2.8; }
     }
     if (C.gateShut && !C.bells) { C.bells = 1; for (let i = 0; i < 3; i++) after(0.5 + i * 0.38, () => play('clink', { vol: 0.55, rate: 0.75, rev: 0.6 })); }
-    if (rt > 4.5 && !C.rideGo) { C.rideGo = true; P.addShake(0.35); play('clack', { vol: 0.8, rev: 0.3 }); play('metal', { vol: 0.5, rev: 0.3 }); }
+    if (rt > 4.5 && !C.rideGo) { C.rideGo = true; P.addShake(0.35); play('clack', { vol: 0.8, rev: 0.3 }); play('clang', { vol: 0.55, rev: 0.3, rate: 0.85 }); }
     let sway = 0;
     if (C.rideGo) {
       const rem = -CV.cageY, vT = Math.min(4.2, Math.sqrt(2 * 1.5 * Math.max(0, rem)) + 0.1);
@@ -781,7 +781,7 @@ function updateSurface(dt) {
       sway = (0.014 * Math.sin(rt * 2.3) + 0.006 * Math.sin(rt * 6.1)) * Math.min(1, C.v / 2);
       CV.cageGrp.rotation.z = 0.0035 * Math.sin(rt * 1.7) * Math.min(1, C.v / 2);
       if (Math.floor(yPrev / 2.5) !== Math.floor(y / 2.5) && C.v > 1) play('clack', { pos: CV.cageGrp.position, vol: 0.1, ref: 3, rate: 1.3 }); // shoes over the guide joints
-      for (const sy of [-44, -22]) if (yPrev < sy - 1 && y >= sy - 1) { P.addShake(0.12); play('metal', { pos: CV.cageGrp.position, vol: 0.35, ref: 3 }); } // past a level station
+      for (const sy of [-44, -22]) if (yPrev < sy - 1 && y >= sy - 1) { P.addShake(0.12); play('clang', { pos: CV.cageGrp.position, vol: 0.4, ref: 3, rate: 0.95 }); } // past a level station
       C.rat -= dt; if (C.rat <= 0 && C.v > 0.5) { C.rat = rr(0.4, 1.3); play(Math.random() < 0.6 ? 'clack' : 'metal', { pos: CV.cageGrp.position, vol: rr(0.06, 0.16), ref: 3, rate: rr(0.8, 1.3) }); }
       P.addShake(0.0016 * C.v);
       setCageY(y, sway);

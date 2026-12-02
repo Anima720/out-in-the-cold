@@ -261,7 +261,7 @@ class TroopHelo {
       this.group.userData.rotor.visible = false; // blades shed on impact
       explodeAt(this.pos.clone(), 3.4, 14, 95);
       for (let i = 0; i < 3; i++) setTimeout(() => G.fx?.explosion?.(this.pos.clone().add(V(rr(-4, 4), rr(0, 3), rr(-4, 4))), 1.6, {}), 250 + i * 320);
-      play('crash', { pos: this.pos, vol: 1.8, ref: 50, roll: 0.5, rev: 0.6 });
+      play('crash_big', { pos: this.pos, vol: 1.8, ref: 50, roll: 0.5, rev: 0.6 });
       this.group.traverse((o) => { if (o.isMesh && o.material && o.material.color && !o.material.userData.charred) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.35); o.material.userData.charred = true; } });
       this.wreckT = 0; this.smokeT = 0;
     }

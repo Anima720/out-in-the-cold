@@ -197,7 +197,7 @@ function cabScript(g, from = 'lane') {
       case 'ring': h.aimTarget = 0.2; if (stepTo(h, 1.3, -50.7, 4.6, dt)) { C.st = 'door'; C.t = 0; } break;
       case 'door': // reach for the handle and swing the door in
         stepTo(h, 0.98, -51.3, 2.2, dt); h.yaw += clamp(angDiff(h.yaw, 0), -6 * dt, 6 * dt); h.aimTarget = 0;
-        if (C.t > 0.3 && !T.cab.doorOpen) { cabDoor(true); play('bolt', { pos: CAB_DOOR, vol: 0.6, ref: 4 }); play('metal', { pos: CAB_DOOR, vol: 0.3, ref: 3 }); }
+        if (C.t > 0.3 && !T.cab.doorOpen) { cabDoor(true); play('bolt', { pos: CAB_DOOR, vol: 0.6, ref: 4 }); play('clang', { pos: CAB_DOOR, vol: 0.3, ref: 3, rate: 1.3 }); }
         if (C.t > 0.8) { C.st = 'in'; C.i = 1; }
         break;
       case 'in': h.aimTarget = 0;
@@ -278,6 +278,7 @@ function bridgeHit() {
   [[0, 0.15, 4.2, 0], [1.6, 0.45, 3.2, 0.14], [-1.8, 0.75, 2.8, 0.3], [0.5, 0.05, 2.4, 0.45], [2.5, 0.3, 3.0, 0.7]].forEach(([x, u, sz, dl]) =>
     after(dl, () => { const p = new THREE.Vector3(x, 1.5, spanZ(u)); explodeAt(p, sz, 1, 0, { noPlayerDmg: true, wind: 0.6 }); G.fx.flash(p, 0xffa050, 60, 40, 0.15); }));
   P.addShake(0.6);
+  after(0.35, () => play('tear', { pos: new THREE.Vector3(0, 0, spanZ(0.4)), vol: 1.4, ref: 30, roll: 0.5, rev: 0.6 }));
   D.f.brakeAt = D.rt + 0.9;
   HUD.objective(D.f.side ? '抓稳了' : '到右侧车边，准备跳车');
   musicMode('bridge');
@@ -329,14 +330,14 @@ G.onCarLand = (c) => {
   const p = new THREE.Vector3(0, gorge.iceY + 1, c.group.position.z);
   G.fx.splash(p, c.type === 'loco' ? 1.6 : 1.1);
   if (c.type === 'loco') G.fx.explosion(p.clone().setY(p.y + 2), 2.2, { wind: 1 });
-  play('crash', { pos: p, vol: 1.6, ref: 40, roll: 0.5, rev: 0.6 });
+  play('crash_big', { pos: p, vol: 1.6, ref: 40, roll: 0.5, rev: 0.6 });
   play('icecrack', { pos: p, vol: 1.4, ref: 40, roll: 0.5, rev: 0.5 });
   P.addShake(0.35);
   D.lastCarLand = D.t;
 };
 G.onSpanLanded = () => {
   const p = new THREE.Vector3(0, gorge.iceY + 2, spanZ(0.5));
-  G.fx.splash(p, 2.0); play('crash', { pos: p, vol: 1.6, ref: 50, roll: 0.5, rev: 0.6 }); play('icecrack', { pos: p, vol: 1.5, ref: 50, roll: 0.5 });
+  G.fx.splash(p, 2.0); play('crash_big', { pos: p, vol: 1.7, ref: 50, roll: 0.5, rev: 0.6, rate: 0.85 }); play('icecrack', { pos: p, vol: 1.5, ref: 50, roll: 0.5 });
 };
 G.onBridgeHit = () => bridgeHit();
 G.onMount = () => { if (D.phase === 'gunready' || D.phase === 'clear') { HUD.setPrompt(null); enterTurret(false); } };

@@ -245,7 +245,7 @@ class Charger {
     if (this.gate) {
       const u = clamp((t - 0.25) / 0.42, 0, 1), w = clamp((t - 0.67) / 0.45, 0, 1);
       this.gate.rotation.x = 2.6 * u * u - 0.22 * Math.sin(w * Math.PI) * (1 - w);
-      if (u >= 1 && !this.gateSnd) { this.gateSnd = true; play('metal', { pos: this.pos, vol: 0.7, ref: 5 }); }
+      if (u >= 1 && !this.gateSnd) { this.gateSnd = true; play('clang', { pos: this.pos, vol: 0.8, ref: 5 }); }
     }
     if (this.doors) for (const d of this.doors) {
       if (t < d.t0) continue;

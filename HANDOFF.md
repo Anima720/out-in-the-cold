@@ -1,7 +1,21 @@
-# 交接文件（2026-11-30 更新，v8.5）
+# 交接文件（2026-12-02 更新，v8.6）
 
 > 阅读顺序：本文件第 0 节 → `docs/v7/BACKLOG.md` → `docs/v6/COMMON.md` → `README.md`。下面「2026-11-17」以后的各节是更早的记录，仍可参考。
 > 在线试玩：https://anima720.github.io/out-in-the-cold/ （`.github/workflows/pages.yml`：`v6-sandman` 上任何游戏改动都会重建并强制更新 `gh-pages` 分支，那个分支只放构建产物）。
+
+## 0f. 最新状态（2026-12-02，v8.6，Claude）——坠桥 / 坠机 / 爆炸音效换成实录，不再"敲钟"
+
+用户：火车掉下桥、直升机坠毁时的声音像敲钟；整体声音能不能更真实。
+
+- **原因**：`B.crash` 在噪声上叠了 310 / 523 / 870 / 1340 Hz 四个正弦分音，各衰减 0.6–1 秒，听上去就是一口钟。`B.metal`、`B.clink`、踹门 `B.doorkick` 也是几个正弦叠出来的"叮"。
+- **新的坠毁 / 爆炸 / 风声**（`tools/make_impacts.py`，输出 `assets/sfx/`，共约 0.6 MB，署名见 `assets/sfx/README.md`，全部 CC0）：用 OpenGameArt 的实录（Spring Spring、untamedpixels、Some Weirdo）叠层，再加两层程序生成的非音调层（废金属碎片 = 2–60 ms 窄带噪声颗粒，落地闷响 = 低通噪声）和一层布朗噪声轰鸣。
+  - `crash_h0/1` 直升机坠毁、车厢 / 桥面砸在冰上（`helo.js`、`part5.js`、`director.js` 的 `crash_big`）；`crash_m0..2` 汽车撞毁、雪地摩托翻车（`crash`）；`tear0` 桥面被炸后钢梁撕裂（`director.js` bridgeHit 里 0.35 s 后播）；`expl0..2` 手雷 / 火箭 / 车辆 / 爆破（`explosion`）；`wind_rec0` 24 s 无缝风声。
+  - `audio.js`：`loadSFX` 解码完后替换同名合成版（合成版留作兜底，已重写成没有持续音的）；`loop()` 新增 `swap()`，风声循环在录音解码完成后淡入替换，循环点用 `buf._loop`；`play()` 对 25 m 以外的声源加随距离下降的低通（空气吸收），远处的爆炸变成闷雷。
+- **钢铁撞击全部改成非谐波短衰减**：`strike()`（10 个非整数倍分音，衰减 10–70 ms，加一个噪声"咔"）+ `grain()`（窄带噪声颗粒）。`B.metal`（子弹打金属、枪械换弹的金属声）、新增 `B.clang`（笼门、货梯、驾驶室钢门：`cave.js`、`assault.js`、`director.js`）、`B.clink`（手雷弹跳）、`B.doorkick`（终局踹门，原来有 0.6 s 的 740 / 1310 Hz 余振）。`B.ricochet` 改成带噪声的下滑啸叫（原来是纯正弦，像激光枪）。
+- **子弹命中分材质**：新增 `impactSnd(mat, pos, vol, ref)`（`weapon.js` hitResult、`combat.js` 敌方子弹落点）。雪 / 砾石 `imp_snow`，冰 `imp_ice`，混凝土 / 岩石 / 矿石 `imp_hard`（偶尔跳弹），木 `imp_wood`，金属 `metal`（四分之一跳弹），其余 `soft`；每种 3 个变体，按响度修过音量。之前除金属外所有材质都是同一个"噗"。
+- **自检**：`python3 tools/audit_sfx.py`（先 `node build.mjs`）。无头 Chrome 里导出各缓冲区，STFT 找"高出邻域 10 dB 且持续"的窄带分量，列出最长持续时间，超过 0.25 s 标 ringing。新的坠毁 / 爆炸 / 撞击 / 命中全部 ≤ 0.15 s；还标着的都是本来就该有音调的（火车喇叭、电话铃、耳鸣、雪地摩托发动机、慢动作低频嗡声）。同时打印响度，新的坠毁和爆炸与旧合成版相差 ≤ 1.5 dB。测试钩子：`window.__play`、`window.__impactSnd`、`window.__A`。
+- **仍是合成的**：枪机械声、混响尾巴、脚步（`stepSnd`，按地面 6 个变体）、直升机旋翼、火车轮轨、玻璃碎裂、人声呼吸 / 心跳。想继续提升真实度，下一步优先：脚步换录音、玻璃碎裂换录音、直升机旋翼换录音、枪声按室内 / 室外切换混响。
+- 验证：回归 13 项（t_bridge / last_stand / t_cage / t_cab / finale / t_quick / weapons_logic / epilogue / mine_surface / crowd / ai / blood_fence / assault_1）全过；另外用无头浏览器钩住 `AudioBufferSourceNode.start`，把坠桥整段走一遍并记录每个声音：桥面被炸时 `tear` + 多层 `explosion`，之后每节车厢落下各一次 `crash_big` + `crash` + `icecrack`，全程无报错；所有新音效在 0 / 30 / 90 / 200 m 距离下的冒烟测试无报错。
 
 ## 0e. 最新状态（2026-11-30，v8.5，Claude）——普莱斯变老、PKM 换弹、矿区 / 货场 / 铁路沿线建筑
 
