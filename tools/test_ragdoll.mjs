@@ -19,9 +19,12 @@ const bundle=await build({stdin:{resolveDir:root,contents:`
 `},bundle:true,write:false,format:'esm',platform:'node',logLevel:'warning'});
 const {G,THREE,reseed,mulberry32,Human,initHumans,J,clearHumans,Raider,TX,M,buildStation,stationColliders,ground5,W,Builder,D}=
   await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
-const draw=()=>{}, ctx=new Proxy({}, {get:(o,k)=>o[k]??draw,set:(o,k,v)=>(o[k]=v,true)});
+// Canvas stub: every drawing call is a no-op; getImageData hands back a blank pixel buffer (src/trees.js builds its needle
+// card alpha from it), so adding pixel-level texture code to the game does not break this CPU-only fixture.
+const draw=()=>{}, blank=(x,y,w,h)=>({data:new Uint8ClampedArray(Math.max(1,w*h)*4),width:w,height:h});
+const ctx=new Proxy({}, {get:(o,k)=>k==='getImageData'||k==='createImageData'?blank:(o[k]??draw),set:(o,k,v)=>(o[k]=v,true)});
 globalThis.document={createElement(tag){assert.equal(tag,'canvas');return {getContext:()=>ctx};}};
-TX.camoRU=TX.camoUS={map:null,normalMap:null,orm:null};
+TX.camoRU=TX.camoUS=TX.bark=TX.wood={map:null,normalMap:null,orm:null}; // texture sets the station, humans and trees read
 G.scene=new THREE.Scene();G.groundFn=ground5;G.state='play';G.lvl=5;G.v=0;G.hud=null;
 G.fx={impact(){},decal(){},flash(){},tracer(){},muzzle(){}};D.cur={id:'ragdoll-fixture'};
 initHumans();
