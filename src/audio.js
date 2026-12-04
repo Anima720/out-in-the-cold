@@ -672,6 +672,9 @@ export async function loadSFX(map) {
   { const L = pre('crash_m'); if (L.length) A.b.crash = L; }
   { const L = pre('expl'); if (L.length) A.b.explosion = L; }
   { const L = pre('tear'); if (L.length) A.b.tear = L; }
+  // recorded footsteps (CC0 Kenney / OpenGameArt recordings + layers, tools/make_steps.py): st_<surface><n>; the synthesized
+  // banks built in buildGunBank stay in place for any surface whose files did not decode
+  for (const s of Object.keys(A.steps)) { const L = pre('st_' + s); if (L.length) A.steps[s] = L; }
   if (raw.wind_rec0) { // real wind, 24 s seamless window inside 0.3 s wrap-around padding; cross-faded in under the running loop
     const w = raw.wind_rec0; w._loop = [0.15, 24.15]; A.b.wind = w;
     if (A.windLoop && A.windLoop.swap) A.windLoop.swap(w, 0.8);
@@ -791,4 +794,4 @@ function brass(t, root, tri) {
   }
 }
 
-if (typeof window !== 'undefined') { window.__A = A; window.__play = play; window.__impactSnd = impactSnd; } // test hooks
+if (typeof window !== 'undefined') { window.__A = A; window.__play = play; window.__impactSnd = impactSnd; window.__footstep = footstep; } // test hooks

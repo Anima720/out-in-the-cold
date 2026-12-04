@@ -46,3 +46,27 @@ Sources, all released under CC0 1.0 and taken from the OpenGameArt mirrors at ht
 Regenerate with `python3 tools/make_impacts.py <dir holding partial clones of those four mirrors>` (needs ffmpeg, numpy, scipy).
 Bullet strikes by material (`imp_*`), the metal clank and steel gate (`metal`, `clang`), `clink`, the door kick, the ricochet
 whine and the glass are still synthesised in `src/audio.js`, built from noise bursts and short inharmonic strikes.
+
+# Recorded footsteps (`tools/make_steps.py`)
+
+The synthesised steps (grain clusters and resonant knocks) never sounded like a boot meeting a surface. `st_<surface><n>`
+replace them in `A.steps` once decoded (the synthesised banks stay as the fallback). Each variant is mono, 40-240 ms,
+brought to the energy of the old synthetic step through a look-ahead limiter (so every `vol` tuned in `src/player.js`
+still holds). About 0.15 MB in total.
+
+| Files | Built from | Used for |
+|---|---|---|
+| `st_snow0`..`11` | Kenney `footstep_snow_000`-`004` + 7 heel/toe splices (one step's crunch joined to another's tail at the quietest point) | snow ground (most of the game) |
+| `st_concrete0`..`10` | 7 hard-soled takes from "Metal footsteps on concrete" (the duller ones; heel + toe) + Kenney `footstep_concrete_000/001/003/004` | bunkers, platforms, concrete slabs |
+| `st_metal0`..`9` | the brighter hard-soled takes over a recorded sheet-metal body (Kenney `impact_plate_light`), a < 50 ms low "tonk" (damped modes) and a few loose-grating ticks | catwalks, train roofs and floors, steel decks |
+| `st_wood0`..`9` | Kenney `footstep_wood` (hollow board thump, with harmonics added so small speakers carry it) + Kenney `impact_wood_light` tok + a heel click from the hard-soled takes | planks, crates, cabin floors |
+| `st_gravel0`..`9` | no recording of boots on gravel exists in the CC0 pools, so: a soft heel thump (Kenney concrete), a crunchy step pitched down (`snd_fox_footstep`) and 14-32 tiny stone clicks (`small_rock_impact`) per step | the mine surface, ore and rock |
+
+Sources, all CC0 1.0:
+
+- **Impact Sounds** by Kenney - `footstep_snow/concrete/wood_000-004`, `impact_plate_light_000-004`, `impact_wood_light_000-004` - https://kenney.nl/assets/impact-sounds (copy used: https://github.com/Boyquotes/kenney-impact-sounds-for-godot)
+- **Metal footsteps on concrete** by Thimras - https://opengameart.org/content/metal-footsteps-on-concrete
+- **Various Sound Effects** by Spring Spring - `snd_fox_footstep`, `small_rock_impact` - https://opengameart.org/content/various-sound-effects-0
+
+Regenerate with `python3 -I tools/make_steps.py <dir holding partial clones of opengameart-sound-effect-6, -8 and a clone of the Kenney copy named kenney-impact>`
+(needs ffmpeg, numpy, scipy). `python3 tools/audit_sfx.py` lists the step banks as `step:<surface>`; none rings longer than 0.15 s.

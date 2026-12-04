@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from t_harness import Page
 from scipy.ndimage import median_filter
 SR = 44100
-NAMES = "soft imp_snow imp_hard imp_wood imp_ice clink shell metal clang ricochet glass icecrack crash crash_big tear explosion rocket clack sled step_metal step_snow step_ore bolt pin thud doorkick ring lock horn screech heart slowmo breath whiz crack hit kill radio dry pump gl magout magin rustle ui flesh heart2 tinnitus".split()
+NAMES = "step:snow step:gravel step:metal step:wood step:concrete soft imp_snow imp_hard imp_wood imp_ice clink shell metal clang ricochet glass icecrack crash crash_big tear explosion rocket clack sled step_metal step_snow step_ore bolt pin thud doorkick ring lock horn screech heart slowmo breath whiz crack hit kill radio dry pump gl magout magin rustle ui flesh heart2 tinnitus".split()
 def rms_loud(y):
     w = int(0.05 * SR); f = np.array([np.sqrt(np.mean(y[i:i + w] ** 2)) for i in range(0, max(1, len(y) - w), w)])
     f = f[f > f.max() * 0.1]; return 20 * np.log10(np.sqrt(np.mean(f ** 2)) + 1e-12)
@@ -37,7 +37,7 @@ async def main():
     for _ in range(90):
         if await j("window.__sfxLoaded||0"): break
         await asyncio.sleep(1)
-    js = """(()=>{const names=%s; const o={}; for(const k of names){const v=__A.b[k]; if(!v) continue; const arr=Array.isArray(v)?v:[v]; o[k]=arr.map(b=>{const f=b.getChannelData(0); const u=new Uint8Array(f.buffer.slice(f.byteOffset, f.byteOffset+f.byteLength)); let s=''; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s);});} return o;})()""" % json.dumps(NAMES)
+    js = """(()=>{const names=%s; const o={}; const src=(k)=>k.startsWith('step:')?__A.steps[k.slice(5)]:__A.b[k]; for(const k of names){const v=src(k); if(!v) continue; const arr=Array.isArray(v)?v:[v]; o[k]=arr.map(b=>{const f=b.getChannelData(0); const u=new Uint8Array(f.buffer.slice(f.byteOffset, f.byteOffset+f.byteLength)); let s=''; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s);});} return o;})()""" % json.dumps(NAMES)
     data = await j(js)
     print(f"{'name':12s} var  dur   loudRMS  peak   longest-ring(s) @Hz")
     for k, arr in data.items():

@@ -158,7 +158,7 @@ function ownStep(loud = 1) {
   P.foot ^= 1;
   const surf = P.onTrain && !(P.support && P.support.box) ? 'metal' : surfAt(P.pos.x, P.pos.z, P.pos.y);
   const v = (P.sprinting ? 0.22 : P.crouched ? 0.07 : 0.14) * loud, inside = AU.space && AU.space !== 'open';
-  footstep(surf, { vol: v, rate: P.foot ? 0.9 : 0.95, lp: P.sprinting ? 3400 : P.crouched ? 1600 : 2500, pan: P.foot ? 0.1 : -0.1, rev: inside ? 0.06 : 0.02 });
+  footstep(surf, { vol: v, rate: P.foot ? 0.9 : 0.95, lp: P.sprinting ? 4600 : P.crouched ? 2200 : 3400, pan: P.foot ? 0.1 : -0.1, rev: inside ? 0.06 : 0.02 });
 }
 const _nearH = [];
 let stepScan = 0;

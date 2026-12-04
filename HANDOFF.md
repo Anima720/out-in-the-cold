@@ -1,7 +1,17 @@
-# 交接文件（2026-12-02 更新，v8.6）
+# 交接文件（2026-12-04 更新，v8.7）
 
 > 阅读顺序：本文件第 0 节 → `docs/v7/BACKLOG.md` → `docs/v6/COMMON.md` → `README.md`。下面「2026-11-17」以后的各节是更早的记录，仍可参考。
 > 在线试玩：https://anima720.github.io/out-in-the-cold/ （`.github/workflows/pages.yml`：`v6-sandman` 上任何游戏改动都会重建并强制更新 `gh-pages` 分支，那个分支只放构建产物）。
+
+## 0g. 最新状态（2026-12-04，v8.7，Claude）——脚步声换成实录
+
+用户同意继续音频优化清单，先做脚步。
+
+- **素材**：一路找下来，CC0 里没有"军靴踩碎石"的录音，其余地面都有。雪地 / 混凝土 / 木地板用 Kenney 的 Impact Sounds（`footstep_snow / concrete / wood_000-004`），混凝土再加 Thimras 的 *Metal footsteps on concrete*（25 条硬底鞋踩混凝土，挑了 7 条较闷的）；金属 = 较脆的硬底踩点 + Kenney 的钢板录音 + 不到 50 ms 的低频"咚"+ 几下松动格栅的细响；木地板 = Kenney 的空心地板闷响（用 tanh 补了泛音，笔记本喇叭也听得见）+ 木板"嗒" + 一点鞋跟脆响；碎石是颗粒合成：鞋跟闷响 + 降调的脆踩（Spring Spring 的 `snd_fox_footstep`）+ 14–32 颗小石子点击（`small_rock_impact`）。
+- **生成**：`python3 -I tools/make_steps.py <镜像目录>`（需要 `opengameart-sound-effect-6`、`-8` 的部分克隆和命名为 `kenney-impact` 的 Kenney 副本，用法见脚本开头）→ `assets/sfx/st_snow0..11`、`st_concrete0..10`、`st_metal0..9`、`st_wood0..9`、`st_gravel0..9`，约 0.15 MB。每条都过一个前视限幅器，把能量对齐到旧合成脚步（`player.js` 里调好的 `vol` 不用动）。
+- **接入**：`audio.js` `loadSFX` 里 `pre('st_' + surface)` 替换 `A.steps[surface]`，合成版留作兜底。自己脚步的低通从 1600/2500/3400 Hz 提到 2200/3400/4600 Hz（录音没有合成噪声那么多高频嘶声，原来的截止频率会闷）。新增测试钩子 `window.__footstep`。`tools/audit_sfx.py` 把脚步库列为 `step:<地面>`：最长持续成分 ≤ 0.15 s，没有"敲钟"。
+- **验证**：回归全部通过（见提交说明）；`step_smoke`：五种地面各放 20 次自己 / 他人脚步 + 落地脚步，无报错，各库变体数 12 / 10 / 10 / 10 / 11。耳朵没有听——只能靠频谱、响度、持续音检测；请用户听完反馈。
+- **仍是合成的**：枪机械声、混响尾巴、直升机旋翼、火车轮轨、玻璃碎裂、人声呼吸 / 心跳。下一步：玻璃碎裂（Kenney 的 `impact_glass_*` 现成可用）、直升机旋翼、火车轮轨、枪声按室内 / 室外切换混响、新楼窗户和木箱可破坏。
 
 ## 0f. 最新状态（2026-12-02，v8.6，Claude）——坠桥 / 坠机 / 爆炸音效换成实录，不再"敲钟"
 

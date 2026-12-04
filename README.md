@@ -1,7 +1,7 @@
 # 弃于寒冬 · OUT IN THE COLD
 
 一部《使命召唤：现代战争 3》（2011）的非官方同人战役，在浏览器里运行。
-模型、贴图、特效用 three.js 程序化生成；枪声、换弹声、坠毁与爆炸声用 CC0 实录素材（见下方致谢）；最后打包成一个单文件 `index.html`。
+模型、贴图、特效用 three.js 程序化生成；枪声、换弹声、坠毁、爆炸与脚步声用 CC0 实录素材（见下方致谢）；最后打包成一个单文件 `index.html`。
 作者：**Anima720**。当前开发分支为 `v6-sandman`，验收状态与剩余问题见 `HANDOFF.md`。
 
 **在线试玩：https://anima720.github.io/out-in-the-cold/** （约 13 MB，电脑浏览器；每次 `v6-sandman` 的游戏改动都会自动重新发布）
@@ -61,7 +61,7 @@ src/
   audio.js       程序化音效、配乐分段播放、配音通道
 template.html    页面骨架和全部 CSS
 assets/music/    配乐分段（循环片段已做交叉淡化）
-assets/sfx/      实录枪声、换弹声、坠毁 / 爆炸 / 风声（CC0，来源见 assets/sfx/README.md）
+assets/sfx/      实录枪声、换弹声、坠毁 / 爆炸 / 风声 / 脚步声（CC0，来源见 assets/sfx/README.md）
 assets/hand/     第一人称手部网格（WebXR generic hand，MIT），tools/make_handmesh.py 烘焙成 src/handmesh.js
 assets/vo/       英文配音（当前构建默认不使用）
 docs/            剧本全文（script.md）和旧版配音/配乐需求清单
@@ -93,5 +93,6 @@ URL 参数：`?q=low|medium|high` 画质，`?god=1` 无敌。难度（新兵 / �
 - 场景照片扫描贴图：Poly Haven 与 ambientCG（CC0 1.0），混凝土、钢、木板、木箱、道砟、岩石、矿道地面、各色油漆金属、树皮，清单见 `assets/tex/LICENSE.md`，由 `tools/make_textures.py` 生成
 - 枪声与换弹声：The Free Firearm Sound Library（Still North Media / Ben Jaszczak，CC0 1.0），镜像 https://github.com/buddingmonkey/FreeFirearmsSFXLibrary ；具体用到哪些音轨见 `assets/sfx/README.md`
 - 坠毁、爆炸、塌桥与风声：OpenGameArt 上的 CC0 实录（Spring Spring 的 Various Sound Effects 与 Mechanical Explosion，untamedpixels 的 150 Combat Sound Effects，Some Weirdo 的 windy ambient noise），叠层方式与页面链接见 `assets/sfx/README.md`，由 `tools/make_impacts.py` 生成
+- 脚步声（雪地、混凝土、金属、木地板、碎石）：Kenney 的 Impact Sounds（CC0）、Thimras 的 Metal footsteps on concrete 与 Spring Spring 的 Various Sound Effects（OpenGameArt，CC0），切片与叠层方式见 `assets/sfx/README.md`，由 `tools/make_steps.py` 生成
 - `assets/music/END_CREDITS.mp3` 是 Hans Zimmer & Lorne Balfe 的《Opening Credits》（《使命召唤：现代战争 2》原声），属于商业版权音乐；本版本按作者决定保留。
 - 本作为粉丝自制、非商业、非官方作品；《使命召唤》及相关角色版权归 Activision 所有
