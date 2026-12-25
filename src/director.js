@@ -98,7 +98,7 @@ export function startCheckpoint(k) {
   if (k >= 10 && G.startCave) return G.startCave(k);
   if (k >= 4 && G.startPart5) return G.startPart5(k);
   reseed(1000 + k);
-  clearAll();
+  clearAll(); HUD.clearScene();
   D.ck = k; D.t = 0; D.rt = 0;
   G.state = 'play'; G.paused = false;
   const [t, g] = makeMates();
@@ -141,7 +141,7 @@ export function startCheckpoint(k) {
 
 // ---------- phases ----------
 function enterCars(fromCk) {
-  D.phase = 'cars'; D.ck = Math.max(D.ck, 1); D.phaseT = 0;
+  D.phase = 'cars'; D.ck = Math.max(D.ck, 1); G.saveCk?.(D.ck); D.phaseT = 0;
   setInvWalls(true);
   G.vTarget = 13; G.vRate = 0.8;
   HUD.objective('向车头推进'); HUD.setMarker(new THREE.Vector3(0, DECK + 1.2, -46.6), '');
@@ -223,7 +223,7 @@ function cabScript(g, from = 'lane') {
 }
 
 function enterTurret(fromCk, quiet) {
-  D.phase = 'turret'; D.ck = Math.max(D.ck, 2); D.turretT = 0;
+  D.phase = 'turret'; D.ck = Math.max(D.ck, 2); G.saveCk?.(D.ck); D.turretT = 0;
   P.canDismount = true;
   HUD.objective('击退追兵，打下雌鹿直升机'); HUD.setMarker(null);
   musicMode('turret');
@@ -257,7 +257,7 @@ function sledWave() {
 }
 
 function enterBridge() {
-  D.phase = 'bridge'; D.ck = 3; D.bridgeT = 0;
+  D.phase = 'bridge'; D.ck = 3; G.saveCk?.(D.ck); D.bridgeT = 0;
   const h = G.hind;
   if (h) { h.state = 'retreat'; h.stT = 0; h.hp = Math.min(h.hp, h.maxHp * 0.4); }
   gorge.D = G.s + 70 + 640; gorge.active = true; gorge.broken = false; gorge.span0 = 0; gorge.span1 = 30; // the near span gets blown
@@ -367,7 +367,8 @@ function fail(msg, tip = '') {
   HUD.setPrompt(null); HUD.say(null);
   if (document.pointerLockElement) document.exitPointerLock();
   const q = QUOTES[(D.qi = ((D.qi ?? Math.floor(Math.random() * QUOTES.length)) + 1) % QUOTES.length)];
-  HUD.showMenu('fail', `<div class="m-card m-fail"><div class="m-eyebrow">任务失败</div><div class="m-h">${msg}</div><blockquote class="m-quote">${q[0]}<cite>—— ${q[1]}</cite></blockquote><p class="m-note">${tip}</p><div class="m-actions"><button class="btn primary" data-a="retry">从检查点重试</button></div></div>`, {
+  HUD.showMenu('fail', `<div class="m-card m-fail"><div class="m-eyebrow">任务失败</div><div class="m-h">${msg}</div><blockquote class="m-quote">${q[0]}<cite>—— ${q[1]}</cite></blockquote><p class="m-note">${tip}</p><div class="m-actions"><button class="btn primary" data-a="retry">从检查点重试</button><button class="btn" data-a="home">返回标题</button></div></div>`, {
+    '[data-a=home]': () => G.showTitle(),
     '[data-a=retry]': () => { if (G.onRetry) G.onRetry(D.ck); },
   });
 }

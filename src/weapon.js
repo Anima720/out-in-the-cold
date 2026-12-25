@@ -749,6 +749,7 @@ export function resetWeapons() {
   WP.st = { m4: { ammo: DEF.m4.mag, reserve: DEF.m4.reserve }, pistol: { ammo: DEF.pistol.mag, reserve: DEF.pistol.reserve } };
   for (const k of Object.keys(DEF)) if (!WP.st[k]) WP.st[k] = { ammo: 0, reserve: 0 };
   WP.att = { m4: { ...ATT0.m4 } }; WP.ub = null; WP.ubOn = false; WP.togT = -1; WP.tb = null;
+  WP.cool = WP.dCool = WP.adsT = WP.bloom = WP.kick = WP.sprintT = WP.flashT = WP.swayX = WP.swayY = 0;
   WP.hasIgla = false; WP.prim = 'm4'; WP.launch = null;
   WP.nades = 3; WP.reloadT = -1; WP.sw = null; WP.throwT = -1; WP.meleeT = -1; WP.heat = 0; WP.overheated = false;
   if (WP.models) equip(WP.prim, true);

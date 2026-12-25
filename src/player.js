@@ -1,3 +1,4 @@
+import { prefs } from './preferences.js';
 import { G, THREE, clamp, damp, lerp, smooth, fwdYaw, rightYaw, dirFromYawPitch, rr } from './core.js';
 import { input, key, hit } from './input.js';
 import { moveChar, findLedge, GRAV, rayBoxes, supportAt, groundMat } from './physics.js';
@@ -29,6 +30,8 @@ export function resetPlayer(pos, yaw = 0) {
   P.downed = null; P.shield = false; P.noCrowd = false;
   P.enabled = true; P.prone = false; P.getUp = false; P.autoLook = null; P.scriptMove = null; P.lunge = 0; P.meleeTarget = null; P.jumped = false; P.landed = false; P.wasOnTrain = false; P.canMount = false; P.canDismount = true; P.camY = pos.y;
   P.lean = 0; P.leanOff = 0; P.tbNade = null; P.pickHold = 0;
+  P.lastHit = -99; P.fovKick = P.landDip = P.bobAmt = P.lookDX = P.lookDY = 0; P.eyeY = 1.62;
+  P.moving = P.sprinting = false; P.support = null;
   WP.hidden = false; resetWeapons();
   if (T.dshk) T.dshk.gloves.visible = false;
 }
@@ -362,13 +365,13 @@ export function updatePlayer(dt) {
   // health regen
   if (P.alive && G.t - P.lastHit > (G.diff?.regenDelay ?? 3)) P.health = Math.min(100, P.health + (G.diff?.regen ?? 40) * dt);
   // camera rotation + shake
-  const sh = P.shake * P.shake;
+  const sh = P.shake * P.shake * prefs.shake / 100;
   if (sh > 0.0005) cam.position.add(_w.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(sh * 0.06));
   const strafeRoll = P.mounted ? 0 : -clamp(P.vel.dot(rightYaw(P.yaw, _r)) * 0.004, -0.02, 0.02);
   P.roll = damp(P.roll, P.slide ? Math.sin(G.t * 9) * 0.06 : 0, 6, dt);
   cam.rotation.set(P.pitch + P.recoilP + (sh > 0.0005 ? rr(-1, 1) * sh * 0.01 : 0), P.yaw + P.recoilY, strafeRoll + P.roll - P.leanOff * 0.5);
   // fov
-  const fovT = (P.mounted ? 66 : lerp(72, adsFov(), WP.adsT)) + WP.sprintT * 4 + P.fovKick;
+  const fovT = (P.mounted ? 66 : lerp(prefs.fov, adsFov(), WP.adsT)) + WP.sprintT * 4 + P.fovKick;
   P.fovKick = damp(P.fovKick, 0, 4, dt);
   if (Math.abs(cam.fov - fovT) > 0.01) { cam.fov = damp(cam.fov, fovT, 16, dt); cam.updateProjectionMatrix(); }
   updateViewmodel(dt, P);
@@ -423,7 +426,7 @@ export function updateDowned(dt, cam) {
   const bob = -Math.abs(Math.sin(u * Math.PI)) * 0.06 * crawlK;
   const eye = lerp(d.eye ?? 0.35, 0.16, d.sag || 0);
   cam.position.set(P.pos.x, P.pos.y + eye + bob + Math.sin(t * 0.7) * 0.015 * sw, P.pos.z);
-  const sh = P.shake * P.shake;
+  const sh = P.shake * P.shake * prefs.shake / 100;
   if (sh > 0.0005) cam.position.add(_w.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(sh * 0.06));
   const roll = Math.sin(t * 0.43) * 0.03 * sw + Math.sin(u * Math.PI * 2) * 0.05 * crawlK + (d.sag || 0) * 0.42;
   cam.rotation.set(P.pitch + P.recoilP + Math.sin(t * 0.61) * 0.012 * sw - (d.sag || 0) * 0.35, P.yaw + P.recoilY + Math.sin(t * 0.37) * 0.015 * sw, roll);

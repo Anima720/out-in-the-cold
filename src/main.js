@@ -1,6 +1,6 @@
-import { G, THREE, clamp, rr, lerp, DIFF } from './core.js';
-const DNOTE = { recruit: '新兵：受到的伤害减半，敌人枪法差，回血快。', veteran: '老兵：标准难度。', hardcore: '骨灰：中弹几下就会倒，敌人枪法准，回血慢。' };
-import { input, initInput, requestLock, endFrame, hit } from './input.js';
+import { G, THREE, clamp, rr } from './core.js';
+import { read, save, CHECKPOINT } from './preferences.js';
+import { input, initInput, requestLock, endFrame, clearInput } from './input.js';
 import { makeTextures } from './geom.js';
 import { gorge } from './physics.js';
 import { initWorld, updateWorld, QUALITY, onResize, W, createRenderer, bakeEnv } from './world.js';
@@ -11,7 +11,7 @@ import { updateNades, NADES } from './grenade.js';
 import { buildTrain, buildDShK, updateTrain, T } from './train.js';
 import { initHumans, updateHumans } from './humans.js';
 import { initFX, updateFX } from './fx.js';
-import { initAudio, resumeAudio, suspendAudio, updateListener, loop, A, play, musicMode, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
+import { initAudio, resumeAudio, suspendAudio, stopAllLoops, updateListener, loop, A, play, musicMode, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
 import { initWeapon, renderViewmodel, WP } from './weapon.js';
 import { P, updatePlayer } from './player.js';
 import { updateAI } from './ai.js';
@@ -23,19 +23,17 @@ import { updatePickups, clearPickups } from './pickups.js';
 import { updateCine } from './cine.js';
 import './cave.js';
 import { updateCrowd } from './crowd.js';
+import { showTitle, settings, bindSettings, applyPrefs, closePanel, updateTitle } from './lobby.js';
 
 const params = Object.fromEntries(new URLSearchParams(location.search));
 G.params = params;
 let canvas, Q;
 
-function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
-function lsSet(k, v) { try { localStorage.setItem(k, v); } catch {} }
-
 async function boot() {
   canvas = document.getElementById('view');
-  const qName = params.q || lsGet('tiema_q') || 'medium';
-  Q = QUALITY[qName] || QUALITY.medium;
-  input.sens = +(lsGet('tiema_sens') || 1);
+  const qName = params.q || read('q') || 'medium';
+  Q = Object.hasOwn(QUALITY, qName) ? QUALITY[qName] : QUALITY.medium;
+  applyPrefs();
   const bootMsg = document.getElementById('boot-msg');
   const renderer = createRenderer(canvas, Q);
   await makePBR(renderer, async (name, k) => { bootMsg.textContent = `正在生成材质 ${Math.round(k * 100)}%`; await new Promise((r) => setTimeout(r, 0)); }, { texMax: Q.name === 'low' ? 512 : 1024 });
@@ -49,8 +47,8 @@ async function boot() {
   addEventListener('resize', () => { onResize(); resizePost(G.renderer); });
   G.onLockChange = (locked) => { if (!locked && G.state === 'play' && !G.paused && !input.lockFailed) pause(true); };
   G.onRetry = (k) => { HUD.hideMenu(); begin(k); };
-  G.saveCk = (k) => { if (window.__ready) lsSet('tiema_ck', String(k)); };
-  G.showTitle = () => showTitle();
+  G.saveCk = (k) => { if (window.__ready && CHECKPOINT.has(k)) save('ck', k); };
+  G.showTitle = goHome;
   if (params.god) P.god = true;
   // test hooks
   window.__THREE = THREE; window.__M = M;
@@ -58,6 +56,7 @@ async function boot() {
   window.__begin = (k) => begin(k);
   window.__P = P; window.__input = input; window.__T = T; window.__gorge = gorge; window.__WP = WP; window.__NADES = NADES;
   window.__loadVO = loadVO;
+  G.clearDrops = clearPickups;
   startCheckpoint(0);
   G.state = 'title';
   bootMsg.textContent = '正在烘焙环境光……'; await new Promise((r) => setTimeout(r, 0));
@@ -67,16 +66,16 @@ async function boot() {
   initPost(renderer, Q, () => (G.state === 'play' && !WP.hidden && !WP.scoped && P.alive ? WP : null));
   PP.noAO.push(FX.add.mesh, FX.alpha.mesh, FX.tracerMesh, FX.decalMesh, W.snow, W.sky);
   HUD.show(false);
-  showTitle();
+  showTitle(Q.name, setQuality, begin);
   document.getElementById('boot').classList.add('done');
-  if (params.autostart) begin(+params.ck || 0);
   requestAnimationFrame(frame);
   window.__ready = true;
+  if (params.autostart) begin(CHECKPOINT.has(+params.ck) ? +params.ck : 0);
 }
 
 function setQuality(name) {
   const q = QUALITY[name]; if (!q) return;
-  Q = q; lsSet('tiema_q', name);
+  Q = q; save('q', name);
   DYN.s = 1; DYN.cool = 0;
   applyPost(q); applyRes();
   if (G.renderer.shadowMap.enabled !== q.shadows) {
@@ -85,76 +84,28 @@ function setQuality(name) {
   }
 }
 
-const CONTROLS = 'WASD 移动 · Shift 冲刺 · C 蹲伏 · 空格 跳跃/攀爬 · Q/E 侧身探头 · 左键 射击 · 右键 瞄准 · R 换弹 · 1/2/3 或滚轮 切换武器 · X 切换下挂武器 · G 手雷（脚边敌雷按 G 掷回） · F 互动/近战 · 4 阔剑地雷 · F11 全屏 · Esc 暂停';
-function settingsHTML() {
-  const qn = Q.name;
-  return `<div class="m-set"><span>难度</span><div class="seg">${Object.entries(DIFF).map(([k, d]) => `<button data-d="${k}" aria-pressed="${G.diffKey === k}">${d.name}</button>`).join('')}</div>
-    <span>画质</span><div class="seg">${['low', 'medium', 'high'].map((k, i) => `<button data-q="${k}" aria-pressed="${qn === k}">${['低', '中', '高'][i]}</button>`).join('')}</div>
-    <span>灵敏度</span><input type="range" min="0.3" max="2.5" step="0.05" value="${input.sens}" data-sens><output>${input.sens.toFixed(2)}</output></div>`;
-}
-function bindSettings() {
-  HUD.menu.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', (e) => {
-    e.stopPropagation(); setQuality(b.dataset.q);
-    HUD.menu.querySelectorAll('[data-q]').forEach((x) => x.setAttribute('aria-pressed', x === b));
-  }));
-  HUD.menu.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', (e) => {
-    e.stopPropagation(); G.setDiff(b.dataset.d);
-    HUD.menu.querySelectorAll('[data-d]').forEach((x) => x.setAttribute('aria-pressed', x === b));
-    const n = HUD.menu.querySelector('.m-dnote'); if (n) n.textContent = DNOTE[b.dataset.d];
-  }));
-  const r = HUD.menu.querySelector('[data-sens]');
-  if (r) r.addEventListener('input', () => { input.sens = +r.value; lsSet('tiema_sens', r.value); r.nextElementSibling.textContent = input.sens.toFixed(2); });
-}
-
-const CHAPTERS = [
-  [10, '第一部分', '坍塌', '在坍塌的矿井深处醒来，带着特拉克和格林奇找到马卡洛夫的去向。'],
-  [20, '第二部分', '升井', '电台全毁，无人接应。乘罐笼回到地面，在暴风雪里冲过矿区，赶往货场。'],
-  [0, '第三部分', '铁马', '扒上北去的运矿列车，一节节推进，用 DShK 对付雌鹿。'],
-  [4, '第四部分', '最后阵地', '死守废弃雷达站，直到情报送到普莱斯手上。'],
-];
-// Title: MW-style left column (title, premise, a short vertical menu); the right side stays on the snowbound train until
-// a menu item opens its panel (difficulty for a new campaign, chapter select, settings and controls).
-function showTitle() {
-  const last = +(lsGet('tiema_ck') ?? 10), ckName = (k) => CHAPTERS[k >= 20 ? 1 : k >= 10 ? 0 : k >= 4 ? 3 : 2][2];
-  const diffPanel = `<div class="m-side" data-panel="new"><div class="m-eyebrow">新战役</div><div class="m-h">选择难度</div>
-    <div class="diffs">${Object.entries(DIFF).map(([k, d]) => `<button class="diff" data-go="${k}" aria-pressed="${G.diffKey === k}"><b>${d.name}</b><span>${DNOTE[k]}</span></button>`).join('')}</div></div>`;
-  const chapPanel = `<div class="m-side" data-panel="chap"><div class="m-eyebrow">章节选择 · 难度：${G.diff.name}</div>
-    <div class="chapters">${CHAPTERS.map(([k, n, t, d]) => `<button class="chap" data-k="${k}"><small>${n}</small><b>${t}</b><span>${d}</span></button>`).join('')}</div></div>`;
-  const setPanel = `<div class="m-side" data-panel="set"><div class="m-eyebrow">设置与按键</div>${settingsHTML()}<p class="m-note m-dnote">${DNOTE[G.diffKey]}</p><div class="m-legend">${CONTROLS}</div></div>`;
-  HUD.showMenu('title', `<div class="m-title">
-    <div class="m-eyebrow">使命召唤：现代战争 3 · 非官方同人战役</div>
-    <div class="m-word">弃于寒冬<span class="m-subtitle">OUT IN THE COLD</span></div>
-    <p class="m-premise">西伯利亚，钻石矿。总统获救，黑鹰起飞——负责断后的 Delta Force「Metal」小队被埋在了地下。官方记录写的是：三人阵亡。记录没写的是，他们在矿井深处找到了马卡洛夫的去向，并且打算把它送出去。</p>
-    <nav class="m-nav">
-      <button class="nav" data-p="new">开始战役</button>
-      ${last !== 10 ? `<button class="nav" data-a="cont">继续<small>${ckName(last) || '上次的检查点'}</small></button>` : ''}
-      <button class="nav" data-p="chap">章节选择</button>
-      <button class="nav" data-p="set">设置与按键</button>
-    </nav>
-    <p class="m-note">中文字幕（配音已关闭）；建议用电脑浏览器、戴耳机游玩。</p>
-  </div>${diffPanel}${chapPanel}${setPanel}`, {
-    '[data-p]': (e) => {
-      const id = e.currentTarget.dataset.p, on = !HUD.menu.querySelector(`.m-side[data-panel="${id}"]`).classList.contains('on');
-      HUD.menu.querySelectorAll('.m-side').forEach((x) => x.classList.toggle('on', on && x.dataset.panel === id));
-      HUD.menu.querySelectorAll('.nav[data-p]').forEach((x) => x.classList.toggle('sel', on && x.dataset.p === id));
-    },
-    '[data-go]': (e) => { G.setDiff(e.currentTarget.dataset.go); begin(10); },
-    '[data-a=cont]': () => begin(last),
-    '.chap': (e) => begin(+e.currentTarget.dataset.k),
-  });
-  bindSettings();
+function goHome() {
+  G.state = 'title'; G.paused = false; input.enabled = false; clearInput();
+  if (document.pointerLockElement) document.exitPointerLock();
+  if (G.cineRestore) G.cineRestore();
+  stopAllLoops(); A.trainLoop = A.windLoop = null; musicMode('off'); suspendAudio();
+  HUD.clearScene(); HUD.show(false); HUD.fade(0, 0);
+  showTitle(Q.name, setQuality, begin);
 }
 
 function pause(on) {
+  clearInput();
   if (on) {
     G.paused = true; suspendAudio();
-    HUD.showMenu('pause', `<div class="m-card"><div class="m-eyebrow">已暂停</div><div class="m-h">行动暂停</div>
-      <div class="m-actions col"><button class="btn primary" data-a="resume">继续游戏</button><button class="btn" data-a="restart">从检查点重来</button></div>
-      ${settingsHTML()}<div class="m-legend">${CONTROLS}</div></div>`, {
+    if (document.pointerLockElement) document.exitPointerLock();
+    HUD.showMenu('pause', `<div class="m-card pause-card"><div class="m-eyebrow">${CHECKPOINT.get(D.ck)}</div><div class="m-h">行动暂停</div>
+      <div class="m-actions"><button class="btn primary" data-a="resume">继续游戏</button><button class="btn" data-a="restart">重试检查点</button><button class="btn" data-a="home">返回标题</button></div>
+      ${settings(Q.name)}</div>`, {
       '[data-a=resume]': () => pause(false),
-      '[data-a=restart]': () => { HUD.hideMenu(); begin(D.ck); },
+      '[data-a=restart]': () => begin(D.ck), '[data-a=home]': goHome,
     });
-    bindSettings();
+    bindSettings(setQuality);
+    HUD.menu.querySelector('[data-a=resume]').focus({ preventScroll: true });
   } else {
     HUD.hideMenu(); G.paused = false; resumeAudio(); requestLock(canvas);
   }
@@ -166,8 +117,11 @@ function startAmbience() {
 }
 
 function begin(k) {
+  if (!CHECKPOINT.has(k)) return;
+  clearInput();
   if (G.cineRestore) G.cineRestore();
   if (!A.ctx) { if (initAudio()) { startAmbience(); loadAllVO(window.__VO).then((n) => { window.__voLoaded = n; }); loadMusic(window.__MUSIC).then((n) => { window.__musicLoaded = n; }); loadSFX(window.__SFX).then((n) => { window.__sfxLoaded = n; }); } }
+  if (A.on && !A.loops.has(A.trainLoop)) startAmbience();
   resumeAudio();
   requestLock(canvas);
   input.enabled = true;
@@ -177,7 +131,12 @@ function begin(k) {
 }
 
 addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && G.state === 'play' && (input.lockFailed || !input.locked)) pause(!G.paused);
+  if (e.code !== 'Escape' || e.repeat) return;
+  if (G.state === 'title') closePanel();
+  else if (G.state === 'play' && (input.lockFailed || !input.locked || G.paused)) pause(!G.paused);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && G.state === 'play' && !G.paused) pause(true);
 });
 document.addEventListener('click', () => {
   if (G.state === 'play' && !G.paused && !input.locked && !input.lockFailed) requestLock(canvas);
@@ -199,7 +158,6 @@ function ambience(dt) {
   }
 }
 
-let titleT = 0;
 function tick(rdt, render) {
   if (G.state === 'play' && !G.paused) {
     const dt = rdt * G.timeScale;
@@ -221,14 +179,7 @@ function tick(rdt, render) {
     updateCine(rdt);
     updateWorld(rdt); updateHumans(rdt); updateFX(rdt);
   } else if (G.state === 'title') {
-    titleT += rdt;
-    G.v = 3; G.s += G.v * rdt;
-    updateWorld(rdt); updateTrain(rdt); updateHumans(rdt); updateFX(rdt);
-    const cam = G.camera;
-    const a = titleT * 0.04;
-    cam.position.set(9 + Math.sin(a) * 2, 2.2 + Math.sin(a * 0.7) * 0.4, 6 - titleT * 0.6 % 40);
-    cam.lookAt(0, 2.2, cam.position.z - 14);
-    cam.fov = 60; cam.updateProjectionMatrix();
+    updateTitle(rdt); endFrame(); return;
   }
   updateHUD(rdt);
   updateListener(G.camera);

@@ -52,8 +52,17 @@ export function initHUD() {
   G.hud = HUD;
 }
 
+// A direct chapter handoff can skip the menu. Drop short-lived UI as well as the objective.
+HUD.clearScene = () => {
+  HUD.objective(null); HUD.setMarker(null); HUD.setThreat(null); HUD.setPrompt(null);
+  HUD.setUpload(null); HUD.setHold(null); HUD.setLock(null); HUD.hideBig(); HUD.say(null);
+  HUD._locT = HUD._toT = HUD._objT = HUD.hitT = 0; HUD._pT = undefined;
+  HUD.loc.classList.remove('on'); HUD.toastEl.classList.remove('on');
+  HUD.dmg.replaceChildren(); HUD.dmgList.length = 0;
+  G.otherPrompt = false; G.pickPrompt = null; G.clearDrops?.();
+};
 HUD.objective = (t) => {
-  if (!t) { HUD.obj.classList.remove('on'); return; }
+  if (!t) { HUD.objT.textContent = ''; HUD.obj.classList.remove('on', 'flash'); return; }
   HUD.objT.textContent = t; HUD.obj.classList.remove('on'); void HUD.obj.offsetWidth; HUD.obj.classList.add('on', 'flash');
   HUD._objT = 1.6;
 };

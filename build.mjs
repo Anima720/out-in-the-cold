@@ -7,7 +7,9 @@ const r = await esbuild.build({
   logLevel: 'warning',
 });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
-const tpl = fs.readFileSync('template.html', 'utf8');
+const cover = fs.readFileSync('assets/art/threshold.webp').toString('base64');
+const lobby = fs.readFileSync('src/lobby.css', 'utf8').replace('/*COVER*/', () => cover);
+const tpl = fs.readFileSync('template.html', 'utf8').replace('/*LOBBY*/', () => lobby);
 const vo = {};
 // voice-over disabled for now (subtitles only); set WITH_VO=1 to embed
 if (process.env.WITH_VO && fs.existsSync('assets/vo')) for (const f of fs.readdirSync('assets/vo')) if (f.endsWith('.mp3')) vo[f.replace('.mp3', '')] = fs.readFileSync('assets/vo/' + f).toString('base64');

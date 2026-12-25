@@ -248,6 +248,7 @@ function toPost(m, instant) {
 
 // ---------- level control ----------
 export function clear5() {
+  HUD.clearScene();
   clearHumans(); clearVehicles(); clearFX(); clearNades();
   for (const r of Q.missiles) G.scene.remove(r.mesh);
   Q.missiles.length = 0; Q.wreck = null;
@@ -294,6 +295,7 @@ G.leavePart5 = () => {
 };
 
 G.startPart5 = (k, cont) => {
+  if (cont) { G.resetCombat?.(); G.saveCk?.(k); }
   reseed(5000 + k);
   if (G.leaveCave) G.leaveCave();
   G.levelUpdate = G.updatePart5;
@@ -732,7 +734,7 @@ function finalCard() {
     <p class="m-note">故事接《使命召唤：现代战争 3》的「尘归尘」。</p>
     <div class="m-actions"><button class="btn primary" data-a="again">重新开始战役</button><button class="btn" data-a="menu">返回标题</button></div></div>`, {
     '[data-a=again]': () => G.onRetry && G.onRetry(10),
-    '[data-a=menu]': () => { if (G.cineRestore) G.cineRestore(); location.reload(); },
+    '[data-a=menu]': () => G.showTitle(),
   });
 }
 

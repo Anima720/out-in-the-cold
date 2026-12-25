@@ -69,7 +69,9 @@ function restoreLook() {
   W.sky.material.uniforms.bot.value.copy(s.bot);
 }
 function lights(list) {
-  for (const l of CV.lights) l.parent && l.parent.remove(l);
+  // A retry in the mine removes the previous light as well. Remove its target before rebuilding.
+  if (CV.flash) { CV.flash.target.removeFromParent(); CV.flash = null; }
+  for (const l of CV.lights) l.removeFromParent();
   CV.lights.length = 0;
   for (const [x, y, z, c, i, r] of list) { const l = new THREE.PointLight(c, i, r, 1.7); l.position.set(x, y, z); G.scene.add(l); CV.lights.push(l); }
 }
@@ -613,9 +615,9 @@ function enterCave(lvl) {
 }
 G.leaveCave = () => {
   if (G.lvl !== 1 && G.lvl !== 3) return;
+  if (D.cv?.rideSnd) { D.cv.rideSnd.stop(); D.cv.rideSnd = null; }
   clear5();
   for (const k of Object.keys(CV.root)) CV.root[k].visible = false;
-  if (CV.flash) { G.camera.remove(CV.flash); G.camera.remove(CV.flash.target); CV.flash = null; }
   lights([]);
   restoreLook();
   if (T.wheels) T.wheels.visible = true; if (T.dshk) T.dshk.yaw.visible = true;
@@ -634,6 +636,8 @@ const alive = () => G.enemies.filter((e) => e.h.alive).length;
 function squad(list, cover, maxTier = 1, o = {}) { for (const [x, z] of list) new Raider(x, z, { cover, maxTier, ...o }); }
 
 G.startCave = (k, cont) => {
+  if (cont) { G.resetCombat?.(); G.saveCk?.(k); }
+  if (D.cv?.rideSnd) { D.cv.rideSnd.stop(); D.cv.rideSnd = null; }
   reseed(7000 + k);
   const lvl = k < 20 ? 1 : 3;
   enterCave(lvl);

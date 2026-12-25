@@ -22,7 +22,7 @@ G.onCorpse = (h) => {
     ammo: w === 'rpg' ? 2 : w === 'pkm' ? 100 : side ? 0 : Math.round(rr(18, 45)), pistol: side ? Math.round(rr(7, 16)) : Math.random() < 0.35 ? 8 : 0,
     nade: Math.random() < (h.faction === 'jg' ? 1 : 0.32) ? 1 : 0 });
 };
-export function clearPickups() { G.pickups.length = 0; }
+export function clearPickups() { G.pickups.length = 0; hold = 0; lockF = false; }
 let hold = 0, lockF = false;
 export function updatePickups() {
   const P = G.player; G.pickPrompt = null; if (!P || !P.alive || P.mounted) { hold = 0; return; }

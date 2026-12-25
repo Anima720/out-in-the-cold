@@ -1,3 +1,4 @@
+import { prefs } from './preferences.js';
 import { G, clamp, THREE } from './core.js';
 
 // All sound is synthesized at boot. Real voice-over files can be dropped into A.vo later (by line id).
@@ -410,6 +411,14 @@ export function footstep(surf, o = {}) {
 
 function gain(v, dest) { const g = A.ctx.createGain(); g.gain.value = v; if (dest) g.connect(dest); return g; }
 
+// Gain after ducking so blast recovery and voice fades respect both sliders.
+export function setMix() {
+  if (!A.on) return;
+  const t = A.ctx.currentTime;
+  A.fxLevel.gain.setTargetAtTime(prefs.effects / 100, t, 0.025);
+  A.scoreLevel.gain.setTargetAtTime(prefs.music / 100, t, 0.025);
+}
+
 export function initAudio() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return false;
@@ -420,8 +429,10 @@ export function initAudio() {
   A.master = gain(0.9); A.master.connect(A.comp); A.comp.connect(ctx.destination);
   A.lp = ctx.createBiquadFilter(); A.lp.type = 'lowpass'; A.lp.frequency.value = 20000; A.lp.Q.value = 0.5;
   A.lp.connect(A.master);
-  A.sfx = gain(1, A.lp);
-  A.music = gain(0.42, A.lp);
+  A.fxLevel = gain(prefs.effects / 100, A.lp);
+  A.scoreLevel = gain(prefs.music / 100, A.lp);
+  A.sfx = gain(1, A.fxLevel);
+  A.music = gain(0.42, A.scoreLevel);
   A.musicCue = gain(1.25, A.music);
   A.voComp = ctx.createDynamicsCompressor();
   A.voComp.threshold.value = -22; A.voComp.knee.value = 6; A.voComp.ratio.value = 4; A.voComp.attack.value = 0.003; A.voComp.release.value = 0.15;
@@ -431,7 +442,7 @@ export function initAudio() {
   const ir = ctx.createBuffer(2, Math.floor(SR * 2.2), SR);
   for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let lp = 0; const a = lpA(2500); for (let i = 0; i < d.length; i++) { const t = i / SR; lp += a * (rnd() - lp); d[i] = lp * Math.exp(-t / 0.55) * (t < 0.01 ? t / 0.01 : 1); } }
   A.rev.buffer = ir;
-  A.revOut = gain(0.28, A.lp); A.rev.connect(A.revOut);
+  A.revOut = gain(0.28, A.fxLevel); A.rev.connect(A.revOut);
   A.revSend = gain(1, A.rev);
   buildBuffers();
   buildGunBank();
