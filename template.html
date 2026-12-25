@@ -67,8 +67,7 @@ html,body { margin:0; height:100%; background:var(--ink); overflow:hidden; color
 .loc i { position:absolute; left:0; top:4px; bottom:4px; width:3px; background:var(--signal); }
 .loc b { display:block; font-size:44px; font-weight:900; letter-spacing:.3em; }
 .loc span { display:block; font-size:15px; letter-spacing:.12em; color:var(--dim); margin-top:6px; }
-.loc.on b { animation:typein 1.1s steps(12,end) both; }
-@keyframes typein { from { clip-path:inset(0 100% 0 0); } to { clip-path:inset(0 -2% 0 0); } }
+.loc.on { transition:opacity .32s ease-out; }
 .fade { inset:0; opacity:0; background:#000; }
 .menu { inset:0; display:none; pointer-events:auto; z-index:20; align-items:center; justify-content:center; background:rgba(8,10,12,.55); }
 .menu.on { display:flex; }

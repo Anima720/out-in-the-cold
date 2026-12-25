@@ -3,6 +3,7 @@ import { Builder, TEX, mat4, gable, labelTex } from './geom.js';
 import { M, TX, stdMat } from './mats.js';
 import { gorge } from './physics.js';
 import { IN, GLSL as IN_GLSL, indoorClip, indoorAt } from './indoor.js';
+import { polarSky } from './atmosphere.js';
 import { initTrees, treeMeshes } from './trees.js';
 
 export const W = { chunks: new Map(), L: 80, fogTarget: 0.0115, fogDensity: 0.0115 };
@@ -42,7 +43,7 @@ export function initWorld(canvas, Q) {
   const renderer = G.renderer || createRenderer(canvas, Q);
 
   const scene = new THREE.Scene();
-  W.fogColor = new THREE.Color(0xaab6c1);
+  W.fogColor = new THREE.Color(0x91a5b9);
   scene.fog = new THREE.FogExp2(W.fogColor.clone(), W.fogDensity);
   scene.background = W.fogColor.clone();
   G.scene = scene;
@@ -55,42 +56,23 @@ export function initWorld(canvas, Q) {
   // sky dome
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(0x6f7d8b) }, bot: { value: W.fogColor.clone() }, sunDir: { value: new THREE.Vector3(-0.55, 0.75, 0.45).normalize() }, uT: { value: 0 }, uFog: { value: 1 } },
+    uniforms: { top: { value: new THREE.Color(0x39516e) }, bot: { value: W.fogColor.clone() }, sunDir: { value: new THREE.Vector3(.63, .36, -.84).normalize() }, uT: { value: 0 }, uFog: { value: 1 }, uPolar: { value: .32 } },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: `uniform vec3 top; uniform vec3 bot; uniform vec3 sunDir; uniform float uT; uniform float uFog; varying vec3 vP;
-      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
-        return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
-      float fbm(vec2 p){ float a = .5, s = 0.0; for (int i = 0; i < 5; i++){ s += a*noise(p); p *= 2.03; a *= .5; } return s; }
-      void main(){
-        vec3 d = normalize(vP); float h = clamp(d.y, 0.0, 1.0);
-        vec3 col = mix(bot, top, pow(clamp(d.y*2.2, 0.0, 1.0), 0.8));
-        vec2 cp = d.xz / (d.y + 0.12) * 1.6 + vec2(uT*0.012, uT*0.004);
-        float c = fbm(cp), c2 = fbm(cp*2.3 + 7.0);
-        float cloud = smoothstep(0.35, 0.75, c*0.75 + c2*0.35);
-        vec3 cloudCol = mix(vec3(0.42,0.46,0.52), vec3(0.86,0.88,0.9), smoothstep(0.4, 0.9, c2));
-        col = mix(col, cloudCol, cloud * smoothstep(0.02, 0.25, d.y) * 0.75);
-        float sd = max(dot(d, sunDir), 0.0);
-        col += vec3(1.0, 0.86, 0.68) * (pow(sd, 18.0) * 0.35 + pow(sd, 3.0) * 0.08) * (1.0 - cloud * 0.6);
-        col = mix(col, bot, (1.0 - smoothstep(0.0, 0.22, d.y)) * uFog);
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
+    fragmentShader: polarSky,
   });
   W.sky = new THREE.Mesh(new THREE.SphereGeometry(2000, 24, 12), skyMat);
   W.sky.renderOrder = -10;
   scene.add(W.sky);
 
   // lights: overcast
-  W.hemi = new THREE.HemisphereLight(0xd4e0ec, 0x5e646b, 1.0);
+  W.hemi = new THREE.HemisphereLight(0xc3dcff, 0x5a6e85, 1.0);
   scene.add(W.hemi);
-  W.sun = new THREE.DirectionalLight(0xffe9d2, 1.9);
-  W.sunDir = new THREE.Vector3(-0.55, 0.75, 0.45).normalize();
+  W.sun = new THREE.DirectionalLight(0xffd4a4, 2.45);
+  W.sunDir = new THREE.Vector3(.63, .36, -.84).normalize();
   W.sun.castShadow = Q.shadows;
   W.sun.shadow.mapSize.set(Q.shadowSize, Q.shadowSize);
   const sc = W.sun.shadow.camera; sc.left = -26; sc.right = 26; sc.top = 26; sc.bottom = -26; sc.near = 1; sc.far = 160;
-  W.sun.shadow.bias = -0.0006; W.sun.shadow.normalBias = 0.03;
+  W.sun.shadow.bias = -0.00019; W.sun.shadow.normalBias = 0.025;
   scene.add(W.sun); scene.add(W.sun.target);
 
   // image-based lighting from a simple overcast sky (gives metals something to reflect)
@@ -107,7 +89,7 @@ export function initWorld(canvas, Q) {
     scene.environmentIntensity = 0.9;
     pm.dispose();
   }
-  W.hemi.intensity = 0.6;
+  W.hemi.intensity = 0.77;
 
   // world root (scrolls with G.s)
   W.root = new THREE.Group();
@@ -132,14 +114,14 @@ float snowMacro(vec2 p){
       .replace('#include <map_fragment>', `#include <map_fragment>
 float sM = snowMacro(vLP.xz);
 diffuseColor.rgb *= 0.84 + (sM - 0.5)*0.24;
-diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), smoothstep(0.55, 0.3, sM));`)
+diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), (1.0 - smoothstep(0.3, 0.55, sM)));`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 { const float e = 0.45; vec2 p = vLP.xz;
-  float fade = smoothstep(90.0, 15.0, length(vViewPosition));
+  float fade = 1.0 - smoothstep(15.0, 90.0, length(vViewPosition));
   if (fade > 0.0) { // forward differences against sM (3 evaluations per pixel in all), skipped where the tilt would not show
     float gx = snowMacro(p + vec2(e, 0.0)) - sM, gz = snowMacro(p + vec2(0.0, e)) - sM;
     normal = normalize(normal + mat3(viewMatrix) * vec3(-gx, 0.0, -gz) * (3.2 / e) * fade); } }`)
-      .replace('#include <tonemapping_fragment>', 'vec3 vd = normalize(vViewPosition); float g = h13(floor(vLP*38.0) + floor(vd*9.0)); gl_FragColor.rgb += vec3(0.9,0.95,1.0) * step(0.9975, g) * 2.2 * smoothstep(60.0, 4.0, length(vViewPosition));\n#include <tonemapping_fragment>');
+      .replace('#include <tonemapping_fragment>', 'vec3 vd = normalize(vViewPosition); float g = h13(floor(vLP*38.0) + floor(vd*9.0)); gl_FragColor.rgb += vec3(0.9,0.95,1.0) * smoothstep(.9987,1.,g) * .62 * (1.0-smoothstep(4.0,39.0,length(vViewPosition)));\n#include <tonemapping_fragment>');
   };
   snow.customProgramCacheKey = () => 'snowfield2';
   W.mat = {
@@ -178,7 +160,8 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), smoothstep(0.55, 0.3,
   }
 
   // snow particles
-  makeSnow(Q.snow);
+  makeSnow(QUALITY.high.snow);
+  W.snow.geometry.setDrawRange(0, Q.snow);
   makeMountains();
   makeDrift();
   return { renderer, scene, camera };
@@ -213,7 +196,7 @@ function makeSnow(count) {
       }`,
     fragmentShader: `
       uniform float uAlpha; varying float vA;
-      void main(){ vec2 c = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.05, length(c)) * vA * uAlpha; if(a<0.01) discard; gl_FragColor = vec4(0.97,0.98,1.0,a); }`,
+      void main(){ vec2 c = gl_PointCoord - 0.5; float a = (1.0 - smoothstep(0.05, 0.5, length(c*vec2(.86,1.15)))) * vA * uAlpha; if(a<0.01) discard; gl_FragColor = vec4(0.97,0.98,1.0,a); }`,
   });
   W.snow = new THREE.Points(geo, mat);
   W.snow.frustumCulled = false;
@@ -222,36 +205,56 @@ function makeSnow(count) {
   G.scene.add(W.snow);
 }
 
-// distant snowy ridges (rendered as soft silhouettes that fade with the blizzard)
+// Distant relief: two continuous, folded ranges with correlated ridgelines and gullies.
+// The outer ring is emitted first. Both fade into the changing horizon from below.
 function makeMountains() {
-  const r = mulberry32(404);
-  const pos = [], col = [], idx = [];
-  const N = 220, R0 = 1300;
-  for (let ring = 0; ring < 2; ring++) {
-    const R = R0 + ring * 280, base = pos.length / 3;
-    let hgt = 0;
-    for (let i = 0; i <= N; i++) {
-      const a = (i / N) * Math.PI * 2;
-      hgt = 90 + 120 * Math.abs(Math.sin(a * 3.1 + ring)) + 70 * Math.sin(a * 11.3 + ring * 2) + 30 * Math.sin(a * 37) + r() * 25;
-      hgt *= ring ? 1.35 : 1;
-      const x = Math.cos(a) * R, z = Math.sin(a) * R;
-      pos.push(x, -20, z, x, hgt, z);
-      const snow = ring ? 0.82 : 0.74, rock = ring ? 0.62 : 0.5;
-      col.push(rock, rock + 0.02, rock + 0.06, snow, snow + 0.02, snow + 0.05);
-      if (i < N) { const k = base + i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  const rand = mulberry32(404), pos = [], idx = [];
+  const N = 896, layers = 15, stride = N + 1, tau = Math.PI * 2;
+  for (let ring = 1; ring >= 0; --ring) {
+    const start = pos.length / 3;
+    const bands = [7, 17, 37, 79, 157, 319, 647].map(n => Array.from({length:n}, () => rand()*2-1));
+    function noise(a, k) {
+      const b = bands[k], n = b.length, x = (a/tau+2)*n, i = Math.floor(x), u = smooth(x-i);
+      return b[i%n]*(1-u) + b[(i+1)%n]*u;
+    }
+    for (let j = 0; j <= layers; ++j) {
+      const v = j / layers;
+      for (let i = 0; i <= N; ++i) {
+        const a = i/N*tau, t = a + .07 * (1-v)*Math.sin(7*a+2.7*v);
+        const shoulder = 145 + 67*noise(t,0) + 51*noise(t,1) + 33*noise(t,2) + 24*noise(t,3);
+        const ridge = shoulder + 18*noise(t,4) + 9*noise(t,5) + 4*noise(t,6);
+        const h = (ridge*(ring ? 1.58 : .97)+48)*Math.pow(v,1.23)-54;
+        const radius = (ring ? 1520 : 1080) - 234*(1-v) - 60*noise(t,2) + 24*noise(t,3) + 12*noise(t,4);
+        pos.push(radius * Math.cos(a), h, radius * Math.sin(a));
+        if (i < N && j < layers) {
+          const k = start + j*stride + i;
+          idx.push(k,k+1,k+stride, k+1,k+stride+1,k+stride);
+        }
+      }
     }
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  g.setIndex(idx); g.computeVertexNormals();
   const m = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, fog: false, depthWrite: false, transparent: true,
-    uniforms: { fogC: { value: W.fogColor }, vis: { value: 0.3 } },
-    vertexShader: 'attribute vec3 color; varying vec3 vC; varying float vH; void main(){ vC = color; vH = position.y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 fogC; uniform float vis; varying vec3 vC; varying float vH; void main(){ vec3 c = mix(fogC, vC * fogC * 1.08, vis); gl_FragColor = vec4(c, vis * smoothstep(-20.0, 30.0, vH)); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
+    side:THREE.DoubleSide, transparent:true, forceSinglePass:true, depthWrite:false, fog:false,
+    uniforms:{ fogC:{value:W.fogColor}, vis:{value:.45}, key:{value:W.sunDir} },
+    vertexShader:`varying vec3 p,n;
+      void main() { p=position; n=normal; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader:`uniform vec3 fogC,key; uniform float vis; varying vec3 p,n;
+      void main(){
+        vec3 nor=normalize(n);
+        float farRange=smoothstep(1190.,1420.,length(p.xz));
+        float ice=smoothstep(.44,.78,nor.y+.22*smoothstep(54.,260.,p.y));
+        float sun=max(dot(nor,key),0.);
+        vec3 cliff=mix(vec3(.065,.099,.15),vec3(.37,.48,.61),ice);
+        cliff+=vec3(.92,.71,.49)*(.25+.7*ice)*sun;
+        float clear=vis*smoothstep(3.,164.+80.*farRange,p.y);
+        vec3 col=mix(fogC,cliff,clear*(.95-.28*farRange));
+        gl_FragColor=vec4(col,(.46+.4*vis)*smoothstep(-18.,80.,p.y));
+      }`,
   });
-  W.mtn = new THREE.Mesh(g, m); W.mtn.renderOrder = -9; W.mtn.frustumCulled = false;
+  W.mtn=new THREE.Mesh(g,m); W.mtn.renderOrder=-9; W.mtn.frustumCulled=false;
   G.scene.add(W.mtn);
 }
 
@@ -463,7 +466,12 @@ function buildChunk(k) {
 }
 
 function disposeGroup(g) {
-  g.traverse((o) => { if (o.geometry && !Object.values(W.geo).includes(o.geometry)) o.geometry.dispose(); });
+  // Chunk instances own their matrix buffers but share the underlying spruce, sleeper and rock meshes.
+  const shared = new Set(Object.values(W.geo));
+  g.traverse(o => {
+    if (o.isInstancedMesh) o.dispose();
+    else if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose();
+  });
 }
 
 export function rebuildChunks() {
@@ -585,7 +593,10 @@ export function updateWorld(dt) {
   G.scene.fog.density = W.fogDensity;
   // snow
   const cam = G.camera;
-  W.snowOffset.x += W.snowWind.x * dt;
+  // A long swell and shorter gusts. Snow is integrated in the train frame.
+  const gust = .85 + .34*Math.sin(G.t*.56) + .24*Math.sin(G.t*1.46);
+  W.snowOffset.x += W.snowWind.x * dt * (G.lvl === 3 ? 2.2 : 1.25) * gust;
+  W.snow.material.uniforms.uAlpha.value = .42 + .27*gust;
   W.snowOffset.y += W.snowWind.y * dt;
   W.snowOffset.z += (G.v + W.snowWind.z) * dt;
   W.snowOffset.x %= 70; W.snowOffset.y %= 36; W.snowOffset.z %= 110;
@@ -595,8 +606,9 @@ export function updateWorld(dt) {
   W.sky.position.copy(cam.position);
   W.sky.material.uniforms.uT.value += dt;
   const fogK = clamp((W.fogDensity - 0.003) / 0.009, 0, 1);
+  W.sky.material.uniforms.uPolar.value = G.state === 'cine' || G.state === 'end' ? 0 : G.lvl === 3 ? .94 : G.lvl === 5 ? .55 : .32;
   W.sky.material.uniforms.uFog.value = 0.55 + fogK * 0.45;
-  if (W.mtn) { W.mtn.position.set(cam.position.x, 0, cam.position.z); W.mtn.material.uniforms.vis.value = 0.75 - fogK * 0.55; }
+  if (W.mtn) { W.mtn.position.set(cam.position.x, 0, cam.position.z); W.mtn.material.uniforms.vis.value = 0.86 - fogK * 0.33; }
   if (W.drift) for (let i = 0; i < W.drift.length; i++) {
     const d = W.drift[i]; d.position.x = cam.position.x; d.position.z = cam.position.z;
     const mp = d.material.map; mp.offset.x -= dt * (0.05 + i * 0.03); mp.offset.y -= dt * ((G.v + 4) / 130) * (1 + i * 0.15);
@@ -605,7 +617,13 @@ export function updateWorld(dt) {
   IN.cam = IN.boxes.length ? indoorAt(cam.position) : 0;
   // shadow follows camera
   const tgt = W.sun.target.position;
-  tgt.set(Math.round(cam.position.x), Math.round(cam.position.y) - 1, Math.round(cam.position.z));
+  // Snap the shadow camera to its own light-space texels instead of metre jumps on the world axes.
+  const uAxis = W.shadowU ||= new THREE.Vector3(), vAxis = W.shadowV ||= new THREE.Vector3();
+  uAxis.set(W.sunDir.z,0,-W.sunDir.x).normalize(); vAxis.crossVectors(W.sunDir,uAxis);
+  const grid = 52 / W.sun.shadow.mapSize.x;
+  tgt.copy(cam.position); tgt.y -= 1;
+  const u0 = tgt.dot(uAxis), v0 = tgt.dot(vAxis);
+  tgt.addScaledVector(uAxis, Math.round(u0/grid)*grid-u0).addScaledVector(vAxis, Math.round(v0/grid)*grid-v0);
   W.sun.position.copy(tgt).addScaledVector(W.sunDir, 70);
   // falling mid span
   const ms = W.midSpan;

@@ -709,7 +709,7 @@ export function initWeapon() {
   WP.scene = scene; WP.cam = cam;
   WP.hemi = new THREE.HemisphereLight(0xdde6ef, 0x5d636a, 0.55); scene.add(WP.hemi);
   WP.sun = new THREE.DirectionalLight(0xfff1e2, 1.6); scene.add(WP.sun); scene.add(WP.sun.target);
-  WP.fill = new THREE.PointLight(0xbcd2ff, 0.25, 1.6, 2); WP.fill.position.set(-0.28, 0.26, 0.5); cam.add(WP.fill);
+  WP.fill = new THREE.PointLight(0xbcd2ff, 0.25, 1.6, 2); WP.fill.position.set(-0.37, 0.34, 0.15); cam.add(WP.fill);
   WP.flashLight = new THREE.PointLight(0xffb060, 0, 2.5, 2); scene.add(WP.flashLight);
   const root = new THREE.Group(); cam.add(root);
   WP.root = root;
@@ -952,15 +952,18 @@ function ejectShell() {
 export function updateViewmodel(dt, p) {
   const W = WP, cam = WP.cam; let mdl = W.m;
   cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
-  W.sun.position.set(-0.45, 1, 0.35).applyQuaternion(_viewQ.copy(G.camera.quaternion).invert()).multiplyScalar(5);
+  W.sun.position.copy(WLD.sunDir).applyQuaternion(_viewQ.copy(G.camera.quaternion).invert());
+  // A slightly broader overhead key on the viewmodel keeps the rail from blooming into the sight.
+  W.sun.position.y += .42;
+  W.sun.position.normalize().multiplyScalar(5);
   { // the gun lives in its own scene: borrow the world's light level (mine, blizzard, interiors) so it never glows in a dark room
     const ind = IN.cam || 0, sk = clamp(WLD.sun.intensity / 1.9, 0, 1.2), hk = clamp(WLD.hemi.intensity / 0.6, 0.35, 1.3);
     // no sun to borrow (mine, the cage shaft): a dim warm key stands in for the work lamps so the gun still reads as metal, not a cut-out
     const dark = 1 - Math.min(1, sk / 0.35);
     W.hemi.intensity = 0.55 * Math.max(hk, 0.5) * lerp(1, 0.42, ind);
-    W.sun.intensity = Math.max(1.6 * sk * (1 - ind * 0.78), 0.55 * dark);
+    W.sun.intensity = Math.max(1.18 * sk * (1 - ind * 0.78), 0.87 * dark);
     W.sun.color.setRGB(1, lerp(0.88, 0.62, dark), lerp(0.76, 0.38, dark)); // linear: 0xfff1e2 -> lamp amber
-    W.scene.environmentIntensity = (G.scene.environmentIntensity ?? 1) * lerp(1, 0.4, ind); W.fill.intensity = 0.25 + (1 - Math.min(1, sk)) * 0.4 + ind * 0.12;
+    W.scene.environmentIntensity = (G.scene.environmentIntensity ?? 1) * lerp(1, 0.4, ind); W.fill.intensity = 0.48 + (1 - Math.min(1, sk)) * 0.19 + ind * 0.12;
   }
   // Cant the complete gun/optic around the eye's view axis, not the weapon's grip origin.
   W.root.rotation.z = W.inspect ? 0 : -(p.leanOff || 0) * 0.3 * (1 - W.adsT);   // hip: gun cants with the lean; ADS: rigid with the eye so sight/reticle stay on the crosshair

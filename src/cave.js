@@ -4,6 +4,8 @@ import { hit, key } from './input.js';
 import { Builder, canvasTex, labelTex, gable } from './geom.js';
 import { M } from './mats.js';
 import { W } from './world.js';
+import { dressMine, laptop } from './industry.js';
+import { setIndoor, indoorScene, IN } from './indoor.js';
 import { treeMeshes } from './trees.js';
 import { J } from './humans.js';
 import { Mate, TOK, shootAtPlayer } from './ai.js';
@@ -70,20 +72,48 @@ function restoreLook() {
 }
 function lights(list) {
   // A retry in the mine removes the previous light as well. Remove its target before rebuilding.
-  if (CV.flash) { CV.flash.target.removeFromParent(); CV.flash = null; }
+  if (CV.flash) { CV.flash.shadow.dispose(); CV.flash.target.removeFromParent(); CV.flash = null; }
   for (const l of CV.lights) l.removeFromParent();
   CV.lights.length = 0;
   for (const [x, y, z, c, i, r] of list) { const l = new THREE.PointLight(c, i, r, 1.7); l.position.set(x, y, z); G.scene.add(l); CV.lights.push(l); }
 }
 function flashlight(on) {
   if (on && !CV.flash) {
-    const s = new THREE.SpotLight(0xfff1dc, 55, 34, 0.42, 0.55, 1.6);
-    s.position.set(0.18, -0.12, 0); s.target.position.set(0.05, -0.1, -1);
+    const s = new THREE.SpotLight(0xd9efff, 63, 37, 0.49, 0.76, 1.55);
+    s.shadow.mapSize.set(1024,1024); s.shadow.camera.near = 0.2;
+    s.shadow.normalBias = 0.014; s.shadow.bias = -0.00014;
+    s.castShadow = G.quality === 'high';
+    s.position.set(0.18, -0.12, 0); s.target.position.set(0.155, -0.125, -1);
     G.camera.add(s); G.camera.add(s.target); CV.flash = s; CV.lights.push(s);
   }
 }
 
 // ---------- geometry helpers ----------
+G.setMineShadows = name => { if (CV.flash) CV.flash.castShadow = name === 'high'; };
+
+// Four moving slots cover all twelve amber fixtures. The trailing slot changes over
+// beyond the influence radius, so walking backwards never produces a light pop.
+function mineLights(t) {
+  const first = Math.floor((-P.pos.z - 6) / 10) - 1;
+  const flicker = G.workLamp = .96 + .04*Math.sin(t*9) - .6*Math.pow(Math.max(0,Math.sin(t*2.8)*Math.sin(t*5.9)), 8);
+  for (let i = 0; i < 4; i++) {
+    const n = i + first, l = CV.lights[i];
+    l.position.set(1.5, 3.72, -6-10*n);
+    l.intensity = n < 0 || n > 11 ? 0 : (n === 2 ? flicker : 1)*(n >= 10 ? 45 : 31);
+  }
+  const cool = CV.lights[4], side = CV.lights[5];
+  const sign = Math.round((-P.pos.z - 11) / 20);
+  cool.position.set(-2.88, 2.32, -11-20*sign);
+  cool.intensity = sign >= 0 && sign <= 5 ? 16 : 0;
+  if (P.pos.z < -89) {
+    side.position.set(0, 4.8, -120); side.color.set(0x8bdfff); side.intensity = 75; side.distance = 19;
+  } else {
+    side.position.set(7.5, 2.76, -62); side.color.set(0xffe2b8); side.intensity = 14; side.distance = 11;
+  }
+  if (CV.fault) CV.fault.emissiveIntensity = 5*flicker;
+  CV.flash.intensity = damp(CV.flash.intensity, P.pos.x > 3.35 ? 19 : 63, 4.5, G.dt);
+}
+
 let B;
 // Part 2 terrain is uneven (surfG): while buildSurface runs (SURF) every prop with its base at y 0 is re-seated on the lowest snow under its footprint (sunk 0.12 so no gap shows) and short props keep their height
 let SURF = false;
@@ -162,7 +192,7 @@ function buildMine() {
   const g = new THREE.Group(); G.scene.add(g); CV.root.mine = g;
   CV.cols = []; CV.coverMine = []; CV.cover = CV.coverMine;
   B = new Builder();
-  const RK = 0x6c625a, RK2 = 0x58504a;
+  const RK = 0xa29488, RK2 = 0x887e79;
   // main gallery x -3.5..3.5, z -100..2, H 4.5
   solid(-5.5, 0, -100, -3.5, 4.5, 2, 'rock', RK); solid(3.5, 0, -56, 5.5, 4.5, 2, 'rock', RK); solid(3.5, 0, -100, 5.5, 4.5, -68, 'rock', RK);
   solid(3.5, 3.2, -68, 5.5, 4.5, -56, 'rock', RK);                       // over the office opening
@@ -179,8 +209,6 @@ function buildMine() {
     for (const sx of [-1, 1]) solid(sx * 3.25 - 0.13, 0, z - 0.13, sx * 3.25 + 0.13, 4.3, z + 0.13, 'wood', 0x6a5640, 'wood');
     B.boxC(0, 4.36, z, 7.0, 0.26, 0.3, 'wood', 0x6a5640);
   }
-  // lamps along the gallery
-  for (let z = -6; z > -124; z -= 10) { B.sphere(1.5, 4.0, z, 0.09, 'lamp', 0, 1, 1, 1, 8); B.cyl(1.5, 4.25, z, 0.01, 0.01, 0.4, 'steel', 0x222222); }
   // ore carts and rubble (cover)
   const cart = (x, z) => { solid(x - 0.65, 0.1, z - 1.1, x + 0.65, 1.35, z + 1.1, 'pRust', 0xffffff, 'metal'); B.boxC(x, 1.25, z, 1.1, 0.25, 1.9, 'ore', 0xffffff); for (const sz of [-0.7, 0.7]) for (const sx of [-0.55, 0.55]) B.cyl(x + sx, 0.25, z + sz, 0.22, 0.22, 0.12, 'dark', 0x222222, 0, 0, Math.PI / 2, 10); };
   const rub = (x, z, s = 1) => { for (let i = 0; i < 6; i++) B.sphere(x + rr(-0.6, 0.6) * s, rr(0.2, 0.6) * s, z + rr(-0.6, 0.6) * s, rr(0.35, 0.7) * s, 'rock', RK, 1, 0.7, 1, 7); CV.cols.push([x - 0.9 * s, 0, z - 0.9 * s, x + 0.9 * s, 1.05 * s, z + 0.9 * s, 'rock']); };
@@ -196,9 +224,8 @@ function buildMine() {
   B.box(3.5, -0.05, -68, 11, 0.04, -56, 'concrete', 0x5f5c56);
   solid(7.0, 0, -63.4, 9.6, 0.82, -61.8, 'wood', 0x6e5a42, 'wood');
   { // the laptop is its own group: it disappears once the intel is taken (and at checkpoint 11)
-    const lb = new Builder(), lg = new THREE.Group();
-    lb.boxC(8.3, 0.84, -62.6, 0.42, 0.03, 0.3, 'dark', 0x1c1c1c); lb.boxC(8.3, 1.0, -62.76, 0.42, 0.28, 0.02, 'screen', 0);
-    lb.build({ ...M, screen: new THREE.MeshStandardMaterial({ color: 0, emissive: 0x7de0ff, emissiveIntensity: 2.5 }) }, lg); g.add(lg); CV.laptopGrp = lg;
+    const lg = new THREE.Group();
+    laptop(lg); g.add(lg); CV.laptopGrp = lg;
   }
   for (let i = 0; i < 3; i++) solid(10.4, 0, -67.5 + i * 0.9, 10.95, 1.6, -66.7 + i * 0.9, 'steel', 0x5f665f, 'metal');
   B.boxC(7.3, 1.8, -68 + 0.06, 2.4, 1.3, 0.04, 'wood', 0xb8a98a);
@@ -221,7 +248,8 @@ function buildMine() {
   B.boxC(0, 6.98, CZ, 4.6, 0.04, 4.2, 'dark', 0x050505);                                                   // shaft mouth in the roof
   CV.cols.push([-1.9, 0, CZ - 1.75, 1.9, 3.0, CZ - 1.55, 'metal'], [-1.9, 0, CZ - 1.6, -1.65, 3, CZ + 1.6, 'metal'], [1.65, 0, CZ - 1.6, 1.9, 3, CZ + 1.6, 'metal']);
   CV.cage = new THREE.Vector3(0, 0, CZ);
-  B.build({ ...M, lamp: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffc77a, emissiveIntensity: 7 }), screen: new THREE.MeshStandardMaterial({ color: 0, emissive: 0x7de0ff, emissiveIntensity: 2.5 }) }, g);
+  const dress = dressMine(B,g); CV.fault = dress.fault;
+  B.build({ ...M, ...dress },g);
   CV.colsMine = CV.cols;
 }
 
@@ -566,7 +594,7 @@ class BTR {
 
 // ---------- the cage ride: looks, moving colliders, ropes ----------
 const LOOK_SHAFT = { fog: 0x0b0907, bg: 0x040302, top: 0x6f7d8b, density: 0.05, sun: 0, hemi: [0x7a6a58, 0x1a1410, 0.2], exp: 1.15, env: 0.12, sky: false, snow: false };
-const LOOK_SURF = { fog: 0xa9b5c0, bg: 0xa9b5c0, top: 0x6f7d8b, density: 0.026, sun: 1.1, hemi: [0xd4e0ec, 0x5e646b, 0.75], exp: 1.0, env: 0.8, sky: true, snow: true };
+const LOOK_SURF = { fog: 0x92a8bc, bg: 0x92a8bc, top: 0x475e76, density: 0.0195, sun: 1.75, hemi: [0xb4d6fc, 0x5e7490, 0.83], exp: 0.98, env: 0.74, sky: true, snow: true };
 const _la = new THREE.Color(), _lb = new THREE.Color(), _lc = new THREE.Color();
 const LB = { fog: 0, bg: 0, top: 0, density: 0, sun: 0, hemi: [0, 0, 0], exp: 0, env: 0, sky: false, snow: false };
 function blendLook(k) { // 0 = dark shaft .. 1 = blizzard surface (no allocation)
@@ -591,7 +619,6 @@ function setCageY(y, sway) {
 function enterCave(lvl) {
   if (G.leavePart5) G.leavePart5();
   hideStation();
-  if (G.lvl === 2 || !G.lvl) for (const c of T.cars) c.group.visible = false;
   for (const c of T.cars) c.group.visible = false;
   if (T.wheels) T.wheels.visible = false; if (T.dshk) T.dshk.yaw.visible = false;
   G.lvl = lvl; G.v = 0; G.vTarget = 0; G.s = 0;
@@ -599,13 +626,17 @@ function enterCave(lvl) {
   if (lvl === 1) {
     if (!CV.root.mine) buildMine();
     G.groundFn = flat;
-    setLook({ fog: 0x0d0b09, bg: 0x050403, density: 0.04, sun: 0, hemi: [0x8a7a66, 0x2a221a, 0.34], exp: 1.2, env: 0.22, sky: false, snow: false });
-    lights([[1.5, 3.6, -8, 0xffc27a, 14, 18], [1.5, 3.6, -30, 0xffc27a, 12, 16], [1.5, 3.6, -50, 0xffb070, 12, 16], [7.5, 2.8, -62, 0xffe2b8, 10, 12], [1.5, 3.6, -82, 0xffc27a, 12, 16], [0, 6, -112, 0xffb070, 22, 26]]);
+    setIndoor([]); IN.u.uSnowCov.value = 0;
+    setLook({ fog: 0x25323a, bg: 0x0c1116, density: 0.029, sun: 0, hemi: [0xa8c4dc, 0x484239, 0.48], exp: 1.22, env: 0.21, sky: false, snow: false });
+    const lamp = [1.5, 3.72, -6, 0xffac58, 31, 13.5];
+    lights([lamp, lamp, lamp, lamp, [-2.88, 2.3, -11, 0x5ae0ff, 16, 9], [7.5, 2.76, -62, 0xffe2b8, 14, 11]]);
     flashlight(true);
   } else {
     if (!CV.root.surf) buildSurface();
     G.groundFn = surfG;
     setLook(LOOK_SURF);
+    setIndoor([[-8,-.5,-6,8,9,9.5]], [[0,2,-6,4.2],[-6,5,-6,2.3],[6,5,-6,2.3]]);
+    indoorScene(CV.root.surf); IN.u.uSnowCov.value = .7;
     lights([]);
   }
   for (const k of Object.keys(CV.root)) CV.root[k].visible = (k === 'mine') === (lvl === 1);
@@ -619,6 +650,7 @@ G.leaveCave = () => {
   clear5();
   for (const k of Object.keys(CV.root)) CV.root[k].visible = false;
   lights([]);
+  setIndoor([]); IN.u.uSnowCov.value = 0;
   restoreLook();
   if (T.wheels) T.wheels.visible = true; if (T.dshk) T.dshk.yaw.visible = true;
   for (const c of T.cars) c.group.visible = true;
@@ -678,7 +710,7 @@ G.startCave = (k, cont) => {
     CV.cageBoxes = [[addBox(-1.7, 0, 4.6, 1.7, 0, 7.8, 'metal'), -0.1, 0.04], [addBox(-1.92, 0, 4.5, -1.66, 0, 7.9, 'metal'), 0, 2.78], [addBox(1.66, 0, 4.5, 1.92, 0, 7.9, 'metal'), 0, 2.78],
       [addBox(-1.92, 0, 7.78, 1.92, 0, 7.98, 'metal'), 0, 2.78], [addBox(-1.92, 0, 4.4, 1.92, 0, 4.6, 'metal'), 0, 2.78], [addBox(-1.92, 0, 4.4, 1.92, 0, 8.0, 'metal'), 2.72, 2.95]];
     CV.gateBox = CV.cageBoxes[4][0];
-    lights([[0, F + 2.45, 6.8, 0xffd9a0, 6.5, 11]]);
+    lights([[0, F + 2.45, 6.8, 0xffd9a0, 6.5, 11], [-4, 5.9, -.5, 0xffb469, 37, 10], [5, 5.9, 3.5, 0x92dfff, 29, 9]]);
     setCageY(Y0, 0); CV.gateK = 0; CV.cageObj.setGate(0);
     resetPlayer(new THREE.Vector3(0.35, F, 7.05), 0.08);
     placeMate(t, -1.05, 5.3, F); placeMate(g, 1.15, 6.55, F);
@@ -705,8 +737,7 @@ function updateMine(dt) {
   const C = D.cv; if (!C) return;
   C.t += dt;
   let prompt = null, holdK = null;
-  // flickering lamp
-  if (CV.lights[1]) CV.lights[1].intensity = Math.random() < 0.06 ? 0.5 : 12;
+  mineLights(C.t);
   if (C.ph === 'adv1' && P.pos.z < -20 && !C.encA) {
     C.encA = true; C.ph = 'fightA';
     squad([[-1.5, -57], [1.6, -58], [-2.2, -62], [0.4, -64], [2.2, -66], [-0.8, -70]], CV.coverMine, 1);

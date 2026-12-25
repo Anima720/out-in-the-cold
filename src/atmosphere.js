@@ -1,0 +1,111 @@
+// Linear HDR sky and participating dust. Render the latter in the existing resolve pass,
+// before the weapon. The resolved scene depth stops shafts at solid walls and actors.
+import { G, THREE } from './core.js';
+
+export const polarSky = `
+uniform vec3 top, bot, sunDir;
+uniform float uT, uFog, uPolar;
+varying vec3 vP;
+float hash(vec2 p) {
+  vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+float noise(vec2 p) {
+  vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y);
+}
+float fbm(vec2 p) {
+  float a=.52,s=0.;
+  for (int i=0;i<5;i++) { s+=a*noise(p); p=mat2(1.62,1.22,-1.22,1.62)*p+2.4; a*=.5; }
+  return s;
+}
+void main() {
+  vec3 d=normalize(vP);
+  float h=max(d.y,0.), sd=max(dot(d,sunDir),0.);
+  vec2 wind=vec2(.012,.004)*uT;
+  vec2 p=d.xz/(h+.14)*vec2(1.,1.45);
+  float cloud=fbm(p*1.35+wind), veil=fbm(p*3.2-wind*.58+cloud*.7);
+  float n=cloud*.74+veil*.35;
+  float cut=smoothstep(.35,.75,n);
+  vec3 col=mix(bot,top,pow(min(h*2.2,1.),.8));
+  if(uPolar>0.) {
+    float bright=pow(sd,7.);
+    float haze=exp(-abs(h-.09)*6.);
+    vec3 warm=vec3(1.,.61,.32);
+    col+=vec3(.22,.22,.22)*haze+warm*bright*.28;
+    float lining=smoothstep(.36,.6,n)*(1.-smoothstep(.58,.78,n));
+    vec3 ice=mix(top*1.1,bot*1.18,.27+veil*.56);
+    ice+=warm*(.7*bright+.28*haze)*lining;
+    ice*=1.32-.78*cut;
+    float cover=smoothstep(.34,.71,n+.16*uPolar);
+    col=mix(col,ice,cover*smoothstep(.01,.21,h)*.92);
+    float t=1.-cover*.85;
+    float a=length(d-sunDir);
+    col+=warm*t*(1.05*pow(sd,15.)+.7*pow(sd,100.)+1.35*pow(sd,850.));
+    col+=vec3(5.,3.8,2.15)*t*(1.-smoothstep(.019,.026,a));
+    col=mix(bot,col,smoothstep(-.015,.16,d.y));
+  } else {
+    // Preserve the epilogue's own palettes.
+    col=mix(col,mix(vec3(.42,.46,.52),vec3(.86,.88,.9),smoothstep(.4,.9,veil)),cut*smoothstep(.02,.25,h)*.75);
+    col+=vec3(1.,.86,.68)*(pow(sd,18.)*.35+pow(sd,3.)*.08)*(1.-cut*.6);
+    col=mix(col,bot,(1.-smoothstep(0.,.22,h))*uFog);
+  }
+  gl_FragColor=vec4(col,1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+export function airShader(rt) {
+  const cam=G.camera;
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      t:{value:rt.texture}, zBuf:{value:rt.depthTexture},
+      projectionInv:{value:cam.projectionMatrixInverse}, cameraWorld:{value:cam.matrixWorld},
+      dust:{value:0}, flicker:{value:1},
+    },
+    depthTest:false, depthWrite:false,
+    vertexShader:`
+      varying vec2 vUv;
+      void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}
+    `,
+    fragmentShader:`
+      uniform sampler2D t, zBuf;
+      uniform mat4 projectionInv, cameraWorld;
+      uniform float dust, flicker;
+      varying vec2 vUv;
+      void main(){
+        vec3 c=texture2D(t,vUv).rgb;
+        if(dust>0.){
+          float z=texture2D(zBuf,vUv).x;
+          vec4 v=projectionInv*vec4(vUv*2.-1.,z*2.-1.,1.);
+          vec3 delta=mat3(cameraWorld)*(v.xyz/v.w);
+          vec3 origin=cameraWorld[3].xyz;
+          float dist=length(delta);
+          vec3 dir=delta/max(.001,dist);
+          // The repeating 10 m bays give a constant cost independent of gallery length.
+          float stride=min(19.,dist)/26.;
+          vec3 seed=fract(gl_FragCoord.xyx*vec3(.1031,.1313,.1378));
+          seed+=dot(seed,seed.yzx+33.33);
+          float dither=fract((seed.x+seed.y)*seed.z);
+          vec3 p=origin+dir*(stride*dither);
+          float air=0.;
+          for(int i=0;i<26;++i) {
+            float h=4.-p.y;
+            vec2 offset=vec2(p.x-1.5,mod(p.z+11.,10.)-5.);
+            float r=.2+clamp(h,0.,4.)*.51;
+            float cone=max(0.,1.-dot(offset,offset)/(r*r));
+            float volume=cone*cone*smoothstep(-.05,.25,h)*smoothstep(-.5,.75,p.y);
+            float lit=(abs(p.z+26.)<4.?flicker:1.)*step(-120.,p.z)*step(p.z,-2.);
+            air+=volume*lit/(1.+h*h*.43);
+            p+=dir*stride;
+          }
+          c+=vec3(1.,.49,.18)*air*stride*dust*.063;
+          // Cool backscatter within the outer edge of the player's lamp.
+          float beam=smoothstep(.88,.995,-normalize(v.xyz).z);
+          c+=vec3(.010,.016,.022)*beam*(1.-exp(-dist*.1))*dust;
+        }
+        gl_FragColor=vec4(c,1.);
+      }`,
+  });
+}

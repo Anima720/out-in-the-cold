@@ -78,6 +78,13 @@ function setQuality(name) {
   Q = q; save('q', name);
   DYN.s = 1; DYN.cool = 0;
   applyPost(q); applyRes();
+  W.snow.geometry.setDrawRange(0, q.snow);
+  const shadow = W.sun.shadow;
+  if (shadow.mapSize.x !== q.shadowSize) {
+    shadow.map?.dispose(); shadow.map = null;
+    shadow.mapSize.set(q.shadowSize, q.shadowSize);
+  }
+  G.setMineShadows?.(q.name);
   if (G.renderer.shadowMap.enabled !== q.shadows) {
     G.renderer.shadowMap.enabled = q.shadows; W.sun.castShadow = q.shadows;
     G.scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; }); });
