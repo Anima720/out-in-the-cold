@@ -1,3 +1,4 @@
+import { rescueCard } from './signals.js';
 // Part 4 "最后阵地" (radar-station last stand); the finale (checkpoint 7) lives in finale.js.
 import { G, THREE, rr, ri, clamp, damp, lerp, pick, yawOf, angDiff, reseed } from './core.js';
 import { input, hit, key } from './input.js';
@@ -731,6 +732,7 @@ function finalCard() {
   HUD.show(false);
   HUD.showMenu('end', `<div class="m-card wide"><div class="m-eyebrow">弃于寒冬 · 全剧终</div><div class="m-h">Metal 0-1，完毕。</div>
     <div class="m-stats"><div><span>用时</span><b>${Math.floor(time / 60)}:${String(time % 60).padStart(2, '0')}</b></div><div><span>击毙</span><b>${st.kills}</b></div><div><span>命中率</span><b>${acc}%</b></div><div><span>阵亡</span><b>${st.deaths}</b></div></div>
+    ${rescueCard()}
     <p class="m-note">故事接《使命召唤：现代战争 3》的「尘归尘」。</p>
     <div class="m-actions"><button class="btn primary" data-a="again">重新开始战役</button><button class="btn" data-a="menu">返回标题</button></div></div>`, {
     '[data-a=again]': () => G.onRetry && G.onRetry(10),

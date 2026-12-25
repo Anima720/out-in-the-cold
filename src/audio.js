@@ -1,7 +1,8 @@
 import { prefs } from './preferences.js';
+import { installMix, mixMode } from './fieldmix.js';
 import { G, clamp, THREE } from './core.js';
 
-// All sound is synthesized at boot. Real voice-over files can be dropped into A.vo later (by line id).
+// Synthesized fallback banks are immediately usable while the packaged recordings decode.
 export const A = { ctx: null, on: false, b: {}, voices: 0, voBuf: {}, loops: new Set() };
 
 const TAU = Math.PI * 2;
@@ -426,14 +427,13 @@ export function initAudio() {
   const ctx = A.ctx; SR = ctx.sampleRate;
   A.comp = ctx.createDynamicsCompressor();
   A.comp.threshold.value = -14; A.comp.ratio.value = 5; A.comp.attack.value = 0.002; A.comp.release.value = 0.18;
-  A.master = gain(0.9); A.master.connect(A.comp); A.comp.connect(ctx.destination);
+  A.master = gain(0.78); A.master.connect(A.comp); A.comp.connect(ctx.destination);
   A.lp = ctx.createBiquadFilter(); A.lp.type = 'lowpass'; A.lp.frequency.value = 20000; A.lp.Q.value = 0.5;
   A.lp.connect(A.master);
   A.fxLevel = gain(prefs.effects / 100, A.lp);
   A.scoreLevel = gain(prefs.music / 100, A.lp);
   A.sfx = gain(1, A.fxLevel);
   A.music = gain(0.42, A.scoreLevel);
-  A.musicCue = gain(1.25, A.music);
   A.voComp = ctx.createDynamicsCompressor();
   A.voComp.threshold.value = -22; A.voComp.knee.value = 6; A.voComp.ratio.value = 4; A.voComp.attack.value = 0.003; A.voComp.release.value = 0.15;
   A.voBus = gain(1, A.voComp); A.voOut = gain(2.3, A.master); A.voComp.connect(A.voOut);
@@ -444,7 +444,9 @@ export function initAudio() {
   A.rev.buffer = ir;
   A.revOut = gain(0.28, A.fxLevel); A.rev.connect(A.revOut);
   A.revSend = gain(1, A.rev);
+  installMix(A);
   buildBuffers();
+  A.b.track = A.b.train;
   buildGunBank();
   initMusic();
   A.on = true;
@@ -498,6 +500,11 @@ export function loop(name, o = {}) {
   if (!A.on) return { setPos() {}, setVol() {}, setRate() {}, swap() {}, stop() {} };
   const ctx = A.ctx;
   const g = gain(0); let node = g;
+  let filter=null, covered=null;
+  if (['wind','heli','track'].includes(name)) {
+    filter=ctx.createBiquadFilter(); filter.type='lowpass';filter.Q.value=.6;
+    filter.frequency.value=19500; node.connect(filter); node=filter;
+  }
   let p = null;
   if (o.pos) { p = panner(o.pos, o.ref || 8, o.roll ?? 1); node.connect(p); node = p; }
   node.connect(o.bus || A.sfx);
@@ -517,6 +524,12 @@ export function loop(name, o = {}) {
   let cur = voice(A.b[name], 0);
   g.gain.setTargetAtTime(o.vol ?? 1, ctx.currentTime, 0.1);
   const h = {
+    name,
+    cover(on) {
+      if(!filter||covered===on)return;
+      covered=on;
+      filter.frequency.setTargetAtTime(on?(name==='heli'?1550:910):19500,ctx.currentTime,.22);
+    },
     setPos(v) { if (p) setP(p, v); },
     setVol(v) { g.gain.setTargetAtTime(Math.max(0, v), ctx.currentTime, 0.06); },
     setRate(r) { rate = Math.max(0.05, r); cur.src.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.05); },
@@ -665,7 +678,7 @@ export async function loadSFX(map) {
   if (!A.on || !map || !A.gun) return 0;
   const got = {}, raw = {};
   await Promise.all(Object.entries(map).map(async ([id, b64]) => {
-    try { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); const b = await A.ctx.decodeAudioData(u.buffer); if (id.startsWith('wind')) raw[id] = b; else got[id] = trimLead(b); }
+    try { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); const b = await A.ctx.decodeAudioData(u.buffer); if (/^(wind|railbed|rotorcraft|knockcode|windowpane)/.test(id)) raw[id] = b; else got[id] = trimLead(b); }
     catch (e) { console.warn('sfx decode failed', id); }
   }));
   const pre = (p) => Object.keys(got).filter((k) => k.startsWith(p) && /^\d+$/.test(k.slice(p.length))).sort().map((k) => got[k]);
@@ -690,6 +703,14 @@ export async function loadSFX(map) {
     const w = raw.wind_rec0; w._loop = [0.15, 24.15]; A.b.wind = w;
     if (A.windLoop && A.windLoop.swap) A.windLoop.swap(w, 0.8);
   }
+  // The track bed belongs only to the moving train. The shaft and generator retain their motor.
+  for (const [name,buf] of [['track',raw.railbed0],['heli',raw.rotorcraft0]]) {
+    if (!buf || buf.duration < 4.65) continue;
+    buf._loop=[.15,4.65]; A.b[name]=buf;
+    for (const h of A.loops) if(h.name===name) h.swap(buf,.44);
+  }
+  if(raw.windowpane0) A.b.glass=raw.windowpane0;
+  if(raw.knockcode0) A.b.knocks=raw.knockcode0;
   A.recorded = Object.keys(got).length + Object.keys(raw).length;
   return A.recorded;
 }
@@ -703,14 +724,15 @@ export async function loadMusic(map) {
       A.cues[id] = await A.ctx.decodeAudioData(u.buffer); n++;
     } catch (e) { console.warn('music decode failed', id); }
   }));
+  A.musicReady=true;
   if (n && M.mode && M.mode !== 'off') { const m = M.mode; M.mode = ''; musicMode(m); }
   return n;
 }
 function playCue(id, fast) {
-  if (cue && cue.id === id) return;
+  if (cue && cue.id === id && !cue.ended) return;
   const ctx = A.ctx, t = ctx.currentTime;
   if (cue) { const c = cue; c.g.gain.cancelScheduledValues(t); c.g.gain.setTargetAtTime(0, t, fast ? 0.05 : 0.6); setTimeout(() => c.stop(), 4000); }
-  cue = null;
+  cue = null; A.scoreName=id;
   const buf = id && A.cues[id]; if (!buf) return;
   const g = gain(0, A.musicCue); g.gain.setTargetAtTime(1, t, ONCE.has(id) ? 0.2 : 0.5);
   const once = ONCE.has(id), srcs = [];
@@ -724,12 +746,17 @@ function playCue(id, fast) {
   };
   sched();
   const iv = once ? 0 : setInterval(sched, 250);
-  cue = { id, g, stop() { clearInterval(iv); for (const s of srcs) { try { s.stop(); } catch {} } } };
+  cue = { id, g, stop() { clearInterval(iv); for (const s of srcs) { try { s.stop(); } catch {} } g.disconnect(); } };
+  if(once) {
+    const active=cue;
+    srcs[0].onended=()=>{active.ended=true;g.disconnect();};
+  }
 }
 
 export function musicMode(mode) {
   if (!A.on) return;
-  if (Object.keys(A.cues).length) {
+  mixMode(A,mode);
+  if (A.musicReady && Object.keys(A.cues).length) {
     M.mode = mode;
     for (const k of Object.keys(M.layers)) M.layers[k].gain.setTargetAtTime(0, A.ctx.currentTime, 0.2);
     const id = (CUEMAP[mode] || []).find((k) => A.cues[k]) || null;

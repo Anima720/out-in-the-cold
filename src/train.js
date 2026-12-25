@@ -1,3 +1,4 @@
+import { attachRadio } from './signals.js';
 import { G, THREE, clamp } from './core.js';
 import { Builder, TEX, mat4, labelTex, canvasTex } from './geom.js';
 import { M } from './mats.js';
@@ -485,6 +486,7 @@ export function buildTrain() {
     const zc = (c.z0 + c.z1) / 2;
     c.group = new THREE.Group(); c.group.position.set(0, DECK, zc);
     c.inner = new THREE.Group(); c.inner.position.set(0, -DECK, -zc); c.group.add(c.inner);
+    if(c.type==='flat' && c.z0===5) attachRadio(c.inner,2,c);
     carDetails(b,c,DECK);
     b.build(m, c.inner);
     for (const o of c.extra) c.inner.add(o);

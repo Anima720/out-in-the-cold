@@ -1,3 +1,4 @@
+import { sendCoordinates } from './signals.js';
 // Part 4 finale: the 99% RPG, blackout, Grinch's drag, waking on the ops-room floor (checkpoint 7),
 // Krasin's breach, bullet time (after COD4's last scene), the crawl to the console, the manual send, the monologue.
 // All timing runs on real dt from G.updatePart5, so pause and __sim are deterministic; every overlay is our own DOM.
@@ -497,6 +498,7 @@ function startCrawl() {
 function sent() {
   F.ph = 'mono'; F.t = 0;
   if (P.autoLook === F.sendAim) P.autoLook = null;
+  sendCoordinates();
   setUplink('done', 100); HUD.setUpload(100, false, '100% · 已发送');
   for (let i = 0; i < 3; i++) play('ui', { vol: 0.6, rev: 0, delay: i * 0.16, rate: 1 + i * 0.25 });
   HUD.objective(null); HUD.setMarker(null); HUD.setPrompt(null); HUD.setHold(null);

@@ -1,10 +1,11 @@
+import { attachRadio } from './signals.js';
 // Part 1 "坍塌" (collapsed mine) and Part 2 "升井" (cage elevator + blizzard yard + BTR).
 import { G, THREE, rr, ri, clamp, damp, lerp, smooth, yawOf, angDiff, reseed, mulberry32 } from './core.js';
 import { hit, key } from './input.js';
 import { Builder, canvasTex, labelTex, gable } from './geom.js';
 import { M } from './mats.js';
 import { W } from './world.js';
-import { dressMine, laptop } from './industry.js';
+import { dressMine, dressHoist, laptop } from './industry.js';
 import { setIndoor, indoorScene, IN } from './indoor.js';
 import { treeMeshes } from './trees.js';
 import { J } from './humans.js';
@@ -190,6 +191,7 @@ function cageMesh() {
 // ---------- Part 1: the mine ----------
 function buildMine() {
   const g = new THREE.Group(); G.scene.add(g); CV.root.mine = g;
+  attachRadio(g,0);
   CV.cols = []; CV.coverMine = []; CV.cover = CV.coverMine;
   B = new Builder();
   const RK = 0xa29488, RK2 = 0x887e79;
@@ -377,6 +379,7 @@ function truckLike(b, x, z, ry) { // box truck seated on the snow: body above a 
 function buildSurface() {
   SURF = true;
   const g = new THREE.Group(); G.scene.add(g); CV.root.surf = g;
+  attachRadio(g,1);
   CV.cols = []; CV.coverS = []; CV.cover = CV.coverS;
   B = new Builder();
   const terr = new THREE.PlaneGeometry(500, 500, 120, 120).rotateX(-Math.PI / 2);
@@ -435,6 +438,7 @@ function buildSurface() {
   CV.cageObj = cageMesh(); CV.cageObj.grp.position.set(0, 0, CZ); g.add(CV.cageObj.grp); CV.cageGrp = CV.cageObj.grp;
   CV.ropes = [5.7, 6.7].map((z) => { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1, 6), cageMats().rope); r.position.set(0, 10, z); r.userData.z = z; g.add(r); return r; });
   CV.cage2 = new THREE.Vector3(0, 0, CZ);
+  dressHoist(B, g);
   // RPG crate by the door
   solid(4.4, 0, -5.4, 6.2, 0.7, -4.4, 'paint', 0x4f5b3f, 'metal'); B.boxC(5.3, 0.78, -4.9, 1.0, 0.1, 0.16, 'pGreen', 0xffffff); B.cyl(5.3, 0.84, -4.9, 0.04, 0.012, 0.22, 'pGreen', 0xffffff, 0, 0, Math.PI / 2);
   CV.rpgPos = new THREE.Vector3(5.3, 0, -3.6);

@@ -1,3 +1,4 @@
+import { countSignals, journal } from './signals.js';
 import { G, DIFF, mulberry32 } from './core.js';
 import { HUD } from './hud.js';
 import { input } from './input.js';
@@ -19,7 +20,7 @@ const KEYS = [
   ['W A S D', '移动'], ['Shift', '冲刺'], ['C', '蹲伏'], ['空格', '跳跃 / 攀爬'],
   ['Q / E', '左右探身'], ['左 / 右键', '射击 / 瞄准'], ['R', '换弹'], ['F', '互动 / 近战'],
   ['1 / 2 / 3', '切换武器'], ['X', '下挂武器'], ['G', '投掷 / 掷回'], ['4', '阔剑地雷'],
-  ['F11', '全屏'], ['Esc', '暂停 / 返回'],
+  ['B', '收录电报'], ['V', '近战'], ['F11', '全屏'], ['Esc', '暂停 / 返回'],
 ];
 const group = (title, tag, values, active) => `<div class="option"><span>${title}</span><div class="seg">${values.map(([k, label]) =>
   `<button data-${tag}="${k}" aria-pressed="${active === k}">${label}</button>`).join('')}</div></div>`;
@@ -96,12 +97,14 @@ export function showTitle(q, setQuality, begin) {
       ${last === null ? '' : nav('data-a="cont"', '继续行动', CHECKPOINT.get(last))}
       ${nav('data-p="new"', last === null ? '开始战役' : '新战役')}
       ${nav('data-p="chap"', '章节选择')}
+      ${nav('data-p="log"', '留灯人', countSignals()+' / 4')}
       ${nav('data-p="set"', '设置与按键')}
     </nav>
     <div class="m-note">MW3 非官方同人战役　 /　 中文字幕 · 配音已关闭</div>
   </div>
   ${panel('new','选择难度',diff)}
   ${panel('chap','章节选择',chapters,`<span class="chap-diff">${G.diff.name}</span>`)}
+  ${panel('log','留灯人',journal(),`<span class="chap-diff">夜班电报　${countSignals()} / 4</span>`)}
   ${panel('set','设置与按键',settings(q))}`, {
     '[data-p]': e => select(e.currentTarget.dataset.p), '[data-close]': closePanel,
     '[data-go]': e => { G.setDiff(e.currentTarget.dataset.go); begin(10); },

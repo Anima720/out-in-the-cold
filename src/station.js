@@ -1,3 +1,4 @@
+import { attachRadio } from './signals.js';
 // Part 5 "最后阵地": the abandoned Soviet early-warning radar station.
 // Static level (no train frame). North = -z. The station sits on a plateau at y=0; ridge to the north.
 import { treeMeshes } from './trees.js';
@@ -373,6 +374,7 @@ export function buildStation() {
   B.boxC(-3.0, R + 0.75, -0.5, 0.05, 0.62, 0.4, 'steel', 0x55585b); B.boxC(-2.97, R + 0.75, -0.38, 0.03, 0.06, 0.05, 'dark', DK); // access hatch
   seg(B, V3(-3.06, R + 0.15, -0.2), V3(-3.1, R + 2.02, -0.28), 0.022, 'dark', DK);                        // cable up the tower
   seg(B, V3(-3.06, R + 0.04, -0.15), V3(-2.1, R + 0.04, 0.75), 0.025, 'dark', DK); seg(B, V3(-2.1, R + 0.04, 0.75), V3(-1.15, R + 0.04, 1.45), 0.025, 'dark', DK); // to the panel
+  attachRadio(root,3);
   S.instruments = dressStation(B, root, mats, R);
   B.build(mats, root);                                                                                      // (static dish pedestal parts were added after the main build before: the tower and plate were never drawn)
   const yb = new Builder();

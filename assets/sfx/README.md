@@ -70,3 +70,8 @@ Sources, all CC0 1.0:
 
 Regenerate with `python3 -I tools/make_steps.py <dir holding partial clones of opengameart-sound-effect-6, -8 and a clone of the Kenney copy named kenney-impact>`
 (needs ffmpeg, numpy, scipy). `python3 tools/audit_sfx.py` lists the step banks as `step:<surface>`; none rings longer than 0.15 s.
+
+## Winter sound design
+
+The four new effects `railbed0`, `rotorcraft0`, `windowpane0` and `knockcode0` were generated with OpenAI Sound.
+Their sources and loop preparation are documented in [signal-audio.md](../signal-audio.md).

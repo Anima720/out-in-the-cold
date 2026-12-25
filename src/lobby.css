@@ -101,3 +101,31 @@
 @media (prefers-reduced-motion:reduce) {
   .m-side, .nav, #boot { transition:none !important; } .boot-track i { animation:none; width:100%; }
 }
+
+/* Four optional field dispatches. Keep the main interact prompt and subtitles clear. */
+.dispatch { top:36%; right:var(--edge); width:clamp(194px,23vw,354px); box-sizing:border-box;
+  border-right:2px solid var(--flare); padding:12px 14px 12px 20px; pointer-events:none;
+  color:#f0eee7; text-align:right; text-shadow:0 1px 3px #000; line-height:1.62;
+  background:linear-gradient(95deg,transparent,#061118cb 12%,#07101aeb); font-size:clamp(12px,1.73vh,16px); }
+#ui:not(.hud-on) .dispatch,.letterbox .dispatch,.dispatch[hidden] { display:none; }
+.dispatch b, .dispatch small, .journal time, .reply b { color:#ffbd79; letter-spacing:.08em; }
+.dispatch b,.reply b { display:block; }
+.dispatch small { font-size:.9em; }
+.dispatch p { margin:.45em 0; }
+.dispatch span { color:#cedee4; }
+.journal { font-size:clamp(13px,1.65vh,18px); line-height:1.63; }
+.journal p { color:#abbdc5; margin:0; }
+.journal ol { list-style:none; padding:0; margin:1em 0 0; }
+.journal li { border-top:1px solid #c0e1fa29; padding:clamp(6px,1.26vh,14px) 0; }
+.journal li div { margin-bottom:2px; letter-spacing:.05em; color:#b4c9d5; font-weight:600; }
+.journal time { margin-right:1em; font:600 1em ui-monospace,Consolas,monospace; }
+.journal .kept p { color:#f1f1ea; }
+.reply { border-left:2px solid #f8a75c; padding:.4em 1em; line-height:1.7; background:#101f27; font-size:clamp(13px,1.69vh,17px); }
+@media(max-height:520px) {
+  .dispatch { font-size:11px; line-height:1.35; padding:6px 7px 6px 18px; top:32%; }
+  .journal { font-size:12px; line-height:1.4; }
+  .journal li { padding:5px 0; }
+  .m-title .m-note { display:none; }
+}
+.dispatch kbd { border:1px solid #f9ba75a3; border-radius:3px; padding:0 .33em; color:#ffe3b9; background:#1e2e38; font:bold 1em monospace; }
+.journal kbd { font:bold 1em monospace; padding:1px 4px; border:1px solid #9ec7d67d; border-radius:3px; color:#f8b36d; }

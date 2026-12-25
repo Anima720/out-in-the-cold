@@ -15,7 +15,7 @@ const vo = {};
 if (process.env.WITH_VO && fs.existsSync('assets/vo')) for (const f of fs.readdirSync('assets/vo')) if (f.endsWith('.mp3')) vo[f.replace('.mp3', '')] = fs.readFileSync('assets/vo/' + f).toString('base64');
 const mus = {};
 if (fs.existsSync('assets/music')) for (const f of fs.readdirSync('assets/music')) if (f.endsWith('.mp3')) mus[f.replace('.mp3', '')] = fs.readFileSync('assets/music/' + f).toString('base64');
-const sfx = {}; // recorded one-shots (CC0), see assets/sfx/README.md
+const sfx = {}; // packaged effects and loops, see assets/sfx/README.md
 if (fs.existsSync('assets/sfx')) for (const f of fs.readdirSync('assets/sfx')) if (f.endsWith('.mp3')) sfx[f.replace('.mp3', '')] = fs.readFileSync('assets/sfx/' + f).toString('base64');
 const av = {}; // skinned soldier avatars (Rocketbox, MIT), see tools/make_avatars.py
 if (fs.existsSync('assets/avatars')) for (const f of fs.readdirSync('assets/avatars')) if (f.endsWith('.json')) {

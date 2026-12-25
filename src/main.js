@@ -1,4 +1,5 @@
 import { G, THREE, clamp, rr } from './core.js';
+import { mixScene } from './fieldmix.js';
 import { read, save, CHECKPOINT } from './preferences.js';
 import { input, initInput, requestLock, endFrame, clearInput } from './input.js';
 import { makeTextures } from './geom.js';
@@ -12,7 +13,8 @@ import { buildTrain, buildDShK, updateTrain, T } from './train.js';
 import { initHumans, updateHumans } from './humans.js';
 import { initFX, updateFX } from './fx.js';
 import { initAudio, resumeAudio, suspendAudio, stopAllLoops, updateListener, loop, A, play, musicMode, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
-import { initWeapon, renderViewmodel, WP } from './weapon.js';
+import { updateSignal } from './signals.js';
+import { initWeapon, renderViewmodel, WP, WDEF } from './weapon.js';
 import { P, updatePlayer } from './player.js';
 import { updateAI } from './ai.js';
 import { updateVehicles } from './vehicles.js';
@@ -119,7 +121,7 @@ function pause(on) {
 }
 
 function startAmbience() {
-  A.trainLoop = loop('train', { vol: 0 });
+  A.trainLoop = loop('track', { vol: 0 });
   A.windLoop = loop('wind', { vol: 0 });
 }
 
@@ -152,16 +154,17 @@ document.addEventListener('click', () => {
 let clackAcc = 0;
 function ambience(dt) {
   if (!A.on) return;
-  if (G.lvl !== 2) { A.trainLoop.setVol(0); A.windLoop.setVol(G.lvl === 1 ? 0.04 : 0.3); A.windLoop.setRate(G.lvl === 1 ? 0.6 : 0.95); return; }
+  mixScene(A,dt,P);
+  if (G.lvl !== 2) { A.trainLoop.setVol(0); A.windLoop.setVol(G.lvl === 1 ? 0.04 : A.space === 'room' ? .13 : .30); A.windLoop.setRate(G.lvl === 1 ? 0.6 : 0.95); return; }
   const v = G.v;
   const dRear = Math.max(0, P.pos.z - 32, -70 - P.pos.z);
   const near = clamp(1 - dRear / 160, 0, 1);
-  A.trainLoop.setVol((0.22 + v * 0.028) * (0.25 + 0.75 * near)); A.trainLoop.setRate(0.7 + v * 0.018);
+  A.trainLoop.setVol(clamp(v * .22,0,1) * (.19 + v * .025) * (.16 + .84 * near)); A.trainLoop.setRate(0.7 + v * 0.018);
   A.windLoop.setVol(P.jumped ? 0.35 : 0.12 + v * 0.022); A.windLoop.setRate(0.9 + v * 0.01);
   clackAcc += v * dt;
   if (clackAcc > 12.5) {
     clackAcc = 0;
-    if (near > 0.2) play('clack', { pos: new THREE.Vector3(0, 0.6, clamp(P.pos.z + rr(-6, 6), -68, 30)), vol: (0.25 + v * 0.02) * near, ref: 4, rev: 0.1 });
+    if (near > 0.2) play('clack', { pos: new THREE.Vector3(0, 0.6, clamp(P.pos.z + rr(-6, 6), -68, 30)), vol: (0.13 + v * 0.009) * near, ref: 4, rev: 0.1 });
   }
 }
 
@@ -180,6 +183,7 @@ function tick(rdt, render) {
     updateCrowd(dt);
     updateHumans(dt);
     updatePickups();
+    updateSignal(dt,P,WP,WDEF,!G.watch && !(G.lvl===5 && D.p5?.ph==='finale'));
     updateFX(dt);
     ambience(dt);
   } else if (G.state === 'cine') {

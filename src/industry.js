@@ -102,7 +102,7 @@ export function laptop(lg) {
 function dressOffice(b,g) {
   // Shift superintendent's desk: files, a battered mug, power strip, binders, a pinned mine survey.
   const r=mulberry32(117);
-  block(b,8.3,.78,-62.6,2.67,.08,1.67,'steel',0x555050);
+  block(b,8.3,.761,-62.6,2.67,.078,1.67,'steel',0x555050);
   for(const x of [7.09,9.51]) block(b,x,.42,-61.78,.07,.78,.05,'dark',black);
   for(let i=0;i<11;i++) {
     const x=i<7?7.48:9.16,z=i<7?-62.53:-62.24;
@@ -247,4 +247,25 @@ function dust(g) {
   const p=new THREE.Points(geo,m);
   p.onBeforeRender=()=>{m.uniforms.t.value=G.t; m.uniforms.px.value=G.renderer.domElement.height;};
   g.add(p);
+}
+
+// Work light and a visibly latched supply case just inside the hoist-house doors.
+export function dressHoist(b,g) {
+  block(b,5.3,.65,-4.385,1.76,.045,.05,'steel',0x848773);
+  block(b,5.3,.114,-4.385,1.76,.049,.052,'steel',0x646653);
+  for(const x of [4.522,6.075]){
+    block(b,x,.37,-4.372,.102,.63,.07,'pGrey');
+    block(b,x,.559,-4.312,.118,.161,.061,'steel',0xa29574);
+    block(b,x,.559,-4.271,.062,.103,.026,'dark');
+  }
+  sign(g,[5.3,.389,-4.347],.79,.23,'РПГ – 7','',0,'#343c2f');
+  sign(g,[5.25,1.673,-5.66],1.59,.484,'СКЛАД     02','БОЕПРИПАСЫ',0,'#662f21');
+  for(let j=0;j<2;j++) b.cyl(4.03+j*.098,2.11,-5.624,.032,.032,4.12,'steel',0x674739);
+  cable(b,[[4.03,3.54,-5.56],[4.4,3.21,-5.55],[4.93,3.23,-5.57],[5.27,3.03,-5.33]],.025);
+  block(b,5.3,3.016,-5.315,1.29,.095,.255,'pGrey');
+  for(const x of [4.901,5.7])block(b,x,3.06,-5.51,.043,.087,.52,'pGrey');
+  const bulb=new THREE.Mesh(new THREE.BoxGeometry(1.193,.055,.169),lit(0xffcd83,3.6));
+  bulb.position.set(5.3,2.951,-5.29);g.add(bulb);
+  const lamp=new THREE.PointLight(0xffd490,15.3,6.6,1.71);
+  lamp.position.set(5.32,2.67,-4.925);g.add(lamp);
 }
