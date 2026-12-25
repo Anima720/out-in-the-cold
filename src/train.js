@@ -1,6 +1,7 @@
 import { G, THREE, clamp } from './core.js';
 import { Builder, TEX, mat4, labelTex, canvasTex } from './geom.js';
 import { M } from './mats.js';
+import { loadedOre, straps, carDetails } from './rolling.js';
 import { addBox, groundY, gorge } from './physics.js';
 import { J } from './humans.js';
 import { hand, gloveMats } from './hands.js';
@@ -56,8 +57,9 @@ export function deckY(x, z, prevY) {
 
 function mats() {
   if (T.mats) return T.mats;
+  const crust = M.snow.clone(); crust.vertexColors = true;
   T.mats = {
-    ...M,
+    ...M, crust,
     glass: new THREE.MeshStandardMaterial({ color: 0x141c22, roughness: 0.04, metalness: 0.9, envMapIntensity: 1.6 }),
     light: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xfff0c8, emissiveIntensity: 6 }),
     red: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff3a22, emissiveIntensity: 5 }),
@@ -133,6 +135,7 @@ function crate(b, x0, x1, z0, z1, h, tarp) {
     b.boxC(cx, y0 + h * 0.75, cz, w + 0.07, h * 0.5, d + 0.07, 'cloth', 0x4a5742);
   }
   b.boxC(cx, y0 + h + (tarp ? 0.08 : 0.04), cz, w * 0.92, 0.07, d * 0.88, 'snow', SNOW);
+  straps(b,cx,y0,cz,w,h,d,tarp);
   addBox(x0, y0, z0, x1, y0 + h, z1, 'wood');
 }
 
@@ -329,14 +332,8 @@ function buildGondola(b, c) {
   // ore fill
   b.boxC(0, (DECK + ORE) / 2, zc, 2.84, ORE - DECK, L - 0.24, 'ore', 0x8a8580);
   addBox(-1.42, DECK, c.z0 + 0.12, 1.42, ORE, c.z1 - 0.12, 'ore');
-  for (let i = 0; i < 9; i++) {
-    const z = c.z0 + 1 + i * (L - 2) / 8, x = ((i * 37) % 5 - 2) * 0.3;
-    b.sphere(x, ORE, z, 0.7, 'ore', 0x8a8580, 1.1, 0.35, 1.2, 8);
-    b.sphere(x, ORE + 0.18, z, 0.55, 'snow', SNOW, 1.0, 0.18, 1.05, 8);
-  }
-  for (const [x, z] of c.heaps) {
-    b.sphere(x, ORE + 0.25, z, 0.75, 'ore', 0x8a8580, 0.85, 1.1, 0.95, 9);
-    b.sphere(x, ORE + 0.85, z, 0.45, 'snow', SNOW, 1.2, 0.35, 1.3, 9);
+  loadedOre(b,c,ORE);
+  for (const [x,z] of c.heaps) {
     addBox(x - 0.55, ORE, z - 0.62, x + 0.55, ORE + 0.95, z + 0.62, 'ore');
   }
 }
@@ -488,6 +485,7 @@ export function buildTrain() {
     const zc = (c.z0 + c.z1) / 2;
     c.group = new THREE.Group(); c.group.position.set(0, DECK, zc);
     c.inner = new THREE.Group(); c.inner.position.set(0, -DECK, -zc); c.group.add(c.inner);
+    carDetails(b,c,DECK);
     b.build(m, c.inner);
     for (const o of c.extra) c.inner.add(o);
     c.boxes = G.boxes.slice(nBoxes);

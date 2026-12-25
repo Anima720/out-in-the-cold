@@ -7,6 +7,7 @@ import { M } from './mats.js';
 import { addBox } from './physics.js';
 import { play } from './audio.js';
 import { W } from './world.js';
+import { dressStation } from './relay.js';
 
 export const S = { built: false, cols: [], cover: [], root: null, lights: [], powered: false };
 // Fence geometry and pedestrian gateways share one definition. Wide gates expose several lanes.
@@ -171,10 +172,9 @@ export function buildStation() {
   for (const [x, z] of [[-6.2, 2.6], [5.6, 3.6], [-2.2, -3.9]]) { B.cyl(x, H + 0.6, z, 0.11, 0.11, 0.6, 'pGrey', 0x7d8183, 0, 0, 0, 10); B.cyl(x, H + 0.97, z, 0.22, 0.14, 0.12, 'pGrey', 0x7d8183, 0, 0, 0, 12); }
   // interior: consoles, racks, table, crates
   solid(-7.65, 0.15, -4.4, -6.3, 1.0, -0.3, 'steel', 0x6d7270, 'metal');
-  for (const z of [-3.6, -2.3, -1.0]) { B.boxC(-7.2, 1.35, z, 0.25, 0.6, 0.85, 'steel', 0x2c2f31); B.boxC(-7.06, 1.35, z, 0.02, 0.48, 0.72, 'screen', 0); }
+  for (const z of [-3.6, -2.3, -1.0]) { B.boxC(-7.2, 1.35, z, 0.25, 0.6, 0.85, 'steel', 0x2c2f31); }
   B.boxC(-6.36, 1.013, -2.55, 0.15, 0.026, 0.46, 'steel', 0x26292b); B.boxC(-6.36, 1.028, -2.55, 0.12, 0.006, 0.42, 'dark', 0x3a3d3f, 0, 0, -0.06); // operator keyboard
   solid(-7.65, 0.15, 1.0, -6.85, 2.3, 3.6, 'steel', 0x60666a, 'metal');
-  for (const z of [1.4, 2.2, 3.0]) B.boxC(-6.84, 1.6, z, 0.03, 0.05, 0.3, 'screen', 0);
   solid(2.2, 0.15, 1.2, 4.4, 0.95, 2.6, 'wood', 0x7a6248, 'wood');
   solid(-5.2, 0.15, -4.4, -3.9, 1.05, -3.6, 'crate', 0xffffff, 'wood');
   solid(3.9, 0.15, -4.4, 5.3, 0.95, -3.5, 'crate', 0xffffff, 'wood');
@@ -211,7 +211,7 @@ export function buildStation() {
   solid(-4.25, R, -1.25, -2.75, R + 0.15, 0.25, 'steel', 0x6f7375, 'metal', false);                // dish pedestal base plate (visual built with the dish)
   solid(-4.0, R + 0.15, -1.0, -3.0, R + 2.1, 0.0, 'steel', 0x8a8e8f, 'metal', false);               // pedestal tower
   solid(-1.3, R, 1.3, -0.3, R + 1.1, 1.9, 'steel', 0x5f6668, 'metal');
-  B.boxC(-0.8, R + 0.85, 1.92, 0.7, 0.4, 0.02, 'screen', 0);
+  B.boxC(-0.8, R + 0.85, 1.91, 0.79, 0.5, 0.02, 'dark', 0x1d2223);
   S.panelPos = new THREE.Vector3(-0.8, R, 2.5);
   // DShK emplacement on the north edge of the roof
   S.mgPivot = new THREE.Vector3(1.5, R + 0.95, -3.75);
@@ -373,6 +373,7 @@ export function buildStation() {
   B.boxC(-3.0, R + 0.75, -0.5, 0.05, 0.62, 0.4, 'steel', 0x55585b); B.boxC(-2.97, R + 0.75, -0.38, 0.03, 0.06, 0.05, 'dark', DK); // access hatch
   seg(B, V3(-3.06, R + 0.15, -0.2), V3(-3.1, R + 2.02, -0.28), 0.022, 'dark', DK);                        // cable up the tower
   seg(B, V3(-3.06, R + 0.04, -0.15), V3(-2.1, R + 0.04, 0.75), 0.025, 'dark', DK); seg(B, V3(-2.1, R + 0.04, 0.75), V3(-1.15, R + 0.04, 1.45), 0.025, 'dark', DK); // to the panel
+  S.instruments = dressStation(B, root, mats, R);
   B.build(mats, root);                                                                                      // (static dish pedestal parts were added after the main build before: the tower and plate were never drawn)
   const yb = new Builder();
   yb.cyl(0, 0, 0, 0.62, 0.62, 0.16, 'steel', 0x6f7375, 0, 0, 0, 20);                                    // turntable + gear ring
@@ -512,12 +513,14 @@ export function setPower(on) {
   S.powered = on;
   S.mats.light.emissiveIntensity = on ? 5 : 0;
   S.mats.screen.emissiveIntensity = on ? 2.2 : 0;
-  S.lamp.intensity = on ? 6 : 0;
+  S.lamp.intensity = on ? 10.5 : 0;
+  S.instruments(0, on, S.uplink, S.dish, true);
 }
 
 export function updateStation(dt) {
   if (!S.built) return;
   if (S.powered) S.radar.rotation.y += dt * 1.1;
+  S.instruments(dt, S.powered, S.uplink, S.dish);
   const dr = S.door;
   if (dr) {
     dr.vel += ((dr.tgt - dr.ang) * 60 - dr.vel * 7) * dt; dr.ang += dr.vel * dt;

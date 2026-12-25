@@ -8,17 +8,17 @@ const HALF = Math.PI / 2;
 const UP = new THREE.Vector3(0, 1, 0);
 const rod = new THREE.BoxGeometry(1,1,1);
 const steel = 0x646565, black = 0x252526;
-function beam(b, a, c, width, thick, key='steel', tint=steel) {
+export function beam(b, a, c, width, thick, key='steel', tint=steel) {
   const p = new THREE.Vector3(...a), d = new THREE.Vector3(...c).sub(p);
   const mid = p.addScaledVector(d, .5), s = new THREE.Vector3(width,d.length(),thick);
   const q = new THREE.Quaternion().setFromUnitVectors(UP,d.normalize());
   b.add(rod,key,tint,new THREE.Matrix4().compose(mid,q,s));
 }
-function cable(b,path,r=.019,key='dark',c=black) {
+export function cable(b,path,r=.019,key='dark',c=black) {
   const curve = new THREE.CatmullRomCurve3(path.map(v => new THREE.Vector3(...v)));
   b.add(new THREE.TubeGeometry(curve,path.length*5,r,5,false),key,c);
 }
-function block(b, x,y,z,w,h,d,k='steel',c=steel,ry=0) {
+export function block(b, x,y,z,w,h,d,k='steel',c=steel,ry=0) {
   b.add(rod,k,c,mat4(x,y,z,0,ry,0,w,h,d));
 }
 function painted(hex, roughness=.66) {
@@ -27,7 +27,7 @@ function painted(hex, roughness=.66) {
 function lit(color, intensity=1.8) {
   return new THREE.MeshStandardMaterial({ color:0x141616, emissive:color, emissiveIntensity:intensity });
 }
-function face(parent,xyz,w,h,map,ry=0,rx=0,emission=0) {
+export function face(parent,xyz,w,h,map,ry=0,rx=0,emission=0) {
   const mat = new THREE.MeshStandardMaterial({map,roughness:.65,envMapIntensity:.32});
   if (emission) {
     mat.color.setHex(0x112026); mat.emissiveMap=map; mat.emissive.setHex(0xffffff); mat.emissiveIntensity=emission;

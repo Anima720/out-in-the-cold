@@ -212,9 +212,9 @@ export async function makePBR(renderer, onStep, opt = {}) {
   }, 1.0));
   add('ore', () => pbr(512, (u, v, o) => {
     const [d1, d2] = cell(u, v, 9, 41), e = d2 - d1, lump = sstep(0, 0.35, e), tone = VAL[PERM[((Math.floor(u * 9) * 5 + Math.floor(v * 9) * 11) & 255)]];
-    const f = fbm(u, v, 3, 60, 60, 42), sn = sstep(0.62, 0.72, fbm(u, v, 4, 4, 4, 43) + lump * 0.15);
+    const f = fbm(u, v, 3, 60, 60, 42), sn = sstep(0.73, 0.92, fbm(u, v, 4, 4, 4, 43) + lump * 0.08) * 0.22;
     o.h = 0.3 + lump * 0.6 + (f - 0.5) * 0.1 + sn * 0.1;
-    const a = (0.16 + tone * 0.12 + (f - 0.5) * 0.05) * (0.6 + lump * 0.4);
+    const a = (0.24 + tone * 0.14 + (f - 0.5) * 0.11) * (0.76 + lump * 0.24);
     o.r = lerp(a * 1.05, 0.9, sn); o.g = lerp(a, 0.92, sn); o.b = lerp(a * 0.95, 0.95, sn); o.rough = lerp(0.88, 0.7, sn); o.metal = 0;
   }, 2.4));
   add('rock', () => pbr(512, (u, v, o) => {
