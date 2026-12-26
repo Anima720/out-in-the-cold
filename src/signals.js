@@ -27,7 +27,21 @@ const dispatches = [
     pos:[3.879,.956,1.577], angle:2.7,
   },
 ];
-const reply='十七个人，到齐了。安雅嫌茶凉。她爸一口气喝了两壶。';
+function reply() {
+  const last=read('northLast');
+  if(last==='2')return '道岔站更正了名册。十七盏灯，十八个人。科利亚的名字写在一张车票上。';
+  if(last==='1')return '十七个人都到了。夜班长还守着十四号的频率，等科利亚回电。';
+  return '十七个人，到齐了。安雅没肯喝茶。她一直问司机，车上还有没有一个空位。';
+}
+export function northMenu() {
+  const resume=read('northStep'), seen=Number(read('northEndings'))&3;
+  const step={start:'道岔电箱',knock:'回敲暗号',choice:'门口的抉择',fuse:'泵房供电',escort1:'护送安雅',escort2:'护送两人'}[resume];
+  return `<section class="north-brief"><small>独立支线　/　07:46</small><h3>十四号道岔</h3>
+    <p>最后一班车已开走，雪下的暖气管又响了三声。接过夜班长的矿灯，去信号房找他的女儿。</p>
+    <div class="north-actions">${step&&resume!=='start'?`<button data-north="${resume}">继续 · ${step}</button>`:''}
+    <button data-north="start">${seen||step?'从头开始':'进入支线'}　›</button></div>
+    <small>${received?'已收到主线坐标 · 维修队提前抵达':'无需收齐电报 · 独立存档'}　/　结局 ${seen===3?2:seen?1:0} / 2</small></section>`;
+}
 const mask=Number(read('dispatches'));
 let found=Number.isInteger(mask)&&mask>=0&&mask<16?mask:0;
 let received=found===15 && read('rescue')==='1';
@@ -42,8 +56,8 @@ export function journal() {
     return `<li class="${have?'kept':''}"><div><time>${d.time}</time>${d.place}　/　${have?d.sender:'未收录'}</div>
       <p>${have?d.text:d.hint}</p></li>`;
   }).join('');
-  return `<div class="journal"><p>找出四台琥珀色的收信机。靠近后按 <kbd>B</kbd> 收录，随主线电报发出求救坐标。</p>
-    <ol>${log}</ol>${received?`<div class="reply"><b>08:17　北线回电</b>${reply}</div>`:found===15?'<p>坐标已附上。等你在雷达站按下发送键。</p>':''}</div>`;
+  return `<div class="journal">${northMenu()}<p>主线中靠近琥珀色收信机，按 <kbd>B</kbd> 收录电报。四封收齐后，在雷达站手动发送坐标，为救援队开路。</p>
+    <ol>${log}</ol>${received?`<div class="reply"><b>08:17　北线回电</b>${reply()}</div>`:found===15?'<p>坐标已附上。等你在雷达站按下发送键。</p>':''}</div>`;
 }
 
 // Keep the completion tied to the real send key. Choosing a chapter or skipping a film cannot create it.
@@ -52,9 +66,9 @@ export function sendCoordinates() {
   received=true; save('rescue',1);
 }
 export function rescueCard() {
-  if(!received) return '';
+  if(!received&&!read("northLast")) return '';
   playAccent(A,'ALLHOME');
-  return `<div class="reply"><b>留灯人　 /　 北线回电 　 08:17</b>${reply}</div>`;
+  return `<div class="reply"><b>留灯人　 /　 北线回电 　 08:17</b>${reply()}</div>`;
 }
 
 function makeRadio(i) {

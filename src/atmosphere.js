@@ -4,7 +4,7 @@ import { G, THREE } from './core.js';
 
 export const polarSky = `
 uniform vec3 top, bot, sunDir;
-uniform float uT, uFog, uPolar;
+uniform float uT, uFog, uPolar, uNight;
 varying vec3 vP;
 float hash(vec2 p) {
   vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
@@ -29,7 +29,22 @@ void main() {
   float n=cloud*.74+veil*.35;
   float cut=smoothstep(.35,.75,n);
   vec3 col=mix(bot,top,pow(min(h*2.2,1.),.8));
-  if(uPolar>0.) {
+  if(uNight>.5){
+    vec3 pole=normalize(vec3(-.35,.32,-.9));
+    float radius=length(d-pole);
+    float st=hash(floor(p*135.));
+    float veilWind=p.x*.67+sin(p.y*1.54+uT*.055)*.38+uT*.047;
+    float ribbons=pow(max(0.,1.-abs(d.y-.36-.1*sin(veilWind*3.6))*4.4),2.);
+    float striations=noise(vec2(veilWind*23.,d.y*2.1));
+    col=mix(bot,top,smoothstep(-.02,.32,h));
+    col+=smoothstep(.9988,1.,st)*.53*smoothstep(.12,.33,h);
+    col+=vec3(.035,.137,.117)*ribbons*(.59+.41*striations);
+    col+=vec3(.34,.48,.73)*(.12*exp(-radius*6.)+.35*exp(-radius*20.));
+    col+=vec3(1.87,2.12,2.22)*(.6+.48*noise(d.xz*140.))*(1.-smoothstep(.027,.029,radius));
+    col=mix(col,vec3(.091,.143,.201),smoothstep(.32,.72,n)*.7*smoothstep(.03,.17,h));
+    col+=vec3(.13,.045,.019)*exp(-h*12.)*pow(max(0.,-d.z),5.);
+    col=mix(bot,col,smoothstep(.0,.132,h));
+  } else if(uPolar>0.) {
     float bright=pow(sd,7.);
     float haze=exp(-abs(h-.09)*6.);
     vec3 warm=vec3(1.,.61,.32);

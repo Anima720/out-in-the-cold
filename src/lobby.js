@@ -100,7 +100,7 @@ export function showTitle(q, setQuality, begin) {
       ${last === null ? '' : nav('data-a="cont"', '继续行动', CHECKPOINT.get(last))}
       ${nav('data-p="new"', last === null ? '开始战役' : '新战役')}
       ${nav('data-p="chap"', '章节选择')}
-      ${nav('data-p="log"', '留灯人', countSignals()+' / 4')}
+      ${nav('data-p="log"', '留灯人', '支线任务')}
       ${nav('data-p="set"', '设置与按键')}
     </nav>
     <div class="m-note">MW3 非官方同人战役　 /　 中文字幕 · 配音已关闭</div>
@@ -109,6 +109,7 @@ export function showTitle(q, setQuality, begin) {
   ${panel('chap','章节选择',chapters,`<span class="chap-diff">${G.diff.name}</span>`)}
   ${panel('log','留灯人',journal(),`<span class="chap-diff">夜班电报　${countSignals()} / 4</span>`)}
   ${panel('set','设置与按键',settings(q))}`, {
+    '[data-north]': e => begin(8,e.currentTarget.dataset.north),
     '[data-p]': e => select(e.currentTarget.dataset.p), '[data-close]': closePanel,
     '[data-go]': e => { G.setDiff(e.currentTarget.dataset.go); begin(10); },
     '[data-a=cont]': () => begin(last), '.chap': e => begin(+e.currentTarget.dataset.k),

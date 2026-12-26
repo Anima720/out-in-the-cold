@@ -56,7 +56,7 @@ export function initWorld(canvas, Q) {
   // sky dome
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(0x39516e) }, bot: { value: W.fogColor.clone() }, sunDir: { value: new THREE.Vector3(.63, .36, -.84).normalize() }, uT: { value: 0 }, uFog: { value: 1 }, uPolar: { value: .32 } },
+    uniforms: { top: { value: new THREE.Color(0x39516e) }, bot: { value: W.fogColor.clone() }, sunDir: { value: new THREE.Vector3(.63, .36, -.84).normalize() }, uT: { value: 0 }, uFog: { value: 1 }, uPolar: { value: .32 }, uNight:{value:0} },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
     fragmentShader: polarSky,
   });
@@ -272,28 +272,64 @@ function makeMountains() {
   G.scene.add(W.mtn);
 }
 
-// low ground blizzard: drifting snow sheets skimming the surface
+// Windblown spindrift. Short, discontinuous, bent wakes dissolve before the camera
+// crosses a ridge. No infinite translucent sheets through walls or people's legs.
 function makeDrift() {
-  const tex = (() => {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d');
-    const r = mulberry32(5150);
-    for (let i = 0; i < 260; i++) {
-      const x = r() * 256, y = r() * 256, w = 6 + r() * 26, l = 40 + r() * 140;
-      const gr = g.createLinearGradient(x, y, x, y + l);
-      gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, `rgba(255,255,255,${0.05 + r() * 0.1})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = gr; g.fillRect(x - w / 2, y, w, l);
-      if (y + l > 256) { g.fillRect(x - w / 2, y - 256, w, l); }
-    }
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
-  })();
-  W.drift = [];
-  for (let i = 0; i < 3; i++) {
-    const m = indoorClip(new THREE.MeshBasicMaterial({ map: tex.clone(), transparent: true, depthWrite: false, opacity: 0.55 - i * 0.12, fog: true, color: 0xf4f7fb }));
-    m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping; m.map.repeat.set(3, 2); m.map.needsUpdate = true;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(160, 260).rotateX(-Math.PI / 2), m);
-    mesh.position.y = 0.15 + i * 0.45; mesh.renderOrder = 1;
-    G.scene.add(mesh); W.drift.push(mesh);
+  const r=mulberry32(5150), c=document.createElement('canvas');
+  c.width=256; c.height=96;
+  const ctx=c.getContext('2d');
+  for(let i=0;i<160;i++){
+    const x=(r()+r())*128, y=(r()+r())*48+7*Math.sin(x*.042);
+    ctx.save();ctx.translate(x,y);ctx.scale(9+30*r(),3+r()*13);
+    const g=ctx.createRadialGradient(0,0,0,0,0,1);
+    g.addColorStop(0,'rgba(255,255,255,.157)');g.addColorStop(1,'rgba(255,255,255,0)');
+    ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
   }
+  // Close the alpha at every edge, including the strip foot.
+  const im=ctx.getImageData(0,0,256,96);
+  for(let j=0;j<96;j++)for(let i=0;i<256;i++){
+    const a=Math.sin(j*Math.PI/95)*Math.sin(i*Math.PI/255);
+    im.data[4*(i+j*256)+3]*=Math.sqrt(Math.max(0,a));
+  }
+  ctx.putImageData(im,0,0);
+  const tex=new THREE.CanvasTexture(c);
+  const pos=[],uv=[],indices=[],root=[];
+  for(let i=0;i<146;i++){
+    const x=(r()-.5)*88,z=(r()-.5)*104,l=2.7+r()*9,h=.31+.93*r()**2;
+    const dx=.63+r()*.36,dz=Math.sqrt(1-dx*dx)*(i%2?1:-1);
+    const index=pos.length/3;
+    for(let k=0;k<=6;k++) {
+      const t=k/6,along=(t-.5)*l,curve=Math.sin(Math.PI*t+.7*i)*.93;
+      for(let v=0;v<2;v++){
+        const bend=curve+v*.53;
+        pos.push(along*dx-dz*bend,v*h*(.77+.3*Math.cos(t*5+i))-.07,along*dz+dx*bend);
+        uv.push(t,v);root.push(x,z,.7+(i%8)*.06);
+      }
+      if(k){const n=index+2*k;indices.push(n-2,n-1,n,n,n-1,n+1);}
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geo.setAttribute('root',new THREE.Float32BufferAttribute(root,3));
+  geo.setIndex(indices);
+  const flow=new THREE.Vector2();
+  const m=new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,opacity:.37,
+    fog:true,color:0xdce7f3,side:THREE.DoubleSide,forceSinglePass:true});
+  m.onBeforeCompile=sh=>{
+    sh.uniforms.flow={value:flow};
+    sh.vertexShader='attribute vec3 root;uniform vec2 flow;varying float wake;\n'+sh.vertexShader
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        vec2 size=vec2(88.,104.);
+        vec2 centre=mod(root.xy+flow*vec2(root.z,1.)-cameraPosition.xz+size*.5,size)-size*.5;
+        transformed.xz+=centre+cameraPosition.xz;
+        wake=(1.-smoothstep(30.,42.,length(centre)))*smoothstep(1.5,7.,distance(transformed.xz,cameraPosition.xz));`);
+    sh.fragmentShader='varying float wake;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.a*=wake;');
+  };
+  m.customProgramCacheKey=()=>'spindrift';
+  indoorClip(m);
+  const d=new THREE.Mesh(geo,m);d.frustumCulled=false;d.renderOrder=1;d.userData.flow=flow;
+  G.scene.add(d);W.drift=[d];
 }
 
 // ---------- chunked terrain ----------
@@ -629,13 +665,15 @@ export function updateWorld(dt) {
   W.sky.position.copy(cam.position);
   W.sky.material.uniforms.uT.value += dt;
   const fogK = clamp((W.fogDensity - 0.003) / 0.009, 0, 1);
+  W.sky.material.uniforms.uNight.value = G.lvl===8?1:0;
   W.sky.material.uniforms.uPolar.value = G.state === 'cine' || G.state === 'end' ? 0 : G.lvl === 3 ? .94 : G.lvl === 5 ? .55 : .32;
   W.sky.material.uniforms.uFog.value = 0.55 + fogK * 0.45;
   if (W.mtn) { W.mtn.position.set(cam.position.x, 0, cam.position.z); W.mtn.material.uniforms.vis.value = 0.86 - fogK * 0.33; }
-  if (W.drift) for (let i = 0; i < W.drift.length; i++) {
-    const d = W.drift[i]; d.position.x = cam.position.x; d.position.z = cam.position.z;
-    const mp = d.material.map; mp.offset.x -= dt * (0.05 + i * 0.03); mp.offset.y -= dt * ((G.v + 4) / 130) * (1 + i * 0.15);
-    d.material.opacity = (0.42 - i * 0.15) * (0.4 + fogK * 0.6); // ankle-high sheets strongest; legs stay readable
+  if (W.drift) for (const d of W.drift) {
+    const flow=d.userData.flow;
+    flow.x+=dt*(W.snowWind.x*.6+1.6);flow.y+=dt*(G.v+1.7);
+    d.material.opacity=(.28+fogK*.17)*(G.north ? .55 : 1);
+    d.material.color.set(G.north?0x9caec3:0xdce7f3);
   }
   IN.cam = IN.boxes.length ? indoorAt(cam.position) : 0;
   // shadow follows camera

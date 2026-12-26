@@ -4,7 +4,7 @@ import { THREE, G } from './core.js';
 import { PP } from './post.js';
 
 let badge, note, job, ready;
-const labels = {1:'矿井深处',3:'主井提升机',2:'运矿支线',5:'废弃雷达站'};
+const labels = {1:'矿井深处',3:'主井提升机',2:'运矿支线',5:'废弃雷达站',8:'北线 · 十四号道岔'};
 const resources = ['map','roughnessMap','metalnessMap','aoMap','normalMap','emissiveMap','alphaMap','bumpMap'];
 const uploaded = new WeakMap();
 const screen = new THREE.Scene(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2,2));

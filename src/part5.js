@@ -734,7 +734,8 @@ function finalCard() {
     <div class="m-stats"><div><span>用时</span><b>${Math.floor(time / 60)}:${String(time % 60).padStart(2, '0')}</b></div><div><span>击毙</span><b>${st.kills}</b></div><div><span>命中率</span><b>${acc}%</b></div><div><span>阵亡</span><b>${st.deaths}</b></div></div>
     ${rescueCard()}
     <p class="m-note">故事接《使命召唤：现代战争 3》的「尘归尘」。</p>
-    <div class="m-actions"><button class="btn primary" data-a="again">重新开始战役</button><button class="btn" data-a="menu">返回标题</button></div></div>`, {
+    <div class="m-actions"><button class="btn primary" data-a="again">重新开始战役</button><button class="btn" data-a="north">留灯人 · 进入支线</button><button class="btn" data-a="menu">返回标题</button></div></div>`, {
+    '[data-a=north]': () => G.onRetry(8),
     '[data-a=again]': () => G.onRetry && G.onRetry(10),
     '[data-a=menu]': () => G.showTitle(),
   });

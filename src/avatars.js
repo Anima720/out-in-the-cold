@@ -8,6 +8,8 @@
 import { G, THREE, clamp, smooth, yawOf, angDiff, fwdYaw, rightYaw, UP } from './core.js';
 import { indoor } from './indoor.js';
 import { Builder } from './geom.js';
+import { fabricMaps } from './fabric.js';
+import { workLayer, rescueGear } from './rescue-gear.js';
 import { TX } from './mats.js';
 
 export const AV = { ready: false, models: {}, mats: {}, live: new Set() };
@@ -30,7 +32,11 @@ const BULK = { jugg: 1.22 };  // juggernauts are padded out: torso and limbs sca
 PAL.gr = { c: [[0.05, 0.058, 0.036], [0.135, 0.15, 0.09], [0.3, 0.3, 0.2]], lo: 0.06, hi: 0.42, leather: 1, bal: null };     // greener woodland
 PAL.pr = { c: [[0.062, 0.06, 0.044], [0.1, 0.098, 0.07], [0.16, 0.152, 0.11]], lo: 0.06, hi: 0.42, leather: 0.8, bal: null }; // plain field jacket
 PAL.yu = { c: [[0.045, 0.05, 0.045], [0.11, 0.12, 0.105], [0.235, 0.245, 0.215]], lo: 0.06, hi: 0.42, leather: 0.7, bal: null }; // grey-green flora
+PAL.amber={c:[[.254,.054,.015],[.301,.069,.024],[.357,.084,.031]],leather:.42,bal:[.048,.044,.041],work:true};
+PAL.slate={c:[[.024,.083,.098],[.031,.118,.143],[.04,.15,.166]],leather:.44,bal:[.03,.032,.03],work:true};
 const LOOK = {
+  ANYA: {pal:'amber',acc:'miner',bulk:.92},
+  KOLYA: {pal:'slate',acc:'shaft'},
   TRUCK: { bulk: 1.08, acc: 'gaiter' },
   GRINCH: { pal: 'gr', acc: 'shemagh' },
   PRICE: { pal: 'pr', acc: 'beanie', squash: [1.688, 0.122] },
@@ -129,6 +135,10 @@ function material(model, fac) {
     uBal: { value: new THREE.Vector4(...(p.bal || [0, 0, 0]), p.bal ? 1 : 0) }, uTint: { value: new THREE.Vector4(...tint, p.c ? 1 : 0) } };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
+    if(p.work){
+      sh.vertexShader='varying vec3 vGarment;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvGarment=position;');
+      sh.fragmentShader='varying vec3 vGarment;\n'+sh.fragmentShader;
+    }
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uC0, uC1, uC2; uniform vec2 uLoHi; uniform float uLeather; uniform vec4 uBal, uTint;')
       .replace('#include <map_fragment>', `#include <map_fragment>
 #ifdef USE_ROUGHNESSMAP
@@ -139,8 +149,15 @@ function material(model, fac) {
   float isC = smoothstep(0.6, 0.85, cm), isL = smoothstep(0.25, 0.4, cm) * (1.0 - isC);
   diffuseColor.rgb = mix(diffuseColor.rgb, camo, isC * uTint.a) * mix(1.0, uLeather, isL) * mix(uTint.rgb, vec3(1.0), smoothstep(0.35, 0.7, mk.b)); }
 #endif`);
+    if(p.work) sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      float mid=smoothstep(.06,.5,dot(diffuseColor.rgb,vec3(.2,.7,.1)));
+      float arms=smoothstep(.87,1.05,vGarment.y)*smoothstep(.19,.255,abs(vGarment.x));
+      float glove=smoothstep(.538,.587,abs(vGarment.x));
+      vec3 base=mix(vec3(.046,.058,.067),uC1,arms*(1.-glove));
+      diffuseColor.rgb=base*(.63+.57*mid);
+      roughnessFactor=.84;`);
   };
-  m.customProgramCacheKey = () => 'avatar1';
+  m.customProgramCacheKey = () => p.work?'crew-coat':'avatar1';
   indoor(m);
   return (AV.mats[key] = m);
 }
@@ -163,6 +180,17 @@ function squashBrim(model, [y0, z0]) { // fold a cap's brim back onto the forehe
   }
   p.needsUpdate = true; model.squashed = true;
 }
+let crewCloth;
+function crewMat(){
+  if(!crewCloth){
+    const mats=fabricMaps(),map=mats.map.clone(),normalMap=mats.normalMap.clone();
+    map.repeat.set(7,7);normalMap.repeat.set(7,7);map.needsUpdate=normalMap.needsUpdate=true;
+    crewCloth=new THREE.MeshStandardMaterial({map,normalMap,normalScale:new THREE.Vector2(.32,.32),
+      vertexColors:true,side:THREE.DoubleSide,roughness:.78,envMapIntensity:.85});
+    indoor(crewCloth);
+  }
+  return crewCloth;
+}
 let ACCM = null;
 function accMat() {
   if (ACCM) return ACCM;
@@ -181,7 +209,9 @@ function accessory(kind) {
   const ring = (y, R, t, col, sx = 1.18, sz = 1, rx = 0, z = 0) => b.add(new THREE.TorusGeometry(R, t, 8, 22), 'n', C(col), mat(0, y, z, Math.PI / 2 + rx, 0, 0, sx, sz, 1));
   const dome = (y, r, sy, sz, col, theta, rx, z = 0.008, key = 'h') => b.add(new THREE.SphereGeometry(r, 20, 12, 0, Math.PI * 2, 0, Math.PI * theta), key, C(col), mat(0, y, z, rx, 0, 0, 1, sy, sz));
   const band = (y, r, h, sz, col, rx, z = 0.008) => b.add(new THREE.CylinderGeometry(r, r * 1.01, h, 22, 1, true), 'h', C(col), mat(0, y, z, rx, 0, 0, 1, 1, sz));
-  if (kind === 'beanie') {       // knit watch cap, cuff turned up, charcoal
+  if(kind==='miner'||kind==='shaft'){
+    rescueGear(b,kind==='miner');
+  } else if (kind === 'beanie') {       // knit watch cap, cuff turned up, charcoal
     dome(1.735, 0.11, 1.16, 1.24, 0x34363a, 0.6, -0.16);
     band(1.722, 0.113, 0.05, 1.22, 0x2c2e31, -0.16);
     b.cyl(0, 1.858, -0.004, 0.012, 0.03, 0.024, 'h', C(0x34363a), -0.16, 0, 0, 8);
@@ -201,10 +231,20 @@ function accessory(kind) {
     b.add(new THREE.ConeGeometry(0.085, 0.13, 4, 1), 'n', C(0x8c7b5c), mat(0, 1.45, 0.112, Math.PI, Math.PI / 4, 0, 0.8, 0.85, 0.2));
   }
   const parts = [];
-  for (const key of ['h', 'n']) {
+  const extra={lu:B.LU,ru:B.RU,lf:B.LF,rf:B.RF,lk:B.LK,rk:B.RK};
+  for (const key of ['h', 'n', 'coat',...Object.keys(extra)]) {
     const g = b.geometry(key); if (!g) continue;
     const n = g.attributes.position.count, si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4);
     for (let i = 0; i < n; i++) {
+      if(extra[key]) {si[i*4]=extra[key];sw[i*4]=255;continue;}
+      if(key==='coat'){
+        const y=g.attributes.position.getY(i);
+        const segment=y<1.015?0:y<1.168?1:2;
+        const joints=[.895,1.015,1.168,1.321];
+        const w=clamp((y-joints[segment])/(joints[segment+1]-joints[segment]),0,1);
+        si[i*4]=segment;si[i*4+1]=segment+1;sw[i*4+1]=Math.round(w*255);sw[i*4]=255-sw[i*4+1];
+        continue;
+      }
       if (key === 'h') { si[i * 4] = B.H; sw[i * 4] = 255; continue; }
       const w = clamp((g.attributes.position.getY(i) - 1.47) / 0.07, 0, 1);       // neck above the collar, chest below
       si[i * 4] = B.N; si[i * 4 + 1] = B.S2; sw[i * 4] = Math.round(w * 255); sw[i * 4 + 1] = 255 - sw[i * 4];
@@ -216,7 +256,7 @@ function accessory(kind) {
   const g = parts.length > 1 ? mergeG(parts) : parts[0], P = g.attributes.position, N = g.attributes.normal, Cc = g.attributes.color;
   for (let i = 0; i < P.count; i++) {
     const h = Math.sin(P.getX(i) * 412.1 + P.getY(i) * 289.3 + P.getZ(i) * 517.7) * 43758.5453, r = h - Math.floor(h);
-    const d = (r - 0.5) * (kind === 'ushanka' ? 0.008 : 0.003);
+    const d = (r - 0.5) * (kind === 'ushanka' ? 0.008 : (kind==='miner'||kind==='shaft') ? .00055 : .003);
     P.setXYZ(i, P.getX(i) + N.getX(i) * d, P.getY(i) + N.getY(i) * d, P.getZ(i) + N.getZ(i) * d);
     const k = 0.9 + r * 0.2; Cc.setXYZ(i, Cc.getX(i) * k, Cc.getY(i) * k, Cc.getZ(i) * k);
   }
@@ -243,12 +283,12 @@ export function makeAvatar(variant, fac, name) {
   if (lk.squash && !model.squashed) squashBrim(model, lk.squash);
   const bones = model.inv.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; });
   const sk = new THREE.Skeleton(bones, model.inv);
-  const mesh = new THREE.SkinnedMesh(model.g, material(model, lk.pal || fac));
+  const mesh = new THREE.SkinnedMesh(PAL[lk.pal]?.work?workLayer(model):model.g, material(model, lk.pal || fac));
   mesh.bind(sk, new THREE.Matrix4());
   mesh.castShadow = true; mesh.receiveShadow = true;
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1.3);
   if (lk.acc) { // headgear / neckwear: its own skinned mesh on the same skeleton, a child so it hides and goes with the body
-    const am = new THREE.SkinnedMesh(accessory(lk.acc), accMat());
+    const am = new THREE.SkinnedMesh(accessory(lk.acc), PAL[lk.pal]?.work?crewMat():accMat());
     am.bind(sk, new THREE.Matrix4()); am.castShadow = true; am.receiveShadow = true;
     am.boundingSphere = mesh.boundingSphere; am.frustumCulled = false;
     mesh.add(am);
@@ -463,6 +503,10 @@ function solve(av, h, dt, st) {
     for (const sd of [0, 1]) {
       const T = sd ? B.RT : B.LT, K = sd ? B.RK : B.LK, Af = sd ? B.RA : B.LA, l1 = sd ? m.len.thR : m.len.thL, l2 = sd ? m.len.shR : m.len.shL;
       _jT.copy(P[Af]); _jT.y += drop;
+      if(h.climbLift){
+        const lift=Math.max(0,h.climbLift*(sd?-1:1));
+        _jT.y+=lift; _jT.addScaledVector(_cf,.053+lift*.59);
+      }
       const kd = _pole.subVectors(P[K], P[T]); kd.addScaledVector(_v.subVectors(P[Af], P[T]).normalize(), -kd.dot(_v)); kd.addScaledVector(_cf, 0.3).normalize();
       ik2(P[T], _jT, l1, l2, kd, _jE, _jH);
       const kref = R.tA.copy(kd);

@@ -145,3 +145,13 @@
 .staging small { font-size:12px; letter-spacing:.16em; color:#b2c8cf; }
 @media(prefers-reduced-motion:reduce) { .staging i::after { animation:none; } }
 .frame-meter { position:fixed; z-index:42; right:12px; top:12px; padding:.53em .8em; border-left:2px solid #b5d6be; color:#effffc; background:#081211cc; font:600 clamp(11px,1.1vw,14px)/1.3 Consolas,monospace; white-space:pre; pointer-events:none; }
+
+.north-brief { border-left:3px solid #ef9157; padding:1em 1.2em; margin:0 0 1.2em; background:linear-gradient(120deg,#71452a42,#39515a3d); }
+.north-brief h3 { font-size:1.65em; margin:.2em 0 .4em; color:#fff7dd; letter-spacing:.12em; }
+.north-brief small { color:#e8cbab; letter-spacing:.06em; }
+.north-actions { display:flex; gap:.5em; margin:.88em 0 .56em; flex-wrap:wrap; }
+.north-actions button { background:#111d26; border:1px solid #839aa0; padding:.6em 1.05em; color:#d6e4ee; font-family:inherit; font-weight:700; font-size:.95em; cursor:pointer; }
+.north-actions button:first-child { color:#161714; background:#ffbb79; border-color:#ffbb79; }
+.north-actions button:hover, .north-actions button:focus-visible { background:#ffedd6; color:#10202a; }
+.winter-end p,.winter-end blockquote { width:min(100%,39em); margin:1.4em auto; line-height:1.9; font-size:clamp(15px,2.2vh,21px); color:#c8d8e2; }
+.winter-end blockquote { color:#f8bd81; }

@@ -27,6 +27,7 @@ import './part5.js';
 import { updatePickups, clearPickups } from './pickups.js';
 import { updateCine } from './cine.js';
 import './cave.js';
+import { NORTH, startNorth, leaveNorth } from './north.js';
 import { updateCrowd } from './crowd.js';
 import { showTitle, settings, bindSettings, applyPrefs, closePanel, updateTitle } from './lobby.js';
 
@@ -53,7 +54,7 @@ async function boot() {
   initHUD();
   addEventListener('resize', applyRes);
   G.onLockChange = (locked) => { if (!locked && G.state === 'play' && !G.paused && !input.lockFailed) pause(true); };
-  G.onRetry = (k) => { HUD.hideMenu(); begin(k); };
+  G.onRetry = (k, step) => { HUD.hideMenu(); begin(k, step); };
   G.saveCk = (k) => { if (window.__ready && CHECKPOINT.has(k)) save('ck', k); };
   G.showTitle = goHome;
   if (params.god) P.god = true;
@@ -61,7 +62,7 @@ async function boot() {
   window.__THREE = THREE; window.__M = M;
   if (params.profile) window.__profile = { PP, W, setQuality, applyRes };
   window.__sim = (sec, step = 1 / 60) => { for (let t = 0; t < sec; t += step) { G.real += step; tick(step, false); } };
-  window.__begin = (k) => begin(k);
+  window.__begin = (k,step) => begin(k,step);
   window.__P = P; window.__input = input; window.__T = T; window.__gorge = gorge; window.__WP = WP; window.__NADES = NADES;
   window.__loadVO = loadVO;
   G.clearDrops = clearPickups;
@@ -75,7 +76,7 @@ async function boot() {
   document.getElementById('boot').classList.add('done');
   requestAnimationFrame(frame);
   window.__ready = true;
-  if (params.autostart) begin(CHECKPOINT.has(+params.ck) ? +params.ck : 0);
+  if (params.autostart) begin(CHECKPOINT.has(+params.ck)||+params.ck===NORTH ? +params.ck : 0);
 }
 
 function setQuality(name) {
@@ -98,7 +99,7 @@ function setQuality(name) {
 }
 
 function goHome() {
-  invalidateStage();
+  invalidateStage(); leaveNorth();
   G.state = 'title'; G.paused = false; input.enabled = false; clearInput();
   if (document.pointerLockElement) document.exitPointerLock();
   if (G.cineRestore) G.cineRestore();
@@ -112,7 +113,7 @@ function pause(on) {
   if (on) {
     G.paused = true; suspendAudio();
     if (document.pointerLockElement) document.exitPointerLock();
-    HUD.showMenu('pause', `<div class="m-card pause-card"><div class="m-eyebrow">${CHECKPOINT.get(D.ck)}</div><div class="m-h">行动暂停</div>
+    HUD.showMenu('pause', `<div class="m-card pause-card"><div class="m-eyebrow">${D.ck===NORTH?'留灯人 · 十四号道岔':CHECKPOINT.get(D.ck)}</div><div class="m-h">行动暂停</div>
       <div class="m-actions"><button class="btn primary" data-a="resume">继续游戏</button><button class="btn" data-a="restart">重试检查点</button><button class="btn" data-a="home">返回标题</button></div>
       ${settings(Q.name)}</div>`, {
       '[data-a=resume]': () => pause(false),
@@ -130,8 +131,9 @@ function startAmbience() {
   A.windLoop = loop('wind', { vol: 0 });
 }
 
-function begin(k) {
-  if (!CHECKPOINT.has(k)) return;
+function begin(k,step) {
+  if (!CHECKPOINT.has(k)&&k!==NORTH) return;
+  leaveNorth();
   clearInput();
   if (G.cineRestore) G.cineRestore();
   if (!A.ctx) { if (initAudio()) { startAmbience(); loadAllVO(window.__VO).then((n) => { window.__voLoaded = n; }); loadMusic(window.__MUSIC).then((n) => { window.__musicLoaded = n; }); loadSFX(window.__SFX).then((n) => { window.__sfxLoaded = n; }); } }
@@ -140,7 +142,7 @@ function begin(k) {
   requestLock(canvas);
   input.enabled = true;
   HUD.hideMenu();
-  startCheckpoint(k);
+  if (k===NORTH) startNorth(step); else startCheckpoint(k);
   if (A.on) play('ui', { vol: 0.5, rev: 0 });
 }
 
@@ -189,7 +191,7 @@ function tick(rdt, render) {
     updateCrowd(dt);
     updateHumans(dt);
     updatePickups();
-    updateSignal(dt,P,WP,WDEF,!G.watch && !(G.lvl===5 && D.p5?.ph==='finale'));
+    updateSignal(dt,P,WP,WDEF,!G.north && !(G.lvl===5 && D.p5?.ph==='finale'));
     updateFX(dt);
     ambience(dt);
   } else if (G.state === 'cine') {
