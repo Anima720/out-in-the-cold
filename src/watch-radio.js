@@ -33,7 +33,7 @@ function channel(){
     if(current&&(t>current.until||current.h?.alive===false||current.h?.removed))clear();
   }
   function dispose(){clear();root.remove();}
-  return {speak,update,dispose,get current(){return current;}};
+  return {speak,clear,update,dispose,get current(){return current;}};
 }
 export function deckRadio(){
   const net=channel();
@@ -94,7 +94,7 @@ function resolve(s,event,info){
 
 export function watchRadio(s){
   const net=channel(),cool=new Map(),pending=[];
-  let stopped=false,clock=0,latest=null,count=0,warning=null,warningUntil=0;
+  let stopped=false,clock=0,latest=null,playing=null,count=0,warning=null,warningUntil=0;
   function warn(text){
     if(!warning){
       warning=document.createElement('div');warning.className='watch-warning';
@@ -102,8 +102,8 @@ export function watchRadio(s){
     }
     warning.textContent=text;warningUntil=clock+3.8;
   }
-  function valid(c){
-    if(stopped||s.phase==='dead'||c.expires<clock)return false;
+  function valid(c,started=false){
+    if(stopped||s.phase==='dead'||(!started&&c.expires<clock))return false;
     if(c.h&&(!c.h.alive||c.h.removed||c.h.hidden||c.h.sit||G.sortie))return false;
     if(c.event.startsWith('hostile-'))return s.hostiles.active.some(v=>v.id===c.info.id&&v.active);
     switch(c.event){
@@ -137,6 +137,12 @@ export function watchRadio(s){
   function update(dt){
     if(stopped||dt<=0)return;
     clock+=dt;net.update(clock);
+    // A skipped ascent, immediate recall or a destroyed escort invalidates
+    // its previous instructions even while that line is playing. Other
+    // warnings can finish their sentence after their queue lifetime ends.
+    if(net.current && playing && (playing.h||playing.event.startsWith('air-')||
+       playing.event.startsWith('helo-')) && !valid(playing,true))net.clear();
+    if(!net.current)playing=null;
     if(warning&&clock>=warningUntil){warning.remove();warning=null;}
     for(let i=pending.length-1;i>=0;i--)if(!valid(pending[i]))pending.splice(i,1);
     const cue=pending[0];
@@ -148,7 +154,7 @@ export function watchRadio(s){
     }
     pending.shift();
     net.speak(cue.id,clock,cue.priority,cue.h);
-    cool.set(cue.id,clock+cue.gap);latest=cue.id;count++;
+    playing=cue;cool.set(cue.id,clock+cue.gap);latest=cue.id;count++;
   }
   function dispose(){
     if(stopped)return;

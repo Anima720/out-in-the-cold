@@ -133,7 +133,8 @@ function launch(r, vm, key) {
       // Adjacent track cells start behind the fog. Junction traffic and
       // the aircraft stay hidden until the signal, in the same chapter.
       if(W.root.visible)W.root.traverse(visit);
-      G.survival?.flightRig?.landscape.traverse(visit);
+      G.survival?.flightRig?.traverse(visit);
+      G.survival?.wing?.traverse?.(visit);
       if (G.lvl === 2 || G.lvl === 5 || G.lvl === 40) sledMesh().traverse(visit);
       G.coldRoad?.warmPursuit?.(visit);
       if(G.north?.zone==='rail'){

@@ -123,11 +123,11 @@ function riverMaterial(cracks){
       skyField:W.sky.material.uniforms.lattice,rimFog:{value:W.fogColor},
       zenith:W.sky.material.uniforms.top,
     });
-    sh.vertexShader='attribute vec4 river; varying vec4 vRiver; varying vec2 vRun;\n'+sh.vertexShader
+    sh.vertexShader='attribute vec4 river; attribute float shelter; varying vec4 vRiver; varying vec3 vRun;\n'+sh.vertexShader
       .replace('#include <begin_vertex>',`#include <begin_vertex>
-        vRun=vec2(position.x,-position.z);vRiver=river;`);
+        vRun=vec3(position.x,-position.z,shelter);vRiver=river;`);
     sh.fragmentShader=`
-      varying vec4 vRiver; varying vec2 vRun;
+      varying vec4 vRiver; varying vec3 vRun;
       uniform sampler2D iceBreak,snowGrain,skyField;
       uniform vec3 rimFog,zenith;
       ${fieldGradient}
@@ -138,7 +138,7 @@ function riverMaterial(cracks){
       .replace('#include <map_fragment>',`#include <map_fragment>
         // The ski cuts, old double tracks, snow and ice are one surface.
         // No decals competing for depth at a grazing angle.
-        vec2 p=vRun;
+        vec2 p=vRun.xy;
         vec3 bank=fieldSlope(skyField,p*vec2(.17,.079));
         vec3 drift=fieldSlope(skyField,mat2(.71,-.23,.18,.096)*p+bank.x*.68);
         vec2 broken=p*vec2(.044,.037)+vec2(bank.x*.044,drift.x*.007);
@@ -202,7 +202,8 @@ function riverMaterial(cracks){
         // strip of pure white beside the gun sight.
         vec3 iceSun=reflectedLight.directSpecular;
         float peak=max(max(iceSun.r,iceSun.g),iceSun.b);
-        outgoingLight-=iceSun*(1.-1./(1.+.91*max(0.,peak-.29)));
+        outgoingLight-=reflectedLight.directDiffuse*vRun.z;
+        outgoingLight-=iceSun*(1.-(1.-vRun.z)/(1.+.91*max(0.,peak-.29)));
         outgoingLight=mix(outgoingLight,sky*vRiver.w,.51*reflection);
         #include <opaque_fragment>`);
   };
@@ -353,6 +354,28 @@ function landscape(group,materials){
     const y0=p[k*3+1],y1=p[(k+1)*3+1],y2=p[(k+banks)*3+1],y3=p[(k+banks+1)*3+1];
     return t+v<1?y0+(y1-y0)*t+(y2-y0)*v:y3+(y2-y3)*(1-t)+(y1-y3)*(1-v);
   }
+  // Trace the real bank profile at construction. Both icefalls are part
+  // of the same cliff and its shadow extends well past the 52 m moving
+  // shadow map. The slope mask is interpolated over the existing ice
+  // strip so a detached rectangular shadow never races along the truck.
+  const shelter=new Uint8Array(count*riverWidth),sun=W.sunDir;
+  if(sun?.x>.1){
+    const dy=sun.y/sun.x,along=-sun.z/sun.x;
+    for(let j=0;j<count;j++){
+      const d=START+j*STEP;
+      const gorge=belt(d,920,1060,1640,1740);
+      if(!gorge)continue;
+      for(let i=0;i<riverWidth;i++){
+        const k=j*riverWidth+i,x=ice.points[3*k];
+        let horizon=-6;
+        for(let u=6;u<=70&&horizon<9;u+=4){
+          horizon=max(horizon,height(x+u,d+along*u)-u*dy);
+        }
+        shelter[k]=Math.round(161*gorge*ramp(-3,9,horizon));
+      }
+    }
+  }
+  ice.g.setAttribute('shelter',new T.BufferAttribute(shelter,1,true));
   function window(a,b){
     const lo=clamp(Math.floor((a-START)/STEP),0,count-1);
     const hi=clamp(Math.ceil((b-START)/STEP),lo,count-1);
@@ -420,9 +443,12 @@ function populate(terrain,start){
       // into the rock and run the longest axis parallel to the cliff.
       const slope=abs(ground(x+side,d)-ground(x-side,d))*.5;
       const ledge=ramp(.39,1.31,slope);
-      rocks.push(mat4(x+side*.46*s*ledge,y-(.27+.11*ledge)*s,-d,
+      // Embed detached-looking rounded boulders farther into sheer walls.
+      // Retain the low talus apron and long shelves catching the sun.
+      const steep=ledge*ramp(3,12,y);
+      rocks.push(mat4(x+side*(.46*ledge+.22*steep)*s,y-(.27+.11*ledge+.12*steep)*s,-d,
         random()*.24,(random()-.5)*lerp(TAU,.42,ledge),(random()-.5)*.25,
-        s*(1-.24*ledge),s*(.76+.66*random())*(1-.43*ledge),s*(1+.59*ledge)));
+        s*(1-.24*ledge),s*(.76+.66*random())*(1-.43*ledge),s*(1+.59*ledge+.34*steep)));
     }
     for(let i=0;i<18;i++){
       const d=start+CELL*random(),p=profile(d,side),u=.28+random()**2*7;
@@ -482,6 +508,10 @@ function enamel(){
 function finishes(fractures,plates){
   return {
     river:riverMaterial(fractures),bank:bankMaterial(),
+    haze:new T.MeshBasicMaterial({
+      name:'Valley mist',color:W.fogColor,vertexColors:true,transparent:true,
+      depthWrite:false,fog:false,side:T.DoubleSide,forceSinglePass:true,
+    }),
     shell:new T.MeshStandardMaterial({
       name:'Riverside steel and enamel',vertexColors:true,roughness:.7,metalness:.16,
       map:M.pWhite.map,normalMap:M.pWhite.normalMap,normalScale:new T.Vector2(.48,.48),
@@ -526,7 +556,7 @@ class Works extends Panels {
       g.setIndex(b.idx);g.computeBoundingSphere();
       const mesh=new T.Mesh(g,mats[key]);
       mesh.name=group.name+' / '+key;
-      mesh.castShadow=key==='shell'||key==='ice';
+      mesh.castShadow=key==='shell'||key==='ice'&&!this.bankShadow;
       mesh.receiveShadow=key!=='light';
       group.add(mesh);
     }
@@ -809,6 +839,7 @@ function viaduct(b){
 // pillars. Invert the bank profile at a given elevation, then grow lobes
 // of ice over that surface. The outside of each sheet recedes into rock.
 function cascade(b,terrain,d,side,span){
+  b.bankShadow=true;
   const rand=mulberry32(1683+d),batch=b.bucket('ice'),phase=rand()*TAU;
   const depth=(x,y)=>{
     let lo=15.8,hi=57;
@@ -987,6 +1018,29 @@ function relay(b,top){
   }
 }
 
+// At low elevation, mist covers the base of the two passes. Beyond the
+// last terrain row the warm lower sky would otherwise show as a hard edge
+// beneath distant trees. Keep this band behind both draw distances.
+function valleyMist(material){
+  const g=new T.BufferGeometry(),xyz=[],rgba=[],indices=[];
+  for(const side of sides){
+    const base=xyz.length/3;
+    for(const [y,a] of [[-10,1],[6,1],[15,.68],[29,.17],[38,0]]){
+      const n=xyz.length/3;
+      for(const x of [-215,215]){
+        xyz.push(x,y,side*436);rgba.push(1,1,1,a);
+      }
+      if(n!==base)indices.push(n-2,n-1,n,n,n-1,n+1);
+    }
+  }
+  g.setIndex(indices);
+  g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(rgba,4));
+  const band=new T.Mesh(g,material);
+  band.name='Reservoir mist';band.renderOrder=-8;
+  return band;
+}
+
 // Keep the original placements for collision and for recovery to native
 // resolution. On a GPU-limited frame the frost hides the small shoreline
 // stones first. The large outcrops remain visible across the reservoir.
@@ -1039,7 +1093,8 @@ export function buildIceValley(root){
     site('Pressure ice',s,0,0,CELL+3,b=>shoreline(b,s));
   }
   const forest=trackForest(chunks,W.geo,W.mat);
-  route.add(forest);
+  const mist=valleyMist(materials.haze);
+  route.add(forest,mist);
   electricity(terrain,materials,put,wires);
   site('Winch landing',84,26,-H,12,landing);
   site('Western spillway',540,-26,H,35,sluice);
@@ -1069,6 +1124,7 @@ export function buildIceValley(root){
   function update(distance,dt=0){
     if(disposed)return;
     route.position.z=distance;
+    mist.position.z=-distance;
     const light=DYN.enabled&&DYN.s<.97;
     const range=clamp((light?2.22:2.75)/(W.fogDensity||.008),176,475);
     const lo=distance-range,hi=distance+range;

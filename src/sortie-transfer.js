@@ -13,7 +13,9 @@ export function transfer(mode){
   const camera=G.camera,anchor=camera.position.clone(),origin=camera.quaternion.clone();
   const oldFov=camera.fov,near=camera.near,airFog=mode===9?.00064:.00255;
   const point=V3(),delta=V3();
-  const clouds=crossingClouds(mode,G.renderQuality||'medium');
+  const shared=G.survival?.flightRig?.clouds;
+  const clouds=shared||crossingClouds(mode,G.renderQuality||'medium');
+  shared?.reset(mode);
   const overlay=document.createElement('div');
   overlay.className='watch-transfer';
   overlay.innerHTML=`<div class="transfer-tape"><small></small><strong></strong><i></i></div>
@@ -86,6 +88,10 @@ export function transfer(mode){
     clouds.update(1,returning,0);overlay.hidden=true;
     W.fogDensity=G.scene.fog.density=airFog;
   }
-  function dispose(){overlay.remove();clouds.dispose();}
+  function dispose(){
+    overlay.remove();
+    if(shared){clouds.pause(false);clouds.update(1,true,0);}
+    else clouds.dispose();
+  }
   return {start,update,hide,dispose,get airborne(){return airborne;},render:clouds.render,pause:clouds.pause};
 }

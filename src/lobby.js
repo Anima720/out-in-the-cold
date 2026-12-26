@@ -101,7 +101,7 @@ function challengeBrief() {
       <div><small>击杀</small><b>${kills}</b></div><div><small>坚守时间</small><b>${clock}</b></div></div>
     <p>击杀敌人和守住每一波都能赚取经费。留在雷达站周围 48 米内，阵亡或脱离防区 10 秒即结束挑战。</p>
     <div class="watch-keys">
-      <div><kbd>B</kbd>暂停整备，购买弹药、护甲和支援</div>
+      <div><kbd>B</kbd>战地商店　<kbd>J</kbd>挖掩体　<kbd>K</kbd>架哨戒机枪</div>
       <div><kbd>5</kbd>空袭　<kbd>6</kbd>援军　<kbd>7</kbd>武装直升机</div>
       <div><kbd>8</kbd>选点轰炸　<kbd>9</kbd>驾驶舰载机　<kbd>0</kbd>炮艇</div>
       <div><kbd>T</kbd>标记目标　<kbd>Enter</kbd>提前迎敌</div>

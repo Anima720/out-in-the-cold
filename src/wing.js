@@ -112,6 +112,8 @@ export function createAirWing({scene,camera,getTargets=()=>[],strike,groundY=()=
     get jetActive(){return jet.active;},
     get heloActive(){return helo.active;},
     get helo(){return helo.unit;},
+    // Include hidden aircraft in the station's parallel shader compilation.
+    traverse(visit){if(!disposed)group.traverse(visit);},
     warm(renderer){if(!disposed&&!jet.active&&!helo.active)jet.warm(renderer);},
     callStrike(pos){return !disposed&&!paused&&jet.call(pos);},
     renderPass(renderer){if(!disposed&&!paused)jet.render(renderer);},

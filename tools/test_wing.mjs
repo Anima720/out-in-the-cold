@@ -180,7 +180,11 @@ function orbit(){
   assert.equal(hits.length,5);
   wing.update(2.27);assert.equal(hits.length,9);
   assert.ok(root.position.distanceTo(start)>9&&rotor.rotation.y!==first);
-  assert.ok(root.getObjectByName('gunship searchlight').visible);
+  const beam=root.getObjectByName('gunship searchlight'),foot=scene.getObjectByName('gunship snow pool');
+  assert.ok(beam.visible&&beam.material.isShaderMaterial&&beam.material.uniforms.time.value>0);
+  assert.ok(foot.visible&&foot.position.distanceTo(a.h.pos)<4&&foot.scale.z>=foot.scale.x);
+  const footAt=foot.position.clone();
+  wing.pause();wing.update(5);wing.pause(false);assert.ok(footAt.equals(foot.position));
   for(const h of hits.slice(5)){
     assert.equal(h.d,70);assert.equal(h.r,2.4);
     assert.ok(h.p.distanceTo(a.h.pos)<1.1);
@@ -205,7 +209,7 @@ function orbit(){
   assert.ok(!firstPilot.alive&&!firstPilot.hurt(12)&&!wing.helo);
   assert.ok(wing.heloActive&&!wing.callHelo());
   assert.deepEqual(reports,['helo-on','helo-hit','helo-down']);
-  assert.ok(!root.getObjectByName('gunship searchlight').visible);
+  assert.ok(!beam.visible&&!foot.visible);
   const y0=root.position.y;
   wing.pause();wing.update(8);assert.equal(y0,root.position.y);wing.pause(false);
   wing.update(1);assert.ok(root.position.y<y0-4);wing.update(4);
@@ -215,6 +219,7 @@ function orbit(){
   assert.ok(wing.callHelo(7));wing.update(17);assert.ok(wing.heloActive);
   assert.equal(wing.helo.hp,1600);assert.ok(!firstPilot.hurt(1000));assert.equal(wing.helo.hp,1600);
   assert.equal(reports.at(-1),'helo-on');
+  assert.ok(beam.visible&&!foot.visible);
   assert.ok(hits.length>n&&hits.slice(n).every(h=>h.p.x>0&&Math.abs(h.p.y-24)<.0001));
   const secondPilot=wing.helo;
   wing.dispose();assert.deepEqual(scene.children,[sentinel]);check();

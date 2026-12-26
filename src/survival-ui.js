@@ -1,4 +1,5 @@
 import { G } from './core.js';
+import { needsStage } from './preflight.js';
 import { HUD } from './hud.js';
 import { input, clearInput, releaseLock, requestLock } from './input.js';
 import { play, resumeAudio, suspendAudio } from './audio.js';
@@ -50,6 +51,22 @@ function supportText(s,item){
   if(n===7 && s.wing.heloActive)return s.wing.helo?'机体 '+Math.ceil(100*s.wing.helo.hp/s.wing.helo.maxHp)+'%':'坠落中';
   if(s.cool[n]>0)return '冷却 '+Math.ceil(s.cool[n]);
   return String(item.price);
+}
+
+const roadName={truck:'运兵车',suv:'越野车',btr:'BTR 装甲车',hind:'武装直升机'};
+function briefing(s,wp){
+  if(!s.cleared)return '北窗迎敌，东侧外梯通往楼顶机枪';
+  const vehicles=s.plan.units.filter(o=>o.vehicle).map(o=>o.role);
+  if(!vehicles.length)return '离开火线恢复体力，按 T 指挥友军集火';
+  const incoming=vehicles.map(kind=>roadName[kind]).join('、');
+  if(vehicles.includes('btr')){
+    if(wp.launch!=='rpg'&&!s.claimed.has('rpg'))return '敌方装甲来袭　·　南墙武器架可取 RPG';
+    return '警戒 '+incoming+'　·　瞄准车体直击';
+  }
+  if(vehicles.includes('hind'))return '警戒 '+incoming+'　·　楼顶机枪可对空';
+  if(s.cleared===1)return '发现敌方越野车　·　拦截驾驶员可迫使车辆失控';
+  if(s.cleared===2)return '运兵车接近　·　可部署沙袋和哨戒机枪';
+  return '侦察发现'+incoming+'　·　按 T 标记集火';
 }
 
 export function watchHUD(s,kit) {
@@ -106,6 +123,7 @@ export function watchHUD(s,kit) {
       row.classList.toggle('struck',m.hitUntil>G.t+2.24);
     }
   }
+  let briefingKey,help;
   function render() {
     root.hidden=!!G.sortie;
     if(root.hidden)return;
@@ -132,7 +150,8 @@ export function watchHUD(s,kit) {
     notice.hidden=!prep || s.outside>0 || !!s.building;
     if(prep){
       set(title,s.bonus?'守住第 '+s.cleared+' 波　军费 +'+s.bonus:'守住雷达站');
-      const help=s.cleared?'5 / 6 / 7 呼叫增援　8 / 9 / 0 空中作战':'北窗迎敌，东侧外梯通往楼顶机枪';
+      const key=s.cleared+'/'+kit.weapon.launch;
+      if(briefingKey!==key){briefingKey=key;help=briefing(s,kit.weapon);}
       const html=help+'<br><kbd>B</kbd> 整备　<kbd>Enter</kbd> 提前开始';
       if(instruction._text!==html){instruction.innerHTML=html;instruction._text=html;}
     }
@@ -181,7 +200,7 @@ export function watchHUD(s,kit) {
     play('ui',{rate:1.16,vol:.32,rev:0});
   }
   function openShop(){
-    if(G.sortie || s.shopping || G.paused || input.waiting || !kit.player.alive || G.state!=='play')return;
+    if(G.sortie || s.shopping || G.paused || needsStage() || input.waiting || !kit.player.alive || G.state!=='play')return;
     s.engineer?.cancel();
     s.shopping=true; s.keyLook=input.keyLook; s.capture=input.locked;
     G.paused=true; releaseLock(); s.wing.pause(true); suspendAudio();

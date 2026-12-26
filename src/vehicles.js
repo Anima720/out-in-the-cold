@@ -74,6 +74,10 @@ export function updateRockets(dt) {
       const hb = rayProjectile(r.pos, _d, step, .034, r.source), hg = rayGround(r.pos, _d, step);
       hit = hb && (!hg || hb.t < hg.t) ? hb : hg;
       if (!hit && r.owner !== 'player' && r.pos.distanceTo(P.eye) < 1.4) hit = { t: 0 };
+      if(G.survival && r.watchIntercept){
+        const escort=r.watchIntercept(r.pos,_d,step,hit?.t??step);
+        if(escort)hit=escort;
+      }
       if (r.owner==='player' && hit?.ent) {
         vehicle=hit.ent;
         impact=vehicle.isHelo || vehicle.isHind ? 1700 : 1500;
@@ -85,6 +89,7 @@ export function updateRockets(dt) {
         // Resolve only the nearest surface. A vehicle can be behind another
         // one within a single step, and hurt() may itself trigger a blast.
         r.pos.addScaledVector(_d,hit.t);
+        if(G.survival&&r.watchIntercept&&hit.escort)hit.escort.hurt(145,_d);
         vehicle?.hurt(impact,_d,hit.part,0,{heavy:true,projectile:r,point:r.pos,zone:hit.zone});
         explodeAt(r.pos,1.3,7.5,r.owner==='player'?60:75);
       }

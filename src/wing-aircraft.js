@@ -1,5 +1,6 @@
 // Original naval air group. Metres, +X starboard, +Y up, -Z flight.
 import { THREE as T, clamp, smooth } from './core.js';
+import { shaft } from './light-shaft.js';
 import { launchPilot, launchGear, dorsalPanels } from './wing-flightline.js';
 import { Skin, mount, TAU, LR, X, Y, Z, add, mid, times, ink, seal, rim, nickel } from './airframe-kit.js';
 import { shell, foil, fin, stencil27 } from './wing-kit.js';
@@ -427,20 +428,12 @@ export function buildGunship(kit){
   const tag=kit.halo(root,[0,-1.071,.288],0x53ddff,1.742);
   // A soft beam on the gun gimbal picks out the active target after dark.
   // This is local geometry, so no additional scene lights or shadow maps.
-  const cone=kit.own(new T.CylinderGeometry(.079,1.374,1,20,5,true).translate(0,-.5,0).rotateX(Math.PI/2));
-  const tint=[];
-  for(let i=0;i<cone.attributes.position.count;i++){
-    const z=-cone.attributes.position.getZ(i);
-    tint.push(.373,.739,1,.228*(1-z)**1.13+.046);
-  }
-  cone.setAttribute('color',new T.Float32BufferAttribute(tint,4));
-  const beam=new T.Mesh(cone,kit.own(new T.MeshBasicMaterial({
-    vertexColors:true,transparent:true,blending:T.AdditiveBlending,depthWrite:false,
-    side:T.DoubleSide,forceSinglePass:true
-  })));
-  beam.name='gunship searchlight';beam.position.set(.221,-.028,-.492);turret.add(beam);
+  const beam=shaft(.055,2.47);
+  kit.own(beam.geometry);kit.own(beam.material);
+  beam.name='gunship searchlight';beam.position.set(.221,-.028,-.492);
+  beam.rotation.y=Math.PI;turret.add(beam);
   const aperture=kit.halo(turret,[.212,-.032,-.516],0xb7edff,1.734);
-  const pool=kit.halo(turret,[.216,0,0],0xb5eeff,3.447,.378);
+  const pool=kit.halo(turret,[.216,0,0],0xb5eeff,2.57,.092);
   const temp=new T.Vector3();
   function animate(t,aim,firing=false,tracking=false,rotorTime=t,powered=true){
     main.rotation.y=30.7*rotorTime;tail.rotation.x=-106.3*rotorTime;
@@ -452,7 +445,9 @@ export function buildGunship(kit){
     beam.visible=aperture.visible=pool.visible=tracking;
     if(tracking){
       const reach=temp.length();
-      beam.scale.set(reach/47,reach/47,reach-.48);
+      beam.scale.setScalar(Math.max(.1,reach*1.083-.48));
+      beam.material.uniforms.time.value=t;
+      beam.material.uniforms.power.value=.685*clamp(91/Math.max(1,reach),.41,1);
       pool.position.z=-reach;
     }
   }

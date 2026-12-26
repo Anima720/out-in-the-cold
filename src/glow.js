@@ -35,6 +35,9 @@ export class Glow extends Pass {
       vec3 c=.25*(texture2D(src,vUv+px).rgb+texture2D(src,vUv-px).rgb
                  +texture2D(src,vUv+d).rgb+texture2D(src,vUv-d).rgb);
       if (extract) {
+        // One invalid HDR sample can poison every successive level of
+        // the blur pyramid. Keep a bad edge local to its original pixel.
+        if (any(isnan(c)) || any(isinf(c))) c=vec3(0.);
         // Scatter the excess radiance only. A broad patch of snow just
         // above white must not contribute its entire energy a second time.
         float peak=max(c.r,max(c.g,c.b));
@@ -56,6 +59,7 @@ export class Glow extends Pass {
       varying vec2 vUv;
       void main(){
         vec3 c=texture2D(tDiffuse,vUv).rgb;
+        if(any(isnan(c)) || any(isinf(c))) c=vec3(0.);
         if(gain>0.) c+=texture2D(halation,vUv).rgb*(gain*vec3(1.,.98,.95));
         // A fixed, luminance-driven toe keeps the mine's timber legible.
         // Black stays black; a muzzle flash cannot change exposure elsewhere.

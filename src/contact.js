@@ -8,7 +8,7 @@ const MEMORY = 6, REPORT = 2.4, RADIO = 26;
 const v = () => new THREE.Vector3();
 const _test = v(), _dir = v();
 export function clearContact(e) {
-  if(e.watch){e.watch.focus=null;e.h.watchTarget=null;}
+  if(e.watch){e.watch.focus=null;e.h.watchTarget=null;e.watch.counter=null;}
   e.seen = e.seenLow = false;
   e.lastSeenT = -Infinity; e.losT = e.hiddenT = 0;
   e.contact = e.lob = e.suppPoint = e.downPoint = e.dtg = e.dodge = null;

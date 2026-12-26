@@ -224,14 +224,15 @@ function build(){
     brake:lit(0xff2611,3.7),power:lit(0x68ffba,3),fuse:lit(0xff9041,3)};
   S.halos=[];S.boxes=[];S.beam=new THREE.ShaderMaterial({
     uniforms:{gain:{value:.86}},depthWrite:false,transparent:true,blending:THREE.AdditiveBlending,side:THREE.BackSide,
-    vertexShader:`varying vec3 d,n; varying float h;
+    vertexShader:`centroid varying vec3 d,n; centroid varying float h;
       void main(){
         vec4 p=modelViewMatrix*vec4(position,1.);
         n=normalMatrix*normal;d=-p.xyz;h=uv.y;
         gl_Position=projectionMatrix*p;
       }`,
-    fragmentShader:`varying vec3 d,n; varying float h;uniform float gain;
+    fragmentShader:`centroid varying vec3 d,n; centroid varying float h;uniform float gain;
       void main(){
+        if(!(h>=-.001&&h<=1.001))discard;
         float edge=abs(dot(normalize(d),normalize(n)));
         float depth=smoothstep(.04,.49,h)*(.25+.75*h*h);
         float a=.108*gain*depth*smoothstep(.02,.71,edge);

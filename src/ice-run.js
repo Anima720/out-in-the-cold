@@ -16,67 +16,10 @@ import { PURSUIT, IceSled } from './ice-pursuit.js';
 import { flyHind, hindAttack } from './ice-pursuit-air.js';
 import { buildIceValley } from './ice-valley.js';
 import { stageIceRoad } from './ice-obstacles.js';
-import { COURSE, WINTER_END, NARROWS, winterRide, steerRide, guide, crossHazard } from './ice-course.js';
+import { COURSE, WINTER_END, NARROWS, winterRide, steerRide, crossHazard } from './ice-course.js';
+import { iceDash } from './ice-instruments.js';
 
 const vec=(x,y,z)=>new T.Vector3(x,y,z);
-const LANES=[-1,0,1];
-function gunHint(event,d){
-  if(WP.overheated)return '重机枪过热　·　松开扳机冷却';
-  const ahead=Math.cos(P.yaw);
-  if(ahead<.57&&event&&!event.blown&&event.h.at-d<119)return '按 R 转回车头　·　'+guide(event.h);
-  if(ahead<.65)return '';
-  if(event?.h.type==='barricade'&&!event.blown&&event.h.at-d<128)return '';
-  for(const v of G.sleds){
-    if(!v.event||v.dead||v.retreat||v.pos.z< -2||v.pos.z>21)continue;
-    return (v.side===1?'右后方　':'左后方　')+(v.kind==='suv'?'越野车　·　瞄准车轮':'雪地摩托逼近');
-  }
-  return '';
-}
-function iceDash(r){
-  const ui=r.ui;
-  ui.innerHTML=`<div class="ice-run" hidden>
-    <section class="ice-gauge"><div><b>卡车</b><em></em><small>耐久</small></div><i><u></u></i>
-    <div><small>北岸</small><span></span><small class="ice-speed"></small></div></section>
-    <section class="ice-nav"><div><b></b><span></span></div>
-      <div class="ice-lanes"><i></i><i></i><i></i></div>
-      <div><kbd>A</kbd><strong></strong><kbd>D</kbd></div></section>
-    <div class="ice-tutorial"><kbd>A</kbd><kbd>D</kbd> 指挥换道　　<kbd>左键</kbd> 点射　　<kbd>R</kbd> 转回车头</div>
-  </div><div class="road-skip"><kbd>空格</kbd> 跳过</div>`;
-  const panel=ui.querySelector('.ice-run'),skip=ui.querySelector('.road-skip');
-  const text=q=>ui.querySelector(q);
-  const health=text('.ice-gauge em'),bar=text('.ice-gauge u'),range=text('.ice-gauge span'),speed=text('.ice-speed'),
-    name=text('.ice-nav b'),road=text('.ice-nav span'),action=text('.ice-nav strong'),tutorial=text('.ice-tutorial');
-  const lines=[...ui.querySelectorAll('.ice-lanes i')];
-  let stamp='',time=0;
-  function render(ride,d,event,dt){
-    time+=dt;
-    if(stamp&&time<.047)return;
-    time=0;
-    const h=event?.h,show=h&&h.at-d<=157&&!event.blown;
-    const hp=Math.ceil(ride.hp);
-    health.textContent=hp;bar.style.transform='scaleX('+ride.hp/100+')';
-    panel.classList.toggle('critical',hp<35);
-    range.textContent=Math.ceil(Math.max(0,WINTER_END-d))+' m';speed.textContent=Math.round(G.v*3.6)+' km/h';
-    name.textContent=show?h.name:'冬季便道';
-    road.textContent=show?Math.max(0,Math.ceil(h.at-d))+' m':ride.lane===0?'中线':ride.lane<0?'左线':'右线';
-    action.textContent=show?guide(h):event?.blown?'通行':'指挥换道';
-    if(r.elapsed>10.4){
-      const hint=gunHint(event,d);
-      tutorial.hidden=!hint;
-      if(hint&&tutorial.textContent!==hint)tutorial.textContent=hint;
-    }
-    const id=(show?h.at:0)+'_'+ride.lane;
-    if(id===stamp)return;
-    stamp=id;
-    for(const l of LANES){
-      const cell=lines[l+1];
-      cell.className=show&&h.lanes.includes(l)?h.type==='supply'?'repair':'unsafe':'';
-      cell.classList.toggle('chosen',l===ride.lane);
-    }
-  }
-  return {render,show(on){panel.hidden=!on;skip.hidden=on;}};
-}
-
 function movie(r){
   const cam=G.camera;
   const shot=(eye,target,fov)=>{cam.position.copy(eye);cam.lookAt(target);
@@ -104,7 +47,7 @@ export function startIce(r,k){
   const half=k===41,ride=r.ride=winterRide(half);
   const [a,b]=r.crew,truck=r.truck,radio=roadRadio(r,half);
   G.s=ride.start;G.v=G.vTarget=half?22:17;G.vRate=4.8;
-  const valley=buildIceValley(r.root),obstacles=stageIceRoad(r.root,G.s),dash=iceDash(r);
+  const valley=buildIceValley(r.root),obstacles=stageIceRoad(r.root,G.s),dash=iceDash(r,P,WP);
   const idle=loop('train',{vol:.34,rate:.81}),wind=loop('wind',{vol:.12,rate:1.51});
   let action=PURSUIT.findIndex(e=>e.at>G.s),slow=0,damper=0,notice='',hind=null;
   let spray=0,burst=0,steam=false,brokenTower=false;
@@ -141,6 +84,7 @@ export function startIce(r,k){
   }
   function start(){
     r.step('chase');G.vTarget=23;dash.show(true);
+    HUD.setMarker(null);
     P.enabled=true;P.lockLook=P.shield=false;
     HUD.root.classList.remove('letterbox');HUD.show(true);clearInput();
     HUD.objective(half?'冲出峡口，沿三闪灯突围':'越过冰河，抵达北岸');
@@ -152,7 +96,10 @@ export function startIce(r,k){
     HUD.setMarker(null);HUD.objective(null);HUD.setPrompt(null);
     HUD.show(false);HUD.root.classList.add('letterbox');clearInput();r.step(on);
   }
-  r.placeCamera=()=>movie(r);
+  r.placeCamera=dt=>{
+    if(r.phase==='chase')dash.render(ride,G.s,obstacles.at(COURSE[ride.next]),dt);
+    else movie(r);
+  };
   a.noCrowd=b.noCrowd=true;
   a.custom=()=>truck.seat(a.h,true);b.custom=()=>truck.seat(b.h,false);
   position();a.custom();b.custom();
@@ -195,16 +142,12 @@ export function startIce(r,k){
       G.vRate=slow>0?12.2:4.41;
       const event=obstacles.at(COURSE[ride.next]);
       radio.chase(d,event);
-      dash.render(ride,d,event,dt);
       if(event){
         const h=event.h,z=d-h.at;
-        if(z>=-152&&!event.blown&&event.box){
-          HUD.setMarker(event.marker,'油桶');
-          if(notice!==h.name){
-            notice=h.name;
-            if(h.type==='barricade')HUD.toast('全线封路　·　朝橙色油桶连续射击');
-          }
-        }else HUD.setMarker(null);
+        if(h.type==='barricade'&&z>=-152&&!event.blown&&notice!==h.name){
+          notice=h.name;
+          HUD.toast('全线封路　·　瞄准橙色油桶');
+        }
         if(h.type==='pylon'&&z>=-91&&!brokenTower){
           brokenTower=true;
           explodeAt(vec(12,.51,z+2),1.5,6,0,{wind:1});
@@ -223,7 +166,7 @@ export function startIce(r,k){
             play('ui',{vol:.58,rate:1.41});
             HUD.toast('抢修箱　·　耐久已恢复');
           }
-          HUD.setMarker(null);ride.next++;
+          ride.next++;
         }
       }
       if(d>=WINTER_END&&G.state==='play'){

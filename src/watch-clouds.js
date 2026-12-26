@@ -1,12 +1,12 @@
 // A camera-space volume shared across both sides of the cut. No scene,
 // light, G.camera or post-process target is touched by the transfer.
 import { THREE as T, clamp, smooth, mulberry32 } from './core.js';
-import { passageWind } from './watch-clouds-wind.js';
+import { passageWind, prepareWind } from './watch-clouds-wind.js';
 
 // Periodic 32³ lattice. Pack the extinction field and a directional
 // self-shadow approximation together so every ray sample is one lookup.
-// The immutable bytes are reused across purchases; each film owns its GPU
-// upload. Level 0 is deliberately smooth enough for four-step mobile rays.
+// The immutable bytes are shared between flights. Level 0 is deliberately
+// smooth enough for four-step mobile rays.
 const n=32;
 let lattice;
 function cloudVolume(){
@@ -118,6 +118,16 @@ void main(){
     alpha=mixed;
   }
   gl_FragColor=vec4(c,alpha);
+}`;
+
+// Only the smooth optical depth and lighting need to be ray-marched.
+// Composite in the output color space at native resolution, with the
+// sharp windblown ice drawn directly above it.
+const compositeFragment=`
+varying vec2 screen;
+uniform sampler2D veil;
+void main(){
+  gl_FragColor=texture2D(veil,screen*.5+.5);
   #include <colorspace_fragment>
 }`;
 
@@ -167,8 +177,12 @@ void main(){
 export function crossingClouds(mode,quality='medium'){
   const [slices,count,flakesNear]=quality==='high'?[11,236,243]:quality==='low'?[4,76,94]:[7,149,169];
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
-  const size=new T.Vector2(),texture=cloudVolume(),wind=passageWind(mode);
-  const jet=mode===9,gunship=mode===10;
+  const size=new T.Vector2(),texture=cloudVolume(),volume=new T.Scene();
+  const layerTarget=new T.WebGLRenderTarget(1,1,{depthBuffer:false,stencilBuffer:false});
+  layerTarget.texture.name='Crossing • optical depth';
+  const [scale,limit]=quality==='high'?[.6,1024]:quality==='low'?[.45,484]:[.51,768];
+  let wind=passageWind(mode);
+  let jet=mode===9,gunship=mode===10;
   const uniforms={
     field:{value:texture},slices:{value:slices},
     eye:{value:new T.Vector3()},centre:{value:new T.Vector2()},
@@ -176,16 +190,18 @@ export function crossingClouds(mode,quality='medium'){
     shutter:{value:0},feather:{value:0},aspect:{value:16/9},
     strength:{value:0},travel:{value:0},roll:{value:0}
   };
-  function layer(name,geometry,vertexShader,fragmentShader,order){
-    const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,transparent:true,
+  function layer(name,geometry,vertexShader,fragmentShader,order,dest=scene,inputs=uniforms){
+    const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:inputs,transparent:dest===scene,
+      blending:dest===volume?T.NoBlending:T.NormalBlending,
       depthWrite:false,depthTest:false,toneMapped:false});
     const mesh=new T.Mesh(geometry,mat);
     mesh.name=name;mesh.frustumCulled=false;mesh.renderOrder=order;
-    scene.add(mesh);
+    dest.add(mesh);
   }
   const tri=new T.BufferGeometry();
   tri.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
-  layer('crossing • cloud volume',tri,volumeVertex,volumeFragment,1);
+  layer('crossing • cloud volume',tri,volumeVertex,volumeFragment,0,volume);
+  layer('crossing • cloud composite',tri,volumeVertex,compositeFragment,1,scene,{veil:{value:layerTarget.texture}});
   const flakes=new T.InstancedBufferGeometry(),rnd=mulberry32(331);
   flakes.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
   // Screen X follows the axis's left normal while Y follows its tangent.
@@ -197,6 +213,43 @@ export function crossingClouds(mode,quality='medium'){
   flakes.instanceCount=count;
   layer('crossing • suspended ice',flakes,frostVertex,frostFragment,2);
   let disposed=false,paused=false,visible=false;
+  function reset(next){
+    if(disposed)return;
+    wind.dispose();paused=visible=false;
+    mode=next;wind=passageWind(mode);
+    jet=mode===9;gunship=mode===10;
+  }
+  function draw(r,warm=false,compileOnly=false){
+    r.getSize(size);
+    uniforms.aspect.value=clamp(size.x/Math.max(1,size.y),.23,5);
+    r.getDrawingBufferSize(size);
+    const resolution=Math.min(scale,limit/Math.max(1,size.x,size.y));
+    layerTarget.setSize(Math.max(1,Math.round(size.x*resolution)),Math.max(1,Math.round(size.y*resolution)));
+    const target=r.getRenderTarget(),face=r.getActiveCubeFace(),level=r.getActiveMipmapLevel();
+    const auto=r.autoClear;
+    try{
+      r.autoClear=false;
+      layerTarget.scissorTest=warm;
+      if(warm)layerTarget.scissor.set(0,0,1,1);
+      try{
+        r.setRenderTarget(layerTarget);
+        if(compileOnly)r.compile(volume,camera);
+        else r.render(volume,camera);
+      }finally{
+        r.setRenderTarget(target,face,level);
+      }
+      if(compileOnly)r.compile(scene,camera);
+      else r.render(scene,camera);
+    }finally{r.autoClear=auto;}
+  }
+  function compile(r){
+    if(disposed)return;
+    prepareWind();
+    draw(r,true,true);
+  }
+  function submit(r){
+    if(!disposed&&!visible)draw(r,true);
+  }
   function update(u,returning=false,dt=0){
     if(disposed||paused||!Number.isFinite(u))return;
     u=clamp(u,0,1);
@@ -222,18 +275,17 @@ export function crossingClouds(mode,quality='medium'){
   }
   function render(renderer){
     if(disposed||!visible)return;
-    renderer.getSize(size);
-    uniforms.aspect.value=clamp(size.x/Math.max(1,size.y),.23,5);
-    const clear=renderer.autoClear;
-    try{renderer.autoClear=false;renderer.render(scene,camera);}
-    finally{renderer.autoClear=clear;}
+    draw(renderer);
   }
   function pause(on=true){if(!disposed){paused=!!on;wind.pause(paused);}}
   function dispose(){
     if(disposed)return;
     disposed=true;wind.dispose();texture.dispose();
-    for(const mesh of scene.children){mesh.geometry.dispose();mesh.material.dispose();}
-    scene.clear();
+    tri.dispose();flakes.dispose();layerTarget.dispose();
+    for(const root of [scene,volume]){
+      for(const mesh of root.children)mesh.material.dispose();
+      root.clear();
+    }
   }
-  return {update,render,pause,dispose};
+  return {compile,submit,reset,update,render,pause,dispose};
 }

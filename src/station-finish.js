@@ -2,6 +2,7 @@
 // The gate openings, windows, instrument faces and moving leaves belong to station.js.
 import { THREE, mulberry32 } from './core.js';
 import { canvasTex } from './geom.js';
+import { yardDetail } from './station-yard.js';
 import { block, beam } from './industry.js';
 import { snowBrush, surfaceSnow } from './north-snow.js';
 
@@ -45,7 +46,7 @@ function frostGlass(panes){
   glass.opacity=.42; glass.roughness=.13; glass.envMapIntensity=1.41;
 }
 
-function apron(s,ground,power){
+function apron(s,ground,power,builder){
   const brush=snowBrush([-43,-67,86,120],768,1024);
   const {paint,contact}=brush,r=mulberry32(6084);
   for(const [a,b,c,d,e,f,,tag] of s.cols){
@@ -103,6 +104,7 @@ function apron(s,ground,power){
   trail([[-.39,6.81],[-4.9,6.45],[-9.13,6.05],[-9.02,.44]]);
   trail([[.76,6.19],[4.18,6.47],[8.69,5.49],[9.08,3.5]]);
   trail([[.44,-5.68],[.11,-7.6],[-1.23,-11.17],[-9.11,-14.51]]);
+  yardDetail(builder,s,brush,power);
   surfaceSnow(ground,brush.finish(),power,'Relay station / snow');
 }
 
@@ -301,7 +303,7 @@ function auxiliaries(b){
 
 export function finishStation(s,b,ground,roof){
   const power=s.stationSpill={value:0};
-  apron(s,ground,power);
+  apron(s,ground,power,b);
   operations(s,power);
   frostGlass(s.panes);
   portal(b);

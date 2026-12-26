@@ -9,6 +9,8 @@ def game(width=960, height=540, params='q=low', url=None):
     with sync_playwright() as pw:
         args = ARGS if not os.getenv("NATIVE_GPU") else [
             '--enable-gpu','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']
+        if os.getenv("NATIVE_GPU") == "high":
+            args += ['--force-high-performance-gpu','--ignore-gpu-blocklist']
         browser = pw.chromium.launch(executable_path=CHROME, args=[*args,'--mute-audio'])
         pg = browser.new_page(viewport={'width':width,'height':height})
         pg.set_default_timeout(180000)

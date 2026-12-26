@@ -9,7 +9,7 @@ import { buildJet } from './wing-aircraft.js';
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 
 export const SYSTEMS={
-  8:[{label:'指引轰炸',count:3,radius:12.5,power:640,gap:1.62,delay:1.49}],
+  8:[{label:'指引轰炸',count:3,radius:12.5,power:640,gap:1.62,delay:1.47,spacing:9.7}],
   9:[
     {label:'机炮',count:560,radius:4.8,power:148,gap:.055,heat:.023},
     {label:'火箭弹',count:18,radius:10.2,power:453,gap:.264},
@@ -21,6 +21,15 @@ export const SYSTEMS={
     {label:'105 mm',count:13,radius:17.6,power:980,gap:1.78,delay:.79},
   ]
 };
+// Both the aircraft and the display use this exact run, including the
+// separation of the three stores. Turning the pointer after release only
+// moves the preview for the next pass.
+export function passTarget(f,slot,out){
+  const d=slot*SYSTEMS[8][0].spacing;
+  const x=f.sight.x+d*Math.sin(f.runAxis),z=f.sight.z-d*Math.cos(f.runAxis);
+  return out.set(x,ground5(x,z),z);
+}
+const runSpeed=138,runCentre=1.01;
 export const groundPoint=(x,z)=>v(x,ground5(x,z)+.15,z);
 function pipper(f,camera,point){
   const eye=camera.position;
@@ -56,7 +65,7 @@ function markerFlyby(scene){
       const u=t-start;
       group.visible=u<2.78;
       if(!group.visible)return;
-      const x=(u-1.01)*138;
+      const x=(u-runCentre)*runSpeed;
       group.position.set(point.x+Math.sin(angle)*x,40+5.6*(u-1)**2,point.z-Math.cos(angle)*x);
       group.rotation.set(.061*(u-1),-angle,.26*Math.sin(2*u),'YXZ');
       model.animate(t,.88,1);
@@ -104,7 +113,7 @@ export function operatorWeapons(s,mode,f,root,sound){
   const jet=mode===8?markerFlyby(root):null;
   let latch=false,spool=0;
   Object.assign(f,{weapon:0,ammo,gun:ammo[0],rockets:ammo[1]||0,bombs:ammo[2]||0,hits:0,
-    kills:0,lastHit:-5,heat:0,flash:0,gunLock:false,sight:v(),inside:false,shots,impactDelay:0});
+    kills:0,lastHit:-5,runAxis:0,heat:0,flash:0,gunLock:false,sight:v(),inside:false,shots,impactDelay:0});
   const beam=new T.CylinderGeometry(1,1,1,6).rotateX(Math.PI/2);
   const steel=new T.MeshStandardMaterial({color:0x364147,roughness:.62});
   const tracer=new T.MeshBasicMaterial({color:0xffca6c,toneMapped:false});
@@ -129,14 +138,14 @@ export function operatorWeapons(s,mode,f,root,sound){
     if(mode===8&&!f.inside)return;
     if(mode===9&&i===2&&!f.inside)return;
     if(mode===8){
-      const axis=(f.time*.71)%Math.PI;
+      const axis=f.runAxis;
       jet.start(f.time,p,axis);
       for(let k=-1;k<=1;k++){
         const drift=v(Math.sin(axis),0,-Math.cos(axis));
-        const at=p.clone().addScaledVector(drift,k*9.7);
-        at.y=ground5(at.x,at.z);
-        const start=at.clone().addScaledVector(drift,-38).setY(40);
-        enqueue(start,at,.73,w.radius,w.power,'pass',.74+k*.093);
+        const at=passTarget(f,k,v());
+        const drop=.74+k*w.spacing/runSpeed;
+        const start=at.clone().addScaledVector(drift,(.74-runCentre)*runSpeed).setY(39.44+5.6*(drop-1)**2);
+        enqueue(start,at,w.delay-.74,w.radius,w.power,'pass',drop);
       }
       sound.cue('lock',{vol:.44,rate:1.21});
       latch=true;
@@ -146,6 +155,10 @@ export function operatorWeapons(s,mode,f,root,sound){
       if(mode===9){
         const mount=v((i===0?.65:2.84)*(ammo[i]%2?1:-1),-.81,-.85).applyQuaternion(camera.quaternion);
         start.add(mount);
+      }else{
+        // The camera is not the gun muzzle. Keep the passing round off
+        // the optical axis even at maximum magnification.
+        start.add(v([-3.25,-1.8,3.85][i],-.85,-1.12).applyQuaternion(camera.quaternion));
       }
       if(mode===9&&f.impactDelay<0)p.copy(camera.position).addScaledVector(camera.getWorldDirection(v()),1670);
       const type=i===2?(mode===9?'bomb':'shell'):i===1&&mode===9?'rocket':'gun';
@@ -199,6 +212,14 @@ export function operatorWeapons(s,mode,f,root,sound){
       m.visible=true;m.position.lerpVectors(q.from,q.to,t);
       if(q.kind==='bomb'||q.kind==='pass')m.position.y+=4.905*q.duration*q.duration*t*(1-t);
       m.lookAt(q.to);
+      if(mode===10){
+        // Cap the apparent width of near tracers instead of allowing the
+        // end face of a shell to cover a zoomed-in target.
+        const cam=G.camera,dist=cam.position.distanceTo(m.position);
+        const pixel=dist*2*Math.tan(cam.fov*Math.PI/360)/Math.max(240,innerHeight);
+        m.scale.x=m.scale.y=Math.min(q.kind==='gun'?.064:.117,1.54*pixel);
+        m.scale.z=Math.min(.22*dist,q.kind==='gun'?6.3:4.41);
+      }
       if(q.kind==='rocket'&&q.t>=q.smoke&&dt>0){
         q.smoke=q.t+.043;
         G.fx.smoke(m.position,{size:.52,grow:1.7,life:.72,alpha:.37,vy:.41,color:0x9dabb5});

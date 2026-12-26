@@ -37,6 +37,24 @@ export function releaseToken(e) { if (e.hasTok) { e.hasTok = false; TOK.n = Math
 const _smz = new THREE.Vector3(), _so = new THREE.Vector3(), _sd = new THREE.Vector3(), _st = new THREE.Vector3(), _se = new THREE.Vector3(), _sq = new THREE.Vector3(), _sm = new THREE.Vector3();
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3(), _e = new THREE.Vector3(), _q = new THREE.Vector3(), _m = new THREE.Vector3();
 
+// A tripod is a solid box, not a Human. Only the first real hit on an
+// enemy round can reach it. Never charge the post merely for being aimed at.
+function strikePost(hit,damage){
+  if(hit?.box?.watchPost&&damage>0)hit.box.watchPost.hurt(damage);
+}
+function buckshot(muzzle,dir,dist,o){
+  const reach=Math.min(60,dist+6);
+  for(let k=1;k<o.pellets;k++){
+    _sq.copy(dir).add(_se.set(rr(-.06,.06),rr(-.05,.05),rr(-.06,.06))).normalize();
+    const h=G.survival?.sentries?.length ?
+      raycast(muzzle,_sq,reach,o.ignore??o.shooter,{noCorpse:true}):
+      rayBoxes(muzzle,_sq,reach,true,false,o.ignore);
+    if(!h)continue;
+    strikePost(h,o.dmg||8);
+    G.fx.impact(_sm.copy(muzzle).addScaledVector(_sq,h.t),h.normal,h.mat);
+  }
+}
+
 // enemy shot at the player: hit chance model + visible tracer / near-miss. o: dmg, acc, pBase, snd, rate, vol, tracer, width, flash, pellets
 export function shootAtPlayer(muzzle, o = {}) {
   muzzle = _smz.copy(muzzle);
@@ -72,6 +90,7 @@ export function shootAtPlayer(muzzle, o = {}) {
     P.damage(o.dmg || 11, muzzle);
   } else {
     const h = raycast(muzzle, _sd, 300, o.ignore ?? o.shooter ?? null, { noCorpse: true });
+    strikePost(h,o.dmg||11);
     end = h ? h.point.clone() : _so.copy(muzzle).addScaledVector(_sd, 300).clone();
     if (h) { G.fx.impact(h.point, h.normal, h.mat); if (h.box && h.mat !== 'soft' && h.point.distanceTo(P.eye) < 12) G.fx.decal(h.point, h.normal, 0.07, h.mat); if (h.point.distanceTo(P.eye) < 6) impactSnd(h.mat, h.point, 0.6, 3); }
     // near miss whiz
@@ -81,12 +100,7 @@ export function shootAtPlayer(muzzle, o = {}) {
       if (closest < 1.8) { play(Math.random() < 0.5 ? 'whiz' : 'crack', { pos: P.eye.clone().addScaledVector(_sd, 0.5), vol: 0.5, ref: 2, rev: 0 }); }
     }
   }
-  for (let k = 1; k < (o.pellets || 0); k++) { // buckshot: the rest of the pellets pepper the surroundings
-    _sq.copy(_sd).add(_se.set(rr(-0.06, 0.06), rr(-0.05, 0.05), rr(-0.06, 0.06))).normalize();
-    const h = rayBoxes(muzzle, _sq, Math.min(60, dist + 6), true, false, o.ignore);
-    if(h?.box?.watchPost)h.box.watchPost.hurt(o.dmg||8);
-    if (h) G.fx.impact(_sm.copy(muzzle).addScaledVector(_sq, h.t), h.normal, h.mat);
-  }
+  if(o.pellets>1)buckshot(muzzle,_sd,dist,o);
   if (Math.random() < (o.tracer ?? 0.45)) G.fx.tracer(muzzle, end, { start: 1, width: o.width || 0.025, speed: 300 });
   G.fx.muzzle(muzzle, _sd, o.flash || 1);
   G.fx.flash(muzzle, 0xffb060, o.light ?? 10, o.lightRange ?? 8, o.lightTime ?? 0.05);
@@ -104,6 +118,11 @@ export function shootAt(shooter, muzzle, target, o = {}) {
   _sd.x += rr(-sp, sp); _sd.y += rr(-sp, sp); _sd.z += rr(-sp, sp); _sd.normalize();
   const h = raycast(muzzle, _sd, 300, shooter, { factionSkip: o.skip, noCorpse: true });
   const end = h ? h.point.clone() : muzzle.clone().addScaledVector(_sd, 300);
+  if(G.survival && shooter?.faction!=='us'){
+    strikePost(h,o.dmg);
+    if(o.pellets>1 && o.dmg>0 && G.survival.sentries?.length)
+      buckshot(muzzle,_sd,muzzle.distanceTo(target),{...o,shooter});
+  }
   let killed = false;
   if (h) {
     if (h.ent && h.ent.hurt && o.dmg && (!o.defendersOnly||h.ent.defender)) {
@@ -192,7 +211,13 @@ export function enemyFire(e, mz, dist, o = {}) {
 // even when hit by a burst fired at an earlier reported position.
 export function enemyFireAt(e, mz, tgt) {
   const w = e.w || WPN.ak;
-  shootAt(e.h, mz, tgt, { dmg:e.watch?w.dmg:0, defendersOnly:true, skip: e.h.faction, spread: w.gk === 'shotgun' ? 0.07 : 0.04, tracer: w.tr, vol: w.vol * 0.7, snd: WDEF[e.wk]?.far ?? w.snd, rate: w.sr });
+  shootAt(e.h, mz, tgt, { dmg:e.watch?w.dmg:0, pellets:w.pellets, defendersOnly:true, skip: e.h.faction, spread: w.gk === 'shotgun' ? 0.07 : 0.04, tracer: w.tr, vol: w.vol * 0.7, snd: WDEF[e.wk]?.far ?? w.snd, rate: w.sr });
+}
+const watchSpread={smg:.025,shotgun:.031,dmr:.006,pkm:.018};
+export function fireAtSentry(e,muzzle,point){
+  const w=e.w,dist=muzzle.distanceTo(point);
+  shootAt(e.h,muzzle,point,{dmg:dmgAt(w,dist),pellets:w.pellets,defendersOnly:true,
+    spread:watchSpread[w.gk]??.014,skip:e.h.faction,tracer:.76,snd:WDEF[e.wk]?.far??w.snd,rate:w.sr,vol:w.vol});
 }
 // scope glint of a marksman taking aim (visible from far away)
 export function glint(e, dist) {

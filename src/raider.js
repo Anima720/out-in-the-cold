@@ -172,11 +172,16 @@ export class Raider {
     const w = this.w;
     const target = knownContact(this);
     if (this.rpg) {
+      // A watch gunner carries one launcher for both air and ground shots.
+      if(this.watch?.rpgReady>G.t){this.t=this.watch.rpgReady-G.t;return;}
       // The scripted dish strike must remain available even without a player contact.
       // The other branch in p5Rpg requires a current clear shot to the chest.
       const mz = this.h.j[J.W1];
       this.seen = this.seen && !!target && los(mz, P.chest) && !friendlyInLine(this.h, mz, target.point);
-      if (G.p5Rpg?.(this)) { this.t = rr(3, 5); this.h.crouchT = 0; this.h.aimTarget = 1; } else this.t = rr(0.8, 1.6);
+      if (G.p5Rpg?.(this)) {
+        this.t = rr(3, 5); this.h.crouchT = 0; this.h.aimTarget = 1;
+        if(this.watch)this.watch.rpgReady=G.t+this.t;
+      } else this.t = rr(0.8, 1.6);
       return;
     }
     if (target && (this.tryFlank(dist) || this.tryRetreat(dist) || prepareLob(this, dist, 0.45))) return;
@@ -214,6 +219,9 @@ export class Raider {
     const target = scanContact(this, dt, eye, Infinity, null, force);
     const toP = target ? _t.subVectors(target.point, eye) : _t.set(-Math.sin(h.yaw), 0, -Math.cos(h.yaw));
     const dist = target ? toP.length() : Infinity;
+    // A short anti-equipment burst suspends the current route. It neither
+    // supplies a player sighting to the squad nor consumes a player token.
+    if(this.watch?.counterFire?.(this,eye,dt,dist))return;
     if (this.jugg) return this.juggUpdate(dt, dist, toP, target);
     if (enemyMelee(this, dt)) { moveChar(h, dt, false); return; }
     const nd = nearbyGrenade(this);

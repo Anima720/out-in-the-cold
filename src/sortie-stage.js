@@ -1,6 +1,15 @@
 // The first operator should never pay for geometry, texture upload or shader
 // linking during a live attack. Resources belong to one station, not a flight.
-import { THREE as T } from './core.js';
+import { G, THREE as T } from './core.js';
+import { makeAvatar } from './avatars.js';
+import { HR } from './humans.js';
+import { bikeRig } from './relief-bike.js';
+import { standbyLift } from './relief-flight.js';
+import { crossingClouds } from './watch-clouds.js';
+import { roadRig } from './motor-vehicles.js';
+import { carrier } from './carrier.js';
+import { releaseRig } from './motor-kit.js';
+import { buildHindHeli } from './rotorcraft.js';
 import { createCockpit } from './sortie-cockpit.js';
 import { buildSortieHorizon } from './sortie-horizon.js';
 import { readyFlight } from './sortie-flight.js';
@@ -9,6 +18,11 @@ export function airStage(){
   const landscape=new T.Group();
   landscape.name='Station • air operations';
   let cockpit,horizon,prepared=false,submitted=false,disposed=false;
+  let lift,clouds,vehicles=[];
+  const precache=[
+    ()=>bikeRig(),()=>roadRig('suv'),()=>roadRig('truck'),()=>carrier(),
+    ()=>({group:buildHindHeli()})
+  ];
   function loadCockpit(){return cockpit??=createCockpit();}
   function loadHorizon(){return horizon??=buildSortieHorizon(landscape);}
   function prepare(r){
@@ -19,7 +33,32 @@ export function airStage(){
       return '准备飞行仪表';
     }
     if(!horizon){loadHorizon();return '生成雷达站周边地形';}
+    if(!clouds){
+      clouds=crossingClouds(9,G.renderQuality||'medium');
+      clouds.compile(r);
+      return '准备穿云交接';
+    }
+    if(!lift){lift=standbyLift();return '检查运输直升机';}
+    if(precache.length){vehicles.push(precache.shift()());return '准备车队和装甲车辆';}
     return '';
+  }
+  function traverse(visit){
+    // The first wave has no live actors at stage time. Include both
+    // factions and the instanced arm variant without spawning a soldier.
+    for(const [variant,team,name] of [[0,'ru',''],[1,'ru',''],[2,'ru',''],['mm03','us','雪隼1号'],['jugg','jg','']]){
+      const sample=makeAvatar(variant,team,name);
+      if(sample){
+        try{sample.mesh.traverse(visit);}finally{sample.dispose();}
+      }
+    }
+    for(const mesh of HR.f.ru.weapons)visit(mesh);
+    for(const v of vehicles)v.group.traverse(visit);
+    landscape.traverse(visit);
+    lift?.traverse(visit);
+  }
+  function releaseVehicles(){
+    for(const v of vehicles)if(v.wheels)releaseRig(v);
+    vehicles.length=0;
   }
   function submit(r){
     if(!prepared||submitted||disposed)return;
@@ -31,6 +70,8 @@ export function airStage(){
       r.setRenderTarget(null);
       r.setScissorTest(true);r.setScissor(0,0,1,1);
       cockpit.render(r,readyFlight());
+      clouds?.submit(r);
+      releaseVehicles();
     }finally{
       r.setScissor(box);r.setScissorTest(show);r.setRenderTarget(rt);
     }
@@ -45,8 +86,9 @@ export function airStage(){
   function dispose(){
     if(disposed)return;
     disposed=true;detach();
-    horizon?.dispose();cockpit?.dispose();
+    horizon?.dispose();cockpit?.dispose();clouds?.dispose();lift?.dispose();
+    releaseVehicles();
     horizon=cockpit=null;
   }
-  return {prepare,submit,landscape,attach,detach,dispose};
+  return {prepare,traverse,submit,landscape,attach,detach,dispose,get lift(){return lift;},get clouds(){return clouds;}};
 }

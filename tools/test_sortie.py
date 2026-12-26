@@ -69,15 +69,29 @@ def main():
             assert all(check),check
 
         launch(8)
+        ev("tapKey('KeyE',.47);window.runAngle=f.runAxis;__sim(.11)")
+        assert ev(".54<runAngle&&runAngle<.64&&Math.abs(runAngle-f.runAxis)<1e-6")
         ev("""window.e=__G.enemies.find(e=>e.h.alive);f.focus.copy(e.h.pos);__sim(.04);fire(.075)""")
         assert ev('f.shots.length===3&&f.ammo[0]===2&&f.hits===0&&s.kills===0')
+        assert ev("""()=>{
+          const delta=f.shots[2].to.clone().sub(f.shots[0].to);
+          return Math.abs(Math.atan2(delta.x,-delta.z)-runAngle)<.0001&&
+                 Math.abs(Math.hypot(delta.x,delta.z)-19.4)<.0001;
+        }""")
         capture('salvo')
         ev("__sim(1.7)")
         assert ev('f.hits>=1&&f.kills>=1&&s.supportKills>=1&&f.shots.length===0')
         before=ev('f.focus.toArray()')
         ev("__input.mdx=88;__input.mdy=-57;__sim(.025);__input.rmb=true;tapKey('KeyH');__sim(.3)")
         capture('designate')
-        assert ev('f.zoom<.55&&f.infrared&&!!__G.renderer.domElement.style.filter')
+        assert ev('f.zoom<.55&&f.infrared&&__profile.PP.film.uniforms.uThermal.value===1')
+        assert ev('__G.renderer.domElement.style.filter===saved.filter')
+        ev("tapKey('KeyH')")
+        frame(pg)
+        assert ev('!f.infrared&&__profile.PP.film.uniforms.uThermal.value===0')
+        ev("tapKey('KeyH')")
+        frame(pg)
+        assert ev('f.infrared&&__profile.PP.film.uniforms.uThermal.value===1')
         assert ev('f.focus.toArray()')!=before
         pg.keyboard.press('Escape')
         assert ev('__G.paused&&!!document.querySelector(".menu.pause")')
@@ -120,14 +134,21 @@ def main():
         ev("""fire(.32);tapKey('Digit2');fire(.08);tapKey('Digit3');
           f.focus.copy(__G.enemies.find(e=>e.h.alive).h.pos);__sim(.04);fire(.08);""")
         capture('gunship')
+        assert ev("""()=>{
+          const shell=f.shots.find(q=>q.kind==='shell'),cam=__G.camera;
+          if(!shell||shell.mesh.scale.x>=.18)return false;
+          const depth=shell.mesh.position.distanceTo(cam.position);
+          const px=shell.mesh.scale.x*innerHeight/(depth*Math.tan(cam.fov*Math.PI/360));
+          return px<3.2;
+        }""")
         assert ev("""f.ammo[0]<350&&f.ammo[1]===62&&f.ammo[2]===12&&f.infrared&&
-          f.shots.some(q=>q.kind==='shell')&&!!__G.renderer.domElement.style.filter""")
+          f.shots.some(q=>q.kind==='shell')&&__profile.PP.film.uniforms.uThermal.value===1""")
         ev("__sim(.84);__input.wheel=1;__sim(.021)")
         assert ev("f.weapon===0&&f.kills>=1&&f.hits>=1")
         ev("__begin(4);__sim(.4)")
         frame(pg)
         assert ev("""!__G.survival&&!__G.sortie&&!document.querySelector('.watch-radio')&&__D.ck===4&&!document.querySelector('.sortie-ui')&&
-          !__G.renderer.domElement.style.filter&&!__G.scene.getObjectByName('Watch transport')&&
+          __profile.PP.film.uniforms.uThermal.value===0&&!__G.renderer.domElement.style.filter&&!__G.scene.getObjectByName('Watch transport')&&
           !__G.scene.getObjectByName('Operator flight')&&__P.enabled&&!__WP.hidden""")
         print('PASS 25/40/105 mm rounds, wheel change, ground kills and direct campaign handoff',flush=True)
         ev("""__begin(90);__sim(.17);window.s=__G.survival;

@@ -216,11 +216,11 @@ function stationEquipment(s) {
     }else{
       let rack=null, d=.91;
       for(const r of S.rack){
-        if(r.id===WP.prim || r.id===WP.launch || s.claimed.has(r.id))continue;
         const distance=P.pos.distanceTo(r.pos);
         if(distance<d){ d=distance; rack=r; }
       }
-      if(rack){
+      // An empty slot must not silently grant the weapon beside it.
+      if(rack&&rack.id!==WP.prim&&rack.id!==WP.launch&&!s.claimed.has(rack.id)){
         prompt='按 <kbd>F</kbd> 领取 '+WDEF[rack.id].name+' · 本局限一次';
         if(hit('KeyF')){
           s.claimed.add(rack.id); giveWeapon(rack.id);

@@ -1,3 +1,4 @@
+import { watchContacts } from './watch-radar.js';
 import { clearOrder } from './command.js';
 import { resetSignal } from './signals.js';
 import { G, THREE, clamp } from './core.js';
@@ -391,7 +392,7 @@ function updateMinimap(dt) {
   }
   // enemies
   for (const e of G.enemies) {
-    const h = e.h; if (!h || !h.alive || h.hidden || h.removed) continue;
+    const h = e.h; if (!h || !h.alive || h.hidden || h.removed || (G.survival&&(h.sit||e.ride))) continue;
     if (!toMap(h.pos.x, h.pos.z, P, s, c, sn, half, MM.R2)) continue;
     const far = mClamp || Math.hypot(h.pos.x - P.pos.x, h.pos.z - P.pos.z) > MM.R;
     if (e.jugg || h.faction === 'jg') {
@@ -404,11 +405,14 @@ function updateMinimap(dt) {
   }
   // teammates
   for (const m of G.mates) {
-    const h = m.h; if (!h || !h.alive || h.hidden) continue;
+    const h = m.h; if (!h || !h.alive || h.hidden || (G.survival&&h.sit)) continue;
     if (!toMap(h.pos.x, h.pos.z, P, s, c, sn, half, MM.R2)) continue;
     g.fillStyle = 'rgba(0,0,0,0.55)'; g.beginPath(); g.arc(mx, my, 3.7 * k, 0, 6.283); g.fill();
     g.fillStyle = '#6dff6a'; g.beginPath(); g.arc(mx, my, 2.8 * k, 0, 6.283); g.fill();
   }
+  if(G.survival)watchContacts(g,G.survival,pos=>{
+    if(toMap(pos.x,pos.z,P,s,c,sn,half,150))return {x:mx,y:my,edge:mClamp};
+  },k,P.yaw,G.real);
   // Hind: red rotor icon (always shown, clamped to the rim)
   const hd = G.hind;
   if (hd && hd.visible && hd.pos && toMap(hd.pos.x, hd.pos.z, P, s, c, sn, half, 1e9)) {
@@ -419,7 +423,7 @@ function updateMinimap(dt) {
     g.stroke(); g.fillStyle = '#ff3b2f'; g.beginPath(); g.arc(mx, my, 2.2 * k, 0, 6.283); g.fill();
   }
   // scripted threat: big pulsing diamond
-  if (HUD.th && toMap(HUD.th.pos.x, HUD.th.pos.z, P, s, c, sn, half, 1e9)) {
+  if (HUD.th && !G.survival?.marked?.vehicle && toMap(HUD.th.pos.x, HUD.th.pos.z, P, s, c, sn, half, 1e9)) {
     g.globalAlpha = pulse; g.fillStyle = '#ff2a1e'; diamond(g, mx, my, (mClamp ? 5 : 7.5) * k); g.fill();
     g.globalAlpha = 1; g.strokeStyle = '#ffe0d8'; g.lineWidth = k; g.stroke();
   }

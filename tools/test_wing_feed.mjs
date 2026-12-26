@@ -93,6 +93,10 @@ function flight(quality,seed,show){
   if(show){
     const flags=()=>{const result=[];scene.traverse(o=>result.push([o.id,o.parent?.id,o.visible,o.frustumCulled,o.count]));return result;};
     const initial=flags();view.fail=true;
+    const hidden=[];
+    wing.traverse(o=>hidden.push(o));
+    assert.ok(hidden.includes(aircraft)&&hidden.includes(bombs[0])&&hidden.some(o=>o.name==='gunship tracer'));
+    assert.ok(!hidden.includes(scene)&&!wing.jetActive&&!wing.heloActive);
     assert.throws(()=>wing.warm(renderer),/preflight interrupted/);verify();
     assert.deepEqual(flags(),initial);view.fail=false;
     wing.warm(renderer);wing.warm(renderer);verify();
@@ -135,6 +139,7 @@ function flight(quality,seed,show){
   assert.equal(view.draws,count);assert.ok(!wing.jetActive);
   assert.ok(wing.callStrike(target));elapsed=0;sample(.52);
   wing.dispose();wing.dispose();wing.renderPass(renderer);wing.warm(renderer);
+  wing.traverse(()=>assert.fail('disposed wing traversal'));
   if(show)assert.equal(view.submissions,1);
   assert.ok(scene.children.length===0);verify();
   for(const count of resources.values())assert.equal(count,1);

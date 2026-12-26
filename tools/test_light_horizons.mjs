@@ -24,6 +24,7 @@ TX.bark={map,normalMap:map,orm:map};
 for(const key of ['pWhite','rock','ice','snow'])M[key]=snow;
 W.sky={material:{uniforms:{lattice:{value:map},top:{value:new T.Color()}}}};
 W.fogDensity=scene.fog.density;W.fogColor=scene.fog.color;
+W.sunDir=new T.Vector3(.63,.36,-.84).normalize();
 W.mat={snow,rock:snow,scrub:snow};
 W.geo={rock:new T.DodecahedronGeometry(1,1).scale(1.3,.7,1),scrub:new T.BoxGeometry(1.8,1.5,1.8)};
 initTrees();
@@ -136,6 +137,12 @@ function iceRoad(){
       if(a.river){
         assert.equal(point.y,0);
         assert.equal(a.normal.getY(i),1);
+        if(Math.abs(point.x)<.01){
+          const shade=a.shelter.getX(i);
+          assert.ok(shade>=0&&shade<.65);
+          if(point.z===-1290)assert.ok(shade>.44,'missing winter gorge shade');
+          if(point.z===-2000)assert.equal(shade,0,'lake in shadow');
+        }
       }else{
         if(Math.abs(point.x)<=14)clearance=Math.min(clearance,point.y);
         if(point.y<9)side=Math.min(side,Math.abs(point.x));

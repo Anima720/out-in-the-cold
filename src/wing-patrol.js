@@ -13,6 +13,39 @@ const live=e=>e?.h?.alive&&!e.h.hidden&&!e.h.removed&&finite(e.h.pos);
 export function gunshipOrbit(kit,parent,sound,camera,groundY,center,getTargets,strike,effects,random,radio,running){
   const craft=buildGunship(kit),root=craft.root;
   parent.add(root);root.visible=false;
+  // The moving pool belongs to the terrain, never the facing sprite over
+  // a soldier. Fit the footprint to the slope and stretch it down-beam.
+  const pool=new T.Mesh(kit.own(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2)),
+    kit.own(new T.MeshBasicMaterial({map:kit.mist,color:0xb9e5ff,opacity:.17,transparent:true,
+      depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2,
+      blending:T.AdditiveBlending,toneMapped:false})));
+  pool.name='gunship snow pool';pool.visible=false;parent.add(pool);
+  const normal=vec(),cross=vec(),along=vec(),basis=new T.Matrix4();
+  function scanSnow(){
+    pool.visible=false;
+    if(!lock||lock.vehicle?.air)return;
+    const {x,z}=aim,y=groundY(x,z),rise=aim.y-y;
+    if(rise>3.2||rise<-.3||Math.abs(x)<8.1&&Math.abs(z)<5.1)return;
+    along.subVectors(aim,root.position);
+    const range=along.length(),drop=-along.y;
+    if(drop<4||range>119)return;
+    const u=x+along.x*rise/drop,v=z+along.z*rise/drop,h=groundY(u,v);
+    normal.set(groundY(u-.74,v)-groundY(u+.74,v),1.48,
+      groundY(u,v-.74)-groundY(u,v+.74)).normalize();
+    const cosine=-along.dot(normal)/range;
+    if(cosine<=.173)return;
+    cross.crossVectors(normal,along);
+    if(cross.lengthSq()<1e-5)cross.set(1,0,0);
+    else cross.normalize();
+    along.crossVectors(cross,normal);
+    basis.makeBasis(cross,normal,along);
+    pool.quaternion.setFromRotationMatrix(basis);
+    pool.position.set(u,h+.047,v);
+    const width=clamp(.131*range,3.4,8.5);
+    pool.scale.set(width,1,width/Math.max(.49,cosine));
+    pool.material.opacity=.21*smooth((cosine-.173)/.421);
+    pool.visible=true;
+  }
   const rounds=[],geo=kit.own(new T.CylinderGeometry(.024,.056,1,5));
   const tracer=kit.own(new T.MeshBasicMaterial({color:new T.Color(5.6,2.18,.324),transparent:true,opacity:.915}));
   for(let i=0;i<8;i++){
@@ -30,7 +63,7 @@ export function gunshipOrbit(kit,parent,sound,camera,groundY,center,getTargets,s
     spin=fall=wobble=puff=scorch=0;lastImpact=-1;
     angle=random()<.5?-.786:Math.PI+.786;direction=angle<0?-1:1;
     const escort={
-      pos:vec(),vel:vec(),hp:maxHp,maxHp,alive:true,
+      pos:vec(),vel:vec(),hp:maxHp,maxHp,alive:true,group:root,
       hurt(damage,dir){return hurt(escort,damage,dir);}
     };
     unit=escort;
@@ -57,7 +90,7 @@ export function gunshipOrbit(kit,parent,sound,camera,groundY,center,getTargets,s
       inertia.copy(escort.vel).clampLength(0,23.4);
       if(finite(dir))inertia.addScaledVector(travel.copy(dir).normalize(),3.7);
       inertia.y=Math.min(inertia.y,-1.77);
-      unit=null;lock=null;flash=0;
+      unit=null;lock=null;flash=0;pool.visible=false;
       craft.animate(elapsed,aim,false,false,spin,false);
       effects.burst(root.position,true);
       sound.cue('explosion',{pos:root.position,vol:1.01,ref:39,rate:.87});
@@ -130,6 +163,7 @@ export function gunshipOrbit(kit,parent,sound,camera,groundY,center,getTargets,s
     }else {aim.copy(center);aim.y+=1.125;}
     flash-=dt;
     craft.animate(elapsed,aim,flash>0,active&&!!lock);
+    scanSnow();
     rotor?.set(.89*smooth(envelope*1.61),.946+.048*Math.cos(elapsed*.728),root.position);
     if(active&&lock&&elapsed>=nextFire){
       if(visible(lock)){
@@ -188,7 +222,7 @@ export function gunshipOrbit(kit,parent,sound,camera,groundY,center,getTargets,s
     }
   }
   function stop(){
-    root.visible=false;rotor?.stop();rotor=null;lock=null;
+    root.visible=pool.visible=false;rotor?.stop();rotor=null;lock=null;
     if(unit){unit.alive=false;unit=null;}
     for(const r of rounds)r.m.visible=false;
   }

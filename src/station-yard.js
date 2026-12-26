@@ -1,0 +1,180 @@
+// Flood lamps and snow detail are anchored to the collision layout.
+// The beams share one mesh. Ground light is part of the existing terrain mask
+// so it follows the snow even when a player digs a fighting position.
+import { THREE as T, mulberry32 } from './core.js';
+import { beam, block, cable, sign } from './industry.js';
+
+const steel=0x465458, dark=0x212b30, yellow=0xc18335;
+const gateZ=-30.08;
+// Base, fixture height, footprint centre and beam radius. No posts in gaps.
+const lamps=[
+  [-5.196,gateZ,5.1,-1.5,-25,3.77],
+  [ 5.196,gateZ,5.1, 1,-33.2,3.63],
+  [-15,-30,4.5,-17.7,-23.6,3.55],
+  [ 18,-30,4.5, 15.4,-23.1,3.7],
+  [-30,-9.4,4.6,-23.4,-11.8,3.6],
+  [ 30,-9.4,4.6, 24.1,-7.8,3.6],
+  [-6,26,4.15,-1.4,22.6,3.3],
+  [ 6,26,4.15, 2.3,28.3,3.15],
+];
+function lightVolume(root,power,heads){
+  const pos=[],angle=[],fade=[],indices=[],dots=[];
+  const ax=new T.Vector3(),ay=new T.Vector3(),up=new T.Vector3(0,1,0);
+  const sides=20;
+  for(const [p,target,axis,r] of heads){
+    dots.push(...p.toArray());
+    const base=pos.length/3,len=p.distanceTo(target);
+    ax.crossVectors(axis,up).normalize();ay.crossVectors(axis,ax).normalize();
+    for(let j=0;j<=sides;j++){
+      const a=Math.PI*2*j/sides;
+      const outward=ax.clone().multiplyScalar(Math.cos(a)).addScaledVector(ay,Math.sin(a));
+      const normal=outward.clone().addScaledVector(axis,-r/len).normalize();
+      // End below the surface. Actual snow depth terminates the beam.
+      for(const v of [0,1.24]){
+        const w=p.clone().addScaledVector(axis,len*v).addScaledVector(outward,.16+r*v*.81);
+        pos.push(...w.toArray());angle.push(...normal.toArray());fade.push(v);
+      }
+      const k=base+j*2;
+      if(j<sides)indices.push(k,k+1,k+2,k+1,k+3,k+2);
+    }
+  }
+  const geometry=new T.BufferGeometry();
+  for(const [key,data,width] of [['position',pos,3],['normal',angle,3],['distanceAlong',fade,1]])
+    geometry.setAttribute(key,new T.Float32BufferAttribute(data,width));
+  geometry.setIndex(indices);
+  const optics={transparent:true,forceSinglePass:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false};
+  // Aim through the covered samples. Interpolating at the centre of an edge
+  // pixel on a nearly edge-on triangle can extrapolate far past the lamp.
+  const air=new T.Mesh(geometry,new T.ShaderMaterial({...optics,side:T.DoubleSide,uniforms:{power},
+    vertexShader:`attribute float distanceAlong;
+      centroid varying vec3 vNormal,vRay;centroid varying float dist;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        vRay=-p.xyz;vNormal=normalMatrix*normal;
+        dist=distanceAlong;gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`uniform float power;
+      centroid varying vec3 vNormal,vRay;centroid varying float dist;
+      void main(){
+        if(!(dist>=0.&&dist<=1.25))discard;
+        float d=length(vRay);
+        float f=abs(dot(normalize(vRay),normalize(vNormal)));
+        float local=smoothstep(.4,3.7,d)*(1.-smoothstep(32.,96.,d));
+        float halo=.038*exp(-1.86*dist)+.14*exp(-13.*dist);
+        gl_FragColor=vec4(1.,.62,.28,halo*f*f*power*local);
+      }`}));
+  air.name='Relay • suspended snow';air.renderOrder=3;root.add(air);
+  const lights=new T.BufferGeometry();
+  lights.setAttribute('position',new T.Float32BufferAttribute(dots,3));
+  const lens=new T.Points(lights,new T.ShaderMaterial({...optics,uniforms:{power,res:{value:720}},
+    vertexShader:`uniform float res; varying float am;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*p;
+        gl_PointSize=clamp(1.88*res*projectionMatrix[1][1]/max(1.,-p.z),2.,94.);
+        am=smoothstep(1.,3.,-p.z)*(1.-smoothstep(28.,145.,-p.z));
+      }`,
+    fragmentShader:`uniform float power;varying float am;
+      void main(){
+        vec2 xy=gl_PointCoord-.5;
+        float d=length(xy);
+        float glint=exp(-15.*d)*2.+.063*exp(-d*5.)+.123*exp(-abs(xy.y)*68.-abs(xy.x)*8.);
+        gl_FragColor=vec4(1.,.61,.25,power*am*glint*(1.-smoothstep(.19,.5,d)));
+      }`}));
+  lens.name='Relay • floodlight lenses';lens.renderOrder=4;
+  lens.onBeforeRender=r=>{lens.material.uniforms.res.value=r.getRenderTarget()?.height||r.domElement.height;};
+  root.add(lens);
+}
+
+function checkpoint(b,s,brush,power){
+  const heads=[],fixture=new T.BoxGeometry(1,1,1);
+  for(const [x,z,h,tx,tz,r] of lamps){
+    const at=new T.Vector3(x,h,z),to=new T.Vector3(tx,-.05,tz);
+    const axis=to.clone().sub(at).normalize();
+    const rot=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(at,to,new T.Vector3(0,1,0)));
+    function metal(a,dy,f,w,height,d,key,color){
+      const p=new T.Vector3(a,dy,-f).applyQuaternion(rot).add(at);
+      b.add(fixture,key,color,new T.Matrix4().compose(p,rot,new T.Vector3(w,height,d)));
+    }
+    b.cyl(x,h*.5,z,.068,.092,h,'steel',steel,0,0,0,8);
+    b.cyl(x,.4,z,.117,.122,.8,'steel',dark,0,0,0,8);
+    for(const y of [.42,.65,2.29,h-.51])b.cyl(x,y,z,.127,.127,.105,'paint',y<1?yellow:steel,0,0,0,8);
+    block(b,x,h-.45,z,.22,.36,.195,'paint',steel);
+    metal(0,0,0,.68,.435,.24,'steel',dark);
+    metal(0,0,.128,.597,.339,.037,'steel',0x909087);
+    metal(0,0,.158,.542,.298,.043,'light',0);
+    metal(0,.227,.116,.707,.042,.47,'steel',steel);
+    for(let i=-2;i<=2;i++)metal(i*.119,0,.189,.014,.335,.018,'dark',dark);
+    for(const side of [-1,1]){
+      metal(side*.359,0,.04,.026,.47,.312,'paint',steel);
+      const p=new T.Vector3(side*.38,0,0).applyQuaternion(rot).add(at);
+      beam(b,p.toArray(),[x,h-.53,z],.069,.046,'steel',steel);
+    }
+    const p=at.clone().addScaledVector(axis,.225);
+    heads.push([p,to,axis,r]);
+    const yaw=Math.atan2(tx-x,tz-z);
+    brush.paint(1,tx,tz,r*1.26,r*1.81,1,.98,yaw,true);
+    brush.paint(1,x*.34+tx*.66,z*.34+tz*.66,r*.8,r*1.37,1,.49,yaw,true);
+    brush.paint(0,x,z,.135,.14,.55,.64,0,true);
+  }
+  lightVolume(s.root,power,heads);
+  for(const side of [-1,1]){
+    const x=5.196*side,far=side<0?-15:18;
+    cable(b,[[x,4.77,gateZ],[(x+far)/2,3.62,-30.04],[far,4.19,-30]],.014);
+    // Hinges, pin plates and a white edge on the open leaves.
+    for(const y of [.38,1.89])block(b,x,y,-30.2,.21,.148,.317,'steel',dark);
+    block(b,x+side*.102,2.31,-31.54,.117,.042,3.04,'snow',0xffffff,side*.12);
+  }
+  block(b,6.6,2.701,-31.2,2.62,.074,2.63,'snow',0xffffff);
+  block(b,6.6,2.278,-30.151,1.84,.431,.169,'paint',steel);
+  sign(s.root,[6.6,2.28,-30.059],1.768,.393,'КПП   07','',0,'#283939','#ffe6b1');
+  for(let i=0;i<4;i++){
+    block(b,6.6+(i-1.5)*.327,1.604,-30.014,.305,.126,.017,'pilot',0);
+  }
+  // Service gate leaf seen from the west.
+  block(b,5.471,1.165,-31.25,.071,2.24,1.019,'paint',0x4e6262);
+  for(const dz of [-.5,.5])block(b,5.427,1.165,-31.25+dz,.057,2.21,.044,'steel',dark);
+  block(b,5.404,1.172,-31.532,.05,.04,.168,'steel',0xa6a8a3);
+}
+function equipment(b){
+  const rng=mulberry32(1103);
+  // Layered snow lips and worn identification bands on the concrete stops.
+  for(const [x,z,west] of [[3,-15],[-3.5,-17],[11,-21],[-17,-8,1],[17,-4,1],[-7,-26],[7.5,-27]]){
+    const a=west?Math.PI*.5:0;
+    function trim(u,v,y,w,h,d,key,c){
+      block(b,x+u*Math.cos(a)+v*Math.sin(a),y,z-u*Math.sin(a)+v*Math.cos(a),w,h,d,key,c,a);
+    }
+    trim(0,0,.967,2.01,.041,.614,'snow',0xf0f4ff);
+    for(let i=0;i<6;i++)trim(i*.322-.81,rng()*.026,.99,.337,.015+rng()*.039,.61,'snow',0xe5effb);
+    for(const side of [-1,1]){
+      for(const face of [-1,1]){
+        trim(side*.76,face*.306,.702,.237,.18,.017,'paint',0x5c5540);
+        trim(side*.76,face*.318,.702,.178,.103,.011,'paint',0xb89554);
+      }
+      trim(side*.68,0,1.03,.174,.031,.031,'steel',dark);
+      for(const k of [-1,1])trim(side*.68+.068*k,0,1.004,.029,.08,.031,'steel',dark);
+    }
+  }
+  for(const [x,z] of [[-6,-12],[8,-17]]){
+    for(const i of [0,1]){
+      const a=i*.3,w=i?.8:1.2,y=i?1.6:.6;
+      function board(u,v,h,size,d,key,c){
+        block(b,x+.1*i+Math.cos(a)*u+Math.sin(a)*v,y+h,z-Math.sin(a)*u+Math.cos(a)*v,
+          size,.078,d,key,c,a);
+      }
+      board(0,0,w*.5+.028,w+.05,w+.03,'snow',0xf9fbff);
+      for(const f of [-1,1]){
+        for(const j of [-1,1]){
+          board(0,f*(w*.5+.019),j*(w*.5-.08),w,.051,'wood',0xa28b63);
+          board(f*(w*.5+.019),0,j*(w*.5-.08),.048,w,'wood',0x917e5b);
+          block(b,x+.1*i+j*Math.cos(a)*w*.346+Math.sin(a)*f*(w*.5+.049),y,
+            z-j*Math.sin(a)*w*.346+Math.cos(a)*f*(w*.5+.049),.042,w,.018,'steel',0x364342,a);
+        }
+      }
+    }
+  }
+}
+export function yardDetail(b,s,brush,power){
+  checkpoint(b,s,brush,power);
+  equipment(b);
+}

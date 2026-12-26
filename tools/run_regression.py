@@ -29,6 +29,10 @@ CASES = {
     'lean': ['test_lean.py'],
     'watch': ['test_survival.py', '--images', '--endurance'],
     'sortie': ['test_sortie.py', '--images'],
+    'watch_radio': ['test_watch_radio.py'],
+    'watch_terrain': ['test_watch_terrain.py'],
+    'ice_sights': ['test_ice_sights.py'],
+    'south_prompts': ['test_south_prompts.py'],
 }
 
 def process_snapshot():

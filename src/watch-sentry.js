@@ -99,7 +99,8 @@ export function deploySentry(s,point,yaw0){
   root.position.copy(point);yaw.rotation.y=yaw0;
   G.scene.add(root);
   const {x,y,z}=point,box=addBox(x-.315,y-.024,z-.315,x+.315,y+.851,z+.315,'metal','sentry');
-  const post={pos:root.position,group:root,box,hp:365,maxHp:365,lock:null,dead:false,fired:0,update,hurt,dispose};
+  const post={pos:root.position,group:root,box,hp:365,maxHp:365,lock:null,dead:false,
+    fired:0,lastShot:-Infinity,update,hurt,dispose};
   box.watchPost=post;
   let elapsed=0,acquire=0,cool=.62,burst=0,heat=0,recoil=0;
   function update(dt){
@@ -138,7 +139,7 @@ export function deploySentry(s,point,yaw0){
       if(l>0&&l*l<muzzle.distanceToSquared(focus)&&Math.abs(dx*dir.z-dz*dir.x)<.31&&
         Math.abs(muzzle.y+l*dir.y-p.y-.85)<.94)return;
     }
-    post.fired++;heat+=.072;recoil=.041;
+    post.fired++;post.lastShot=G.t;heat+=.072;recoil=.041;
     cool=--burst?.112:.67;
     if(heat>=1){cool=1.87;heat=.47;burst=0;play('clink',{pos:post.pos,vol:.31,ref:6});}
     G.fx.tracer(muzzle,focus,{start:.024,width:.026,len:3.3,speed:537});
@@ -162,6 +163,12 @@ export function deploySentry(s,point,yaw0){
   function dispose(){
     if(post.dead)return;
     post.dead=true;post.lock=null;box.enabled=false;box.watchPost=null;
+    // Cancel outstanding bursts before the next shot. A replacement at
+    // exactly the same coordinates is a new target, not the old tripod.
+    for(const e of G.enemies){
+      if(e.watch?.counter?.target!==post)continue;
+      e.watch.counter=null;e.watch.probeAt=0;e.losT=0;
+    }
     for(const [list,obj] of [[s.sentries,post],[G.boxes,box]]){
       const i=list.indexOf(obj);if(i>=0)list.splice(i,1);
     }

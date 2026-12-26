@@ -47,20 +47,23 @@ function snowfield(){
     const bridge=(1-ramp(21,54,abs(z-passZ)))*(1-ramp(229,334,span));
     const warp=noise(x*.0025,z*.0025);
     const u=x+117*warp,v=z+97*noise(z*.0034,x*.0034);
-    const a=noise(u*.0031,v*.0029),b=noise(u*.0086,v*.0077);
+    const a=noise(u*.0026,v*.0021),b=noise(u*.0086,v*.0077);
     const c=noise(x*.021,z*.023),crag=noise(x*.042,z*.046);
     const dale=noise(x*.0053,z*.0044);
-    // Small-scale erosion converges into steep spurs beyond the flight
-    // envelope. Summit silhouettes are world fixed even at full bank.
-    const spur=1-abs(.71*a+.42*b+.16*c);
-    const crest=.84-abs(noise((u+.65*v)*.0056,(v-.56*u)*.0035));
-    const ridges=high*(42+181*spur*spur+132*crest+77*dale+51*b+26*c+14*crag)
-      +far*(137+108*warp+145*spur+56*b);
+    // Long, oblique watersheds break into ranges behind a lower shelf.
+    // Keep the finest gullies out of the distant skyline and use them to
+    // vary snow deposition on the slopes instead.
+    const spur=1-abs(.83*a+.264*b+.042*c);
+    const crest=.91-abs(noise((u+.43*v)*.0037,(v-.21*u)*.0021));
+    const shoulder=ramp(1410,1720,range)*(1-far);
+    const ridges=shoulder*(45+31*dale+21*b+19*warp)
+      +high*(15+156*spur*spur+128*crest+63*dale+36*b+11*c+5*crag)
+      +far*(132+101*warp+147*spur+31*b);
     const flow=abs(x-riverX(z))-riverWidth(z)+10*c+4.4*crag;
     const inlet=(hypot((x+1048+.31*(z-445))*.54,z-445)-126+23*b+9*c);
     const shore=min(flow,inlet);
     const grades=(1-ramp(7,26,lane))*(1-high);
-    let h=1.7+10.7*a+4.8*b+2.72*c+1.22*crag+5.6*dale+6.4*sin(.0023*(x-z));
+    let h=1.7+12.3*a+5.9*b+2.72*c+1.22*crag+7.1*dale+6.4*sin(.0023*(x-z));
     h=lerp(h,h*.54,grades);
     h=lerp(h,1.62,bridge);
     h=lerp(water,min(24.4,h)+max(0,ridges),ramp(0,131-61*bridge,shore));
@@ -75,7 +78,7 @@ function snowfield(){
   return sample;
 }
 
-function landMaterial(source){
+function landMaterial(source,shade){
   // Inherit the same drift normals, grain, exposure and direct light as the
   // original snow. The transition at the perimeter only introduces relief,
   // tree shade, darker slate and the blue-green skin of frozen water.
@@ -85,6 +88,7 @@ function landMaterial(source){
     source.onBeforeCompile(sh,renderer);
     sh.uniforms.shale={value:M.rock.map};
     sh.uniforms.glacier={value:M.ice.map};
+    sh.uniforms.canopyShade={value:shade};
     sh.vertexShader=`
       attribute vec3 routes;attribute vec2 valley;
       varying vec3 vLane,vRelief,vLand;
@@ -92,7 +96,7 @@ function landMaterial(source){
         vLane=routes;vRelief=vec3(valley,normal.y);vLand=position;`);
     sh.fragmentShader=`
       varying vec3 vLane,vRelief,vLand;
-      uniform sampler2D shale,glacier;
+      uniform sampler2D shale,glacier,canopyShade;
       `+sh.fragmentShader
       .replace('#include <color_fragment>',`#include <color_fragment>
         vec2 mapP=vLand.xz;
@@ -101,14 +105,17 @@ function landMaterial(source){
         float rift=texture2D(shale,ruv*vec2(2.17,.27)).g;
         float stone=slateF.g+rift-.203;
         float outward=smoothstep(280.,392.,max(abs(mapP.x),abs(mapP.y)));
-        float shear=vRelief.z+.57*stone+.32*vRelief.y;
-        float coverF=1.-smoothstep(.57,.94,shear);
+        float alpine=smoothstep(87.,476.,vLand.y);
+        float shear=vRelief.z+.51*stone+.235*vRelief.y+.186*alpine;
+        float coverF=1.-smoothstep(.54,.93,shear);
         float moss=smoothstep(.34,1.0,vRelief.x+.36*stone);
         vec3 cliff=slateF*vec3(.58,.706,.839)+vec3(.003,.009,.013);
-        vec3 snowF=diffuseColor.rgb*(1.+.26*vRelief.y+.46*stone);
+        vec3 snowF=diffuseColor.rgb*(1.+.26*vRelief.y+.46*stone+.32*alpine);
         vec3 ridge=mix(snowF,cliff,coverF);
-        ridge*=1.-.57*moss;
+        ridge*=1.-.24*moss;
         diffuseColor.rgb=mix(diffuseColor.rgb,ridge,outward);
+        float boughs=texture2D(canopyShade,mapP/4096.+.5).r;
+        diffuseColor.rgb*=1.-vec3(.81,.742,.65)*boughs;
         // Two compacted wheel pairs, softened as soon as a track is
         // narrower than the pixel footprint. Ice under the viaduct is bare.
         float stripN=min(abs(vLane.x),abs(vLane.y)*.837);
@@ -141,14 +148,14 @@ function landMaterial(source){
         outgoingLight=mix(outgoingLight,frostF+gleamF,bankF);
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey=()=>'sortie-snow-1';
+  m.customProgramCacheKey=()=>'sortie-snow-2';
   return m;
 }
 
 // Successive concentric square rings have roughly constant angular detail.
 // The first ring copies the station's actual Float32 edge, including its
 // normals. Every outer ring shares vertices at its four corners.
-function basin(group,ground,limit){
+function basin(group,ground,limit,shade){
   const radii=[edge];
   while(radii.at(-1)<limit)radii.push(radii.at(-1)*1.0178);
   const count=radii.length*stride;
@@ -195,7 +202,7 @@ function basin(group,ground,limit){
     const id=edgeIndex(i),normal=bed.normal;
     g.attributes.normal.setXYZ(i,normal.getX(id),normal.getY(id),normal.getZ(id));
   }
-  const mesh=new T.Mesh(g,[landMaterial(ground?.material||W.mat.snow)]);
+  const mesh=new T.Mesh(g,[landMaterial(ground?.material||W.mat.snow,shade)]);
   mesh.name='Ice watershed / station rim';mesh.frustumCulled=false;
   mesh.receiveShadow=true;group.add(mesh);
 
@@ -238,6 +245,7 @@ function basin(group,ground,limit){
         groups.push(draw);
       }
     }
+    return frustum;
   }
 
   // Interpolate on the same triangles the GPU draws. In particular the
@@ -263,36 +271,81 @@ function basin(group,ground,limit){
   return {probe,clip};
 }
 
-// Only a few rows of the original triangulation are needed to carry the
-// approach tracks beyond the station's local snow mask. No cast shadows,
-// height change or replacement of the original terrain material.
-function approaches(group,ground){
+// Bake the static forest once, independently of the camera's shadow budget.
+// A short, dense contact patch and a softer tapered shadow follow the same
+// moon as the station. Both masks are in world XZ so crossing a slope never
+// leaves a hanging shadow, even at the lowest permitted flying height.
+function shadeSheet(span,n,paving=null){
+  const data=new Uint8Array(n*n),map=new T.DataTexture(data,n,n,T.RedFormat);
+  map.name=paving?'Flight / spruce wells':'Flight / forest shade';
+  map.generateMipmaps=true;
+  map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter;
+  map.needsUpdate=true;
+  const scale=n/span,sun=W.sunDir||{x:.38,z:-.78};
+  const len=hypot(sun.x,sun.z)||1,dx=-sun.x/len,dz=-sun.z/len;
+  function cell(p){return clamp(floor(p*steps/n),0,steps-1);}
+  function stamp(x,z,h,width){
+    const length=h*1.12,w=max(1.21/scale,width*.255+.52);
+    const x2=x+dx*length,z2=z+dz*length;
+    const left=min(x,x2)-w,right=max(x,x2)+w,top=min(z,z2)-w,bottom=max(z,z2)+w;
+    const x0=max(0,floor(left*scale+n*.5)),x1=min(n-1,floor(right*scale+n*.5));
+    const y0=max(0,floor(top*scale+n*.5)),y1=min(n-1,floor(bottom*scale+n*.5));
+    if(x1<x0||y1<y0)return;
+    const cx=x*scale+n*.5-.5,cz=z*scale+n*.5-.5;
+    const iw=1/(w*scale),il=1/(length*scale);
+    for(let j=y0;j<=y1;j++){
+      let lo=x1+1,hi=x0-1;
+      for(let i=x0;i<=x1;i++){
+        const a=i-cx,b=j-cz,t=(a*dx+b*dz)*il;
+        const well=max(0,1-(a*a+b*b)*iw*iw);
+        // Small undulations on the projecting side break up the hard
+        // contours of overlapping spruce shadows on the open apron.
+        const tier=t*4.6;
+        const taper=1+.84*max(0,t)+(paving ? .69*abs(tier-floor(tier)-.5)-.172 : 0);
+        const branch=(a*dz-b*dx)*iw*taper;
+        const spread=max(0,1-branch*branch)*min(1,max(0,5.5*t+.34),max(0,3.3-3.3*t));
+        const shade=.61*well*well+.427*spread*spread;
+        if(shade<.004)continue;
+        const id=j*n+i;
+        data[id]+=min(1,shade)*(255-data[id]);
+        lo=min(lo,i);hi=i;
+      }
+      // Keep only the station cells beneath this row of the penumbra.
+      if(paving&&lo<=hi){
+        const a=cell(lo-.65),b=cell(hi+1.65)+1,last=cell(j+1.65);
+        for(let k=cell(j-.65);k<=last;k++)paving.fill(1,k*steps+a,k*steps+b);
+      }
+    }
+  }
+  return {map,stamp};
+}
+
+// Borrow the immutable station triangles under the tracks and the individual
+// tree wells. The original terrain, its culler and all collisions stay intact.
+function approaches(group,ground,shade,paving){
   if(!ground)return;
   const p=ground.geometry.attributes.position;
-  const vertices=[],triangles=[],remap=new Map();
+  const triangles=[];
   // The station's live index is shortened by its ground-level frustum
   // culler. Read the immutable grid vertices, rebuilding its two original
   // triangles per cell even when take-off begins facing the opposite way.
   for(let j=0;j<steps;j++)for(let i=0;i<steps;i++){
     const id=j*(steps+1)+i,z=p.getZ(id),x=p.getX(id);
-    if(z>-56&&z<44||abs(x-(z<0?4:.5))>11)continue;
+    if(!paving[j*steps+i]&&(z>-56&&z<44||abs(x-(z<0?4:.5))>11))continue;
     const next=id+steps+1;
-    for(const old of [id,next,id+1,next,next+1,id+1]){
-      if(!remap.has(old)){
-        remap.set(old,vertices.length/3);
-        vertices.push(p.getX(old),p.getY(old),p.getZ(old));
-      }
-      triangles.push(remap.get(old));
-    }
+    triangles.push(id,next,id+1,next,next+1,id+1);
   }
   const g=new T.BufferGeometry();
-  g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));g.setIndex(triangles);
+  // A flight can be disposed while the station is still in use. Keep its
+  // position buffer private rather than sharing the live GPU attribute.
+  g.setAttribute('position',p.clone());g.setIndex(triangles);
   const m=new T.MeshBasicMaterial({color:0x12212b,transparent:true,depthWrite:false,
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   m.onBeforeCompile=sh=>{
+    sh.uniforms.canopyShade={value:shade};
     sh.vertexShader='varying vec2 mark;\n'+sh.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n mark=position.xz;');
-    sh.fragmentShader='varying vec2 mark;\n'+sh.fragmentShader.replace('#include <opaque_fragment>',`
+    sh.fragmentShader='varying vec2 mark;uniform sampler2D canopyShade;\n'+sh.fragmentShader.replace('#include <opaque_fragment>',`
       float edgeN=abs(mark.x-(mark.y<0.?4.:.5));
       float pix=max(.18,.64*fwidth(edgeN));
       float end=abs(mark.y)-(mark.y<0.?59.:47.);
@@ -305,28 +358,63 @@ function approaches(group,ground){
       float lanes=1.-smoothstep(.18,.41+pix,abs(abs(edgeN-2.27)-.9));
       float tracks=mix(single,lanes,widen)*(1.-smoothstep(.35,1.41,pix));
       diffuseColor.a=road*(mix(.075,.32,widen)+mix(.27,.14,widen)*tracks)*smoothstep(0.,8.,end);
+      float shade=texture2D(canopyShade,mark/560.+.5).r;
+      diffuseColor.a+=(1.-diffuseColor.a)*shade*.59;
       #include <opaque_fragment>`);
   };
   const mesh=new T.Mesh(g,m);mesh.name='Service road / approaches';group.add(mesh);
 }
 
-// The same spruce imprint as at the station. Inclined sprays between
-// the three vertical cutouts keep a crown visible directly from above.
+// Use the station's spruce atlas, including its fine alpha-tested edges.
+// Inclined boughs at alternating heights break up the flat spokes of a
+// crossed billboard when viewed directly from an aircraft.
 function airborneSpruce(far){
-  const p=[],uv=[],idx=[];
-  function card(angle,y0,y1,r0,r1,width,top){
+  const p=[],uv=[],idx=[],frost=[];
+  function card(angle,y0,y1,r0,r1,width,a,b,t0,t1){
     const u=sin(angle),v=cos(angle),k=p.length/3;
     for(const [r,y] of [[r0,y0],[r1,y1]])for(const s of sides){
       p.push(u*r+v*s*width,y,v*r-u*s*width);
     }
-    uv.push(0,0,1,0,0,top,1,top);
+    uv.push(0,a,1,a,0,b,1,b);
+    frost.push(t0,t0,t1,t1);
     idx.push(k,k+1,k+2,k+2,k+1,k+3);
   }
-  for(let i=0;i<3;i++)card(i*TAU/6,-.008,1.015,0,0,.347,1);
-  if(!far)for(let i=0;i<6;i++)card(i*TAU/6,.39,.14,0,.252,.146,.83);
+  const cuts=far?2:3;
+  for(let i=0;i<cuts;i++)card(i*TAU/(cuts*2),-.008,1.015,0,0,.347,0,1,.008,.173);
+  if(!far)for(let i=0;i<3;i++){
+    const angle=i*TAU/3+.247,top=.788-.142*i,reach=.148+.044*i;
+    card(angle,top,top-.287,-.033,reach,reach*.95,.144,.92,.432-.036*i,.128);
+  }
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(p,3));
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);
+  g.setAttribute('rime',new T.Float32BufferAttribute(frost,1));
+  return g;
+}
+
+// The side-on silhouette has almost no area directly under the tracking
+// camera. Reuse the original branch texture, snow response and wind for
+// three sparse whorls on each actual station spruce. No new trunks.
+function overheadBoughs(){
+  const p=[],normal=[],colour=[],uv=[],idx=[];
+  for(const [y,r,n] of [[.37,.265,6],[.593,.192,4],[.793,.134,3]]){
+    for(let i=0;i<n;i++){
+      const a=i*TAU/n+y*11.7,dx=cos(a),dz=sin(a),start=p.length/3;
+      const length=r*8.5*(.94+.071*cos(7.42*a)),rise=y*.33-.354;
+      for(const u of [0,1])for(const side of sides){
+        const outward=length*(u*1.08-.076),cross=side*length*.492;
+        p.push(dx*outward-dz*cross,8.5*y+outward*rise,dz*outward+dx*cross);
+        normal.push(.381*dx,.925,.381*dz);uv.push(u,(side+1)*.5);
+        const tint=.51+.23*u+.29*y;
+        colour.push(tint,tint,tint);
+      }
+      idx.push(start,start+1,start+2,start+2,start+1,start+3);
+    }
+  }
+  const g=new T.BufferGeometry();
+  for(const [name,data,size] of [['position',p,3],['normal',normal,3],['uv',uv,2],['color',colour,3]])
+    g.setAttribute(name,new T.Float32BufferAttribute(data,size));
+  g.setIndex(idx);
   return g;
 }
 
@@ -361,7 +449,7 @@ function atRoad(ns,t,offset,out){
   if(ns){out[0]=roadX(t)+offset;out[1]=t;}
   else{out[0]=t;out[1]=roadZ(t)+offset;}
 }
-function woods(group,probe,limit){
+function woods(group,probe,limit,inside,outside){
   const random=mulberry32(77155),v=new Float64Array(3),sectors=new Map();
   const spruce=TREE.distant?.[0]?.mat;
   const shape=spruce?.map?airborneSpruce:crownShape;
@@ -369,41 +457,131 @@ function woods(group,probe,limit){
   const mat=spruce?.map?spruce.clone():new T.MeshLambertMaterial({vertexColors:true});
   mat.name='Boreal canopy';
   if(spruce?.map){
-    mat.onBeforeCompile=spruce.onBeforeCompile;
-    mat.customProgramCacheKey=spruce.customProgramCacheKey;
+    mat.onBeforeCompile=(sh,renderer)=>{
+      spruce.onBeforeCompile(sh,renderer);
+      sh.vertexShader='attribute float rime;varying float snowLoad;\n'+sh.vertexShader.replace(
+        '#include <begin_vertex>','#include <begin_vertex>\n snowLoad=rime*(instanceColor.r-.39)*1.76;');
+      sh.fragmentShader='varying float snowLoad;\n'+sh.fragmentShader.replace('#include <opaque_fragment>',`
+        outgoingLight=mix(outgoingLight,vec3(.274,.37,.491),snowLoad);
+        #include <opaque_fragment>`);
+    };
+    mat.customProgramCacheKey=()=>'spruce-rime';
   }
-  for(let i=0;i<31100;i++){
-    const x=(random()-.5)*3990,z=(random()-.5)*3990,r=hypot(x,z);
-    if(r<243||r>1970||r>limit-20)continue;
+  function plant(x,z,size,tint,fringe=false){
+    const r=hypot(x,z);
+    if(r<236||r>1970||r>limit-20)return;
     const ns=abs(x-roadX(z)),ew=abs(z-roadZ(x));
-    if(ns<10||ew<11)continue;
+    if(ns<10||ew<11)return;
     if(min(ns,ew)<51&&villages.some(([along,t,n])=>
-      abs((along?z:x)-t)<n*13+21&&(along?ns:ew)<47))continue;
+      abs((along?z:x)-t)<n*13+21&&(along?ns:ew)<47))return;
+    const cell=floor((x+2048)*.25)+1024*floor((z+2048)*.25);
+    if(used.has(cell))return;
     probe(x,z,v);
-    if(v[2]<25||v[1]<random()*.84+.054)continue;
-    const h=min(5.7+random()*8.95+2.61*v[1],(r<1480?41:280)-v[0]);
-    if(h<4)continue;
-    const u=floor(x/1000),w=floor(z/1000),far=+(r>1280);
+    if(v[2]<25||(!fringe&&v[1]<.028+random()*.121))return;
+    const h=min(size*(.712+random()*.517)+1.74*v[1],(r<1480?41:280)-v[0]);
+    if(h<4)return;
+    used.add(cell);
+    const u=floor(x/1000),w=floor(z/1000),far=+(r>1190);
     const key=far*32+(u+2)*4+w+2;
     if(!sectors.has(key))sectors.set(key,{list:[],far});
-    const radius=h*(.8+random()*.4);
-    sectors.get(key).list.push(x,v[0]-.75,z,h,radius,random()*TAU,.66+.39*random());
+    const width=h*(.693+random()*.531);
+    sectors.get(key).list.push(x,v[0]-.48,z,h,width,random()*TAU,tint+.263*random());
+    const ring=max(abs(x),abs(z));
+    if(ring<315)inside.stamp(x,z,h,width);
+    if(ring>245)outside.stamp(x,z,h,width);
   }
+  // Seed a stand on a favoured slope, then let younger trees follow its
+  // bent edges. A few strays join the belts without filling every glade.
+  const used=new Set();
+  for(let i=0;i<777;i++){
+    const x=(random()-.5)*3990,z=(random()-.5)*3990,r=hypot(x,z);
+    if(r<237||r>1980||r>limit+109)continue;
+    probe(x,z,v);
+    if(v[2]<42||v[1]<.192+random()*.559)continue;
+    const heading=.54*sin(z*.0054)+.59*cos(x*.004)+1.54*(random()-.5);
+    const cs=cos(heading),sn=sin(heading),phase=random()*TAU;
+    const length=47+random()*129,width=12+random()*36;
+    const size=7.3+random()*6.84,tint=.623+random()*.223;
+    const count=floor(16+.16*length+random()*11);
+    for(let j=0;j<count;j++){
+      const u=random()*2-1,a=u*length;
+      const b=(random()+random()-1)*width+.118*length*sin(3.74*u+phase);
+      plant(x+a*cs-b*sn,z+a*sn+b*cs,size*(1-.32*u*u),tint);
+    }
+  }
+  for(let i=0;i<570;i++)plant((random()-.5)*3930,(random()-.5)*3930,6.1+random()*6.03,.766);
+
+  // Continue the sparse station plantings into uneven fingers. Overlap
+  // the outside ten metres of that stand to hide its circular boundary.
+  const fringe=mulberry32(6873);
+  for(let i=0;i<16;i++){
+    const a=2.4*i+.213*fringe(),cs=cos(a),sn=sin(a),phase=TAU*fringe();
+    const reach=79+217*fringe(),breadth=26+48*fringe(),count=21+floor(reach*.127);
+    for(let j=0;j<count;j++){
+      const t=fringe(),u=236+t*reach;
+      const v=(fringe()+fringe()-1)*breadth+reach*.233*sin(phase+3.86*t);
+      plant(u*cs-v*sn,u*sn+v*cs,7+fringe()*6.13,.788,true);
+    }
+  }
+
+  // The batches keep all placements (including the culled suffix) even
+  // when take-off follows a ground-level turn. Read the real transforms
+  // once, adding only the missing overhead boughs to the existing crowns.
+  const tops=[];
+  for(const batch of S.forest?.batches||[]){
+    const geometry=batch.meshes[0]?.geometry;
+    const species=TREE.geo.findIndex((tree,i)=>tree.trunk===geometry||TREE.distant?.[i]?.crown===geometry);
+    if(species<0)continue;
+    const {trunk,crown}=TREE.geo[species],bounds=crown.boundingBox;
+    const reach=max(bounds.max.x,bounds.max.z,-bounds.min.x,-bounds.min.z);
+    for(const item of batch.live){
+      const e=item.matrix.elements,h=trunk.boundingBox.max.y*e[5],width=reach*3.87*hypot(e[0],e[2]);
+      inside.stamp(e[12],e[14],h,width);
+      if(TREE.mat?.map)tops.push(e[12],e[13],e[14],h,width,Math.atan2(e[8],e[10]),1);
+    }
+  }
+  if(tops.length)sectors.set('caps',{list:tops,caps:true});
   const q=new T.Quaternion(),m=new T.Matrix4(),p=new T.Vector3(),s=new T.Vector3();
   const axis=new T.Vector3(0,1,0),c=new T.Color(),box=new T.Box3();
-  for(const {list,far} of sectors.values()){
-    const mesh=new T.InstancedMesh(forms[far],mat,list.length/7);
-    mesh.name=far?'Upper treeline':'Winter spruce';
+  // The draw batches are a kilometre across. Their spheres all overlap
+  // the station, even when a zoomed sight only sees the empty centre.
+  // Test small clumps without splitting batches or rewriting instances.
+  const stands=[],bounds=new T.Box3();
+  for(const g of forms)g?.computeBoundingBox();
+  for(const {list,far,caps} of sectors.values()){
+    const coat=caps?TREE.mat.clone():mat;
+    if(caps){
+      coat.onBeforeCompile=TREE.mat.onBeforeCompile;
+      coat.customProgramCacheKey=TREE.mat.customProgramCacheKey;
+    }
+    const mesh=new T.InstancedMesh(caps?overheadBoughs():forms[far],coat,list.length/7);
+    mesh.name=caps?'Station spruce / crown infill':far?'Upper treeline':'Winter spruce';
+    const cells=new Map();
     box.makeEmpty();
     for(let i=0;i<list.length;i+=7){
       p.fromArray(list,i);box.expandByPoint(p);
       s.set(list[i+4],list[i+3],list[i+4]);
+      if(caps)s.multiplyScalar(1/8.5);
       q.setFromAxisAngle(axis,list[i+5]);
-      mesh.setMatrixAt(i/7,m.compose(p,q,s));mesh.setColorAt(i/7,c.setScalar(list[i+6]));
+      mesh.setMatrixAt(i/7,m.compose(p,q,s));
+      if(!caps){
+        mesh.setColorAt(i/7,c.setScalar(list[i+6]));
+        const k=floor(p.x/48)+128*floor(p.z/48);
+        if(!cells.has(k))cells.set(k,new T.Box3());
+        cells.get(k).union(bounds.copy(mesh.geometry.boundingBox).applyMatrix4(m));
+      }
     }
     mesh.boundingSphere=box.expandByScalar(20).getBoundingSphere(new T.Sphere());
+    if(!caps)stands.push({mesh,clumps:[...cells.values()].map(b=>b.expandByScalar(1))});
     group.add(mesh);
   }
+  return frustum=>{
+    for(const {mesh,clumps} of stands){
+      mesh.visible=!frustum;
+      if(!frustum||!frustum.intersectsSphere(mesh.boundingSphere))continue;
+      for(const b of clumps)if(frustum.intersectsBox(b)){mesh.visible=true;break;}
+    }
+  };
 }
 
 const snow=0xdee7ec,iron=0x34434b,slate=0x5b656a,brick=0x864b37;
@@ -602,8 +780,11 @@ export function buildSortieHorizon(root,{local=false}={}){
   const ground=S.root?.children.find(o=>o.userData.snowSurface&&
     o.geometry?.attributes.position.count===(steps+1)**2);
   const limit=local?1110:4430;
-  const {probe,clip}=basin(group,ground,limit);
-  approaches(group,ground);woods(group,probe,limit);
+  const paving=new Uint8Array(steps*steps),inside=shadeSheet(edge*2,768,paving);
+  const outside=shadeSheet(4096,local?768:1536);
+  const {probe,clip}=basin(group,ground,limit,outside.map);
+  const clipWoods=woods(group,probe,limit,inside,outside);
+  approaches(group,ground,inside.map,paving);
   const wires=new WireBatch();
   outposts(group,probe,wires,limit);
   const leads=wires.build(group),clouds=local?null:leeClouds(group);
@@ -612,7 +793,7 @@ export function buildSortieHorizon(root,{local=false}={}){
   function update(eye,time){
     if(disposed)return;
     if(clouds)clouds.elapsed.value=time;
-    clip(eye);
+    clipWoods(clip(eye));
   }
   function dispose(){
     if(disposed)return;
@@ -627,6 +808,7 @@ export function buildSortieHorizon(root,{local=false}={}){
     });
     for(const g of geometry)g.dispose();
     for(const m of materials)m.dispose();
+    inside.map.dispose();outside.map.dispose();
     group.clear();
   }
   return {update,dispose};

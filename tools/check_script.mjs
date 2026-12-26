@@ -48,6 +48,26 @@ d.phase='bridge';
 assert.equal(can('MC_CONTACT_TRUCK'),false);
 assert.equal(can('TRUCK_08'),false);
 assert.equal(can('SAND_06'),true);
+const route={phase:'iceRoad',q:[],rt:22};
+for(const id of ['GRIN_02','TRUCK_02','TRUCK_07','GRIN_06','TRUCK_03']){
+  queueLine(route,id);
+  assert.equal(nextLine(route).id,id);
+}
+let blocked=true;
+queueLine(route,'ICE_BLOCK',.2,()=>blocked);
+blocked=false;route.rt+=.3;
+assert.equal(nextLine(route),undefined,'already destroyed');
+queueLine(route,'ICE_WARN');
+route.rt+=1.65;
+assert.equal(nextLine(route),undefined,'passed the junction');
+queueLine(route,'ICE_WALK');
+route.phase='p5';
+assert.equal(nextLine(route),undefined,'late call leaking into the station');
+route.phase='southBank';
+queueLine(route,'BANK_REAR',.15,()=>false);
+queueLine(route,'BANK_GONE',.17);
+route.rt+=.22;
+assert.equal(nextLine(route).id,'BANK_GONE','lifted before the reminder');
 console.log('PASS',Object.keys(LINES).length,'dialogue IDs, speaker, timing, interruptions and story gates');
 
 import { NORTH_LINES } from '../src/north-script.js';

@@ -180,7 +180,10 @@ def main():
         # Isolate the shop/flight contract. Real cameras, weapons and aircraft
         # are exercised by the sortie tests. Never step the renderer with a stub.
         ev("__begin(90); __G.survival.money=4000")
+        # A real keypress cannot open the shop while level resources are staging.
+        frame(pg)
         pg.keyboard.press('b')
+        assert ev("__G.survival.shopping&&__G.paused")
         pg.keyboard.press('8')
         pg.keyboard.press('Numpad9')
         pg.keyboard.press('0')
@@ -275,7 +278,9 @@ def main():
           window.holdWatch=(code,dt)=>{__input.down.add(code);__input.pressed.add(code);__sim(dt,.02);};
           window.releaseWatch=code=>{__input.down.delete(code);__sim(.1,.02);};
           atWatch(12,-16.48)""")
+        frame(pg)
         pg.keyboard.press('b')
+        assert ev("__G.survival.shopping&&__G.paused")
         for key in ('7','j','k'):
             pg.keyboard.press(key)
         assert ev("__G.survival.money===1840&&[7,11,12].every(id=>__G.survival.stock[id])")
@@ -343,6 +348,7 @@ def main():
           pressWatch('Digit7');
           const s=__G.survival, replacement=s.wing.helo,patch=s.earth.mesh,post=s.sentries[0];
           if(replacement===oldEscort||oldEscort.hurt(100)||!replacement?.alive||replacement.hp!==1600)return false;
+          delete window.oldEscort;
           __begin(90);
           return !s.earth&&!patch.parent&&!post.group.parent&&!post.box.enabled&&!replacement.alive&&
             !__G.scene.getObjectByName('Watch sandbags')&&!__G.survival.dug?.length&&__G.groundFn(12,-16.48)===0;
@@ -352,7 +358,9 @@ def main():
         if '--endurance' in sys.argv or '--images' in sys.argv:
             ev("""__begin(90); __P.god=true; __P.pos.set(1.5,4.3,-3.1);__P.yaw=0;__P.pitch=.38;
               __G.survival.money=3000;__sim(.1)""")
+            frame(pg)
             pg.keyboard.press('b')
+            assert ev("__G.survival.shopping&&__G.paused")
             for _ in range(4):
                 pg.keyboard.press('6')
             assert ev("__G.survival.stock[6]===6&&__G.survival.money===1380")

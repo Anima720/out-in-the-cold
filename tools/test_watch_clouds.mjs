@@ -28,20 +28,44 @@ const ctx={
 Object.assign(A,{on:true,ctx,loops:new Set([external]),sfx:gain()});
 function check(mode,quality,returning){
   const cloud=crossingClouds(mode,quality);
-  let count=0,scene,uniforms;
+  const outer={name:'compositor'};
+  let count=0,scene,uniforms,volume,layerTarget,current=outer;
+  const width=returning?490:1600;
   const renderer={
     autoClear:mode===9,toneMapping:51,toneMappingExposure:1.5,
-    getSize:v=>v.set(returning?490:1600,900),
+    getSize:v=>v.set(width,900),
+    getDrawingBufferSize:v=>v.set(width*1.25,1125),
+    getRenderTarget:()=>current,getActiveCubeFace:()=>2,getActiveMipmapLevel:()=>1,
+    setRenderTarget(target,face,level){
+      current=target;
+      if(target===outer){
+        assert.equal(face,2);assert.equal(level,1);return;
+      }
+      if(layerTarget)assert.equal(layerTarget,target);
+      layerTarget=target;
+      assert.ok(target.isWebGLRenderTarget&&!target.depthBuffer&&!target.stencilBuffer);
+      assert.ok(target.width<=({high:1024,medium:768,low:484})[quality]);
+      assert.ok(Math.abs(target.width/target.height-width/900)<.006);
+    },
     render(s,c){
       assert.equal(this.autoClear,false);
       assert.ok(c.isOrthographicCamera);
       assert.ok(s!==G.scene&&c!==G.camera);
+      if(current!==outer){
+        if(volume)assert.equal(s,volume);
+        assert.equal(s.children.length,1);
+        assert.equal(current.scissorTest,false);
+        volume=s;uniforms=volume.children[0].material.uniforms;
+        assert.ok(!volume.children[0].material.transparent);
+        return;
+      }
       if(scene)assert.equal(scene,s);
       scene=s;count++;
       assert.equal(s.children.length,2);
-      const [volume,ice]=s.children;
-      assert.ok(volume.geometry.attributes.position.count===3);
-      uniforms=volume.material.uniforms;
+      const [composite,ice]=s.children;
+      assert.equal(composite.geometry,volume.children[0].geometry);
+      assert.equal(composite.geometry.attributes.position.count,3);
+      assert.equal(composite.material.uniforms.veil.value,layerTarget.texture);
       // Both particle families use [left normal, forward] as their basis,
       // a negative determinant; their winding must survive backface culling.
       const attr=ice.geometry.attributes.position,[i,j,k]=ice.geometry.index.array;
@@ -65,9 +89,21 @@ function check(mode,quality,returning){
     cloud.update(u,returning,1/60);
     cloud.render(renderer);
     assert.equal(renderer.autoClear,mode===9);
+    assert.equal(current,outer);
     assert.equal(renderer.toneMapping,51);
     assert.equal(renderer.toneMappingExposure,1.5);
   };
+  let compiled=0,primed=0;
+  function warmCheck(s){
+    if(current!==outer){
+      assert.equal(current.scissorTest,true);
+      assert.deepEqual(current.scissor.toArray(),[0,0,1,1]);
+      assert.equal(s.children.length,1);
+    }else assert.equal(s.children.length,2);
+  }
+  const prime={...renderer,compile(s){warmCheck(s);compiled++;},render(s){warmCheck(s);primed++;}};
+  cloud.compile(prime);cloud.submit(prime);
+  assert.equal(compiled,2);assert.equal(primed,2);assert.equal(current,outer);
   sample(-1);sample(0);assert.equal(count,0);
   sample(.11);
   assert.equal(uniforms.squall.value.x>.96,!returning);
@@ -77,7 +113,7 @@ function check(mode,quality,returning){
   assert.ok(source.active);
   assert.notDeepEqual(source.buffer.getChannelData(0),source.buffer.getChannelData(1));
   const released=new Map();
-  for(const resource of [uniforms.field.value,...scene.children.flatMap(o=>[o.geometry,o.material])]){
+  for(const resource of [uniforms.field.value,layerTarget,volume.children[0].material,...scene.children.flatMap(o=>[o.geometry,o.material])]){
     released.set(resource,0);
     resource.addEventListener('dispose',()=>released.set(resource,released.get(resource)+1));
   }
@@ -104,14 +140,17 @@ function check(mode,quality,returning){
   sample(returning ? .68 : .32);assert.ok(uniforms.squall.value.z<.79);
   const interrupted={...renderer,render(){throw Error('renderer lost');}};
   assert.throws(()=>cloud.render(interrupted),/renderer lost/);
-  assert.equal(interrupted.autoClear,renderer.autoClear);
+  assert.equal(interrupted.autoClear,renderer.autoClear);assert.equal(current,outer);
+  const failedOutput={...renderer,render(){if(current===outer)throw Error('composite lost');}};
+  assert.throws(()=>cloud.render(failedOutput),/composite lost/);
+  assert.equal(failedOutput.autoClear,renderer.autoClear);assert.equal(current,outer);
   if(mode!==10){
     const n=count;sample(1);sample(2);assert.equal(count,n);
     assert.ok(!source.active);
   }
   const n=count;
   cloud.dispose();cloud.dispose();sample(.5);
-  assert.equal(count,n);assert.equal(scene.children.length,0);
+  assert.equal(count,n);assert.equal(scene.children.length,0);assert.equal(volume.children.length,0);
   assert.deepEqual([...A.loops],[external]);assert.ok(!source.active);
   for(const n of released.values())assert.equal(n,1);
 }

@@ -226,28 +226,44 @@ function tractor(b,x,z){
 
 function escort(b,x,z,k){
   const p=(a,y,c)=>[x+a*k,-16+y*k,z+c*k];
+  // Rake the stem back at the waterline. Use the same seams for the
+  // rubbing strip and the boot topping so they follow the hull taper.
+  const foot=([a,,c])=>p(a*.86,-2,c===-56?-51.52:c);
   for(const s of LR){
     const side=[[0,6.74,-56],[7.53*s,5.63,-34],[7.75*s,4.28,43],[6.5*s,4.24,52]];
     for(let j=1;j<side.length;j++){
       const a=side[j-1],v=side[j];
-      b.quad(p(...a),p(...v),p(v[0]*.86,-2,v[2]),p(a[0]*.86,-2,a[2]),hull,'coat',[s,0,0]);
+      const seam=t=>mid(p(...t),foot(t),(t[1]-.64)/(t[1]+2));
+      b.quad(p(...a),p(...v),seam(v),seam(a),hull,'coat',[s,0,0]);
+      b.quad(seam(a),seam(v),foot(v),foot(a),seal,'coat',[s,0,0]);
       b.quad(p(...a),p(...v),p(0,v[1],v[2]),p(0,a[1],a[2]),deck,'coat',Y);
+      b.tube(p(...a),p(...v),.113*k,light,'coat',4);
+      if(j===1){
+        const railAt=u=>add(mid(p(...a),p(...v),u),Y,.85*k);
+        b.tube(railAt(0),railAt(1),.062*k,rail,'coat',4);
+        for(let i=0;i<6;i++)b.tube(mid(p(...a),p(...v),i/6),railAt(i/6),.078*k,rail,'coat',4);
+        const anchor=mid(mid(p(...a),seam(a),.32),mid(p(...v),seam(v),.32),.53);
+        b.tube(anchor,add(anchor,X,s*.318*k),.591*k,seal,'coat',8);
+      }
     }
     b.tube(p(0,10,-8),p(s*5.22,9.662,-5),.378,rail);
     b.tube(p(s*4.282,9.5,-12),p(0,26,-7),.224,rail);
   }
+  b.quad(p(-6.5,4.24,52),p(6.5,4.24,52),p(5.59,-2,52),p(-5.59,-2,52),hull,'coat',Z);
   for(const [y,d,w,h,len,c] of [[7,-3,11,6,38,grey],[11,-13,10,3,15,rail],[12,-13,10.6,1.07,15.5,ink],[10,12,6,10,9,hull]])
     b.box(p(0,y,d),[w*k,h*k,len*k],c);
   b.tube(p(0,11,-7),p(0,29,-7),.517,rail);
-  b.box(p(0,24,-7),[8,.66,1],rim);
-  b.ball(p(0,15,5),2.281,light);
+  b.box(p(0,24,-7),[8*k,.66*k,k],rim);
+  b.tube(p(0,9.68,5),p(0,13.56,5),1.846*k,grey,'coat',10,1.22*k);
+  b.tube(p(0,12.967,5),p(0,13.417,5),1.897*k,rim,'coat',12);
+  b.ball(p(0,15,5),2.281*k,light);
   b.ball(p(0,29,-7),.21,0xff5221,'lit');
   const block=(u,v,q,w,h,d,c,key='coat')=>b.box(p(u,v,q),[w*k,h*k,d*k],c,key);
   // Low aft hangar, sloping screen under the pilothouse, deck fittings
   // and a trussed mast keep escorts legible against the horizon.
   block(0,6.86,22.33,11.96,5.796,14.67,hull);
   block(0,9.89,22.33,12.51,.314,15.21,grey);
-  block(0,8.15,-24.025,10.02,4.72,6.36,grey);
+  block(0,7.79,-24.025,10.02,5.44,6.36,grey);
   block(0,10.714,-22.85,11.27,.42,9.272,light);
   block(0,12.798,-14.436,12.379,.519,17.883,grey);
   block(0,13.16,-12.958,10.44,.475,13.117,rim);
@@ -280,10 +296,16 @@ function escort(b,x,z,k){
       block(s*5.938,9.483,z,1.422,1.185,.147,rim);
     }
     b.tube(p(s*5.943,7.261,-10.18),p(s*5.943,10.033,-12.234),.196,rail);
-    b.tube(p(s*1.632,15.631,21.323),p(s*1.632,25.896,21.323),.091,light,'coat',5);
-    b.tube(p(s*1.632,25.896,21.323),p(0,28.918,-7),.039,seal,'coat',5);
+    const aft=p(s*1.632,25.896,21.323),top=p(0,28.918,-7);
+    b.tube(p(s*1.632,13.05,21.323),aft,.136*k,light,'coat',5,.076*k);
+    b.tube(p(s*3.511,9.816,22.847),p(s*1.632,16.72,21.323),.117*k,rim,'coat',5);
+    b.pipe([aft,add(mid(aft,top),Y,-1.271*k),top],.043*k,seal,'coat',5);
     block(s*1.641,10.921,21.329,1.479,2.144,2.271,grey);
     b.ball(p(s*1.641,12.624,21.329),1.018*k,light,'coat',9,5);
+    for(let j=0;j<11;j++){
+      const h=4.337-.124*j;
+      block(s*(7.452+.013*j),h,-31.2+j*6.72,.31,.474,1.363,seal);
+    }
   }
   for(let j=0;j<4;j++){
     block(0,15.991+j*2.019,-6.927,6.21-j*.658,.255,4.303-j*.343,rail);

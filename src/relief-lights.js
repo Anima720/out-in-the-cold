@@ -9,7 +9,7 @@ const additive={transparent:true,depthWrite:false,blending:THREE.AdditiveBlendin
 const fixtures=[V3(1.516,-.957,-2.1),V3(0,-1.387,3.65)];
 const down=V3(0,-1,0),delta=V3();
 
-export function transportLights(group){
+export function transportLights(group,parent=G.scene){
   const own=[];
   function lamps(name,entries,size){
     const pos=[],colors=[];
@@ -37,18 +37,19 @@ export function transportLights(group){
   lamps('Navigation lights',[[1.39,.67,2.708,0x3dffc4],[-1.39,.67,2.708,0xff3823]],1.13);
   const beacon=lamps('Belly strobe',[[0,-1.405,.685,0xff3215]],1.82);
   const flood=lamps('Landing lamps',fixtures.map(p=>[p.x,p.y,p.z,ice]),1.64);
-  const beams=new THREE.Group();beams.name='Rope floodlights';G.scene.add(beams);
+  const beams=new THREE.Group();beams.name='Rope floodlights';parent.add(beams);
   const cone=new THREE.CylinderGeometry(.075,2.82,1,24,1,true).translate(0,-.5,0);
   const shaft=new THREE.ShaderMaterial({
     ...additive,side:THREE.DoubleSide,forceSinglePass:true,uniforms:{gain:{value:0}},
-    vertexShader:`varying vec3 n;varying vec3 v;varying float t;
+    vertexShader:`centroid varying vec3 n;centroid varying vec3 v;centroid varying float t;
       void main(){
         vec4 p=modelViewMatrix*vec4(position,1.);
         n=normalMatrix*normal;v=-p.xyz;t=-position.y;
         gl_Position=projectionMatrix*p;
       }`,
-    fragmentShader:`uniform float gain;varying vec3 n;varying vec3 v;varying float t;
+    fragmentShader:`uniform float gain;centroid varying vec3 n;centroid varying vec3 v;centroid varying float t;
       void main(){
+        if(!(t>=-.001&&t<=1.001))discard;
         float rim=abs(dot(normalize(n),normalize(v)));
         float haze=.055+.125*exp(-t*8.);
         gl_FragColor=vec4(.62,.8,1.,gain*haze*rim*rim*(1.-smoothstep(.88,1.,t)));

@@ -124,7 +124,10 @@ export function stageIceRoad(parent,start){
     root.add(fixed);fixed.add(body);
     const safe=h.type==='supply'?h.lanes[0]:[-1,0,1].find(l=>!h.lanes.includes(l));
     if(safe!==undefined&&h.type!=='supply')routeLamps(g,safe);
-    const x=h.lanes.reduce((a,i)=>a+i,0)*TRACK/h.lanes.length;
+    // Split barriers leave the middle lane open. Keep their charge and its
+    // hit box on the left arm instead of averaging them into the safe lane.
+    const x=safe===0&&h.type==='barrier'?h.lanes[0]*TRACK:
+      h.lanes.reduce((a,i)=>a+i,0)*TRACK/h.lanes.length;
     const ev={h,x,fixed,body,blown:false,marker:vec(x,1.18,0),scattered:false,fall:0};
     const colour=h.type==='supply'?0x82ffc1:0xff7742;
     const lamp=new T.SpriteMaterial({blending:T.AdditiveBlending,transparent:true,depthWrite:false,color:colour,map:dot});
@@ -142,7 +145,7 @@ export function stageIceRoad(parent,start){
       charge(b,x);
       const box=ev.box=addBox(x-1.28,.18,-14,x+1.28,2.49,-12,'metal');
       box.enabled=false;
-      ev.hp=h.type==='barricade'?230:105;
+      ev.maxHp=ev.hp=h.type==='barricade'?230:105;
       box.roadTarget=dmg=>{
         if(ev.blown)return false;
         ev.hp-=dmg;

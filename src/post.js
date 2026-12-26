@@ -6,6 +6,7 @@ import { Glow } from './glow.js';
 import { HorizonAO } from './horizon.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { thermalActive, renderThermal } from './sortie-sensor.js';
 import { IN } from './indoor.js';
 import { G } from './core.js';
 import { airShader, RidgeView } from './atmosphere.js';
@@ -99,7 +100,8 @@ class ScenePass extends Pass {
     this.rt.resolveDepthBuffer=needDepth;
     r.setRenderTarget(direct?writeBuffer:this.rt);
     if(!G.scene.background?.isColor)r.clear();
-    r.render(G.scene,camera);
+    if(thermalActive())renderThermal(r,G.scene,camera,G.survival);
+    else r.render(G.scene,camera);
     if(direct)return;
     this.ao.render(r);
     r.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.fsq.render(r);
@@ -125,9 +127,9 @@ class ViewmodelPass extends Pass {
 }
 
 const FILM = {
-  uniforms: { tDiffuse: { value: null }, uLow: { value: 0 }, uSlow: { value: 0 }, uGrain: { value: 0.018 }, uPixel: {value:new THREE.Vector2()}, uSharp:{value:0} },
+  uniforms: { tDiffuse: { value: null }, uThermal: { value: 0 }, uLow: { value: 0 }, uSlow: { value: 0 }, uGrain: { value: 0.018 }, uPixel: {value:new THREE.Vector2()}, uSharp:{value:0} },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uLow, uSlow, uGrain, uSharp; uniform vec2 uPixel; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uLow, uSlow, uGrain, uSharp, uThermal; uniform vec2 uPixel; varying vec2 vUv;
     float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
     float lum(vec3 rgb) { return dot(rgb,vec3(.23,.67,.10)); }
     // Resolve the weapon too: its separate camera is drawn after scene MSAA.
@@ -166,6 +168,16 @@ const FILM = {
         col.rb=mix(col.rb,vec2(texture2D(tDiffuse,vUv+o).r,texture2D(tDiffuse,vUv-o).b),.45);
       }
       float l = dot(col, vec3(.2126, .7152, .0722));
+      if(uThermal>.5){
+        // Compress diffuse snow and stretch warm skin, engines and flashes
+        // independently. Grain stays attached to display pixels on a zoom.
+        float hot=smoothstep(.615,.925,l);
+        float v=mix(.092+.62*l,.981,hot);
+        v*=1.-.3*smoothstep(.093,.64,r2);
+        v+=(h(gl_FragCoord.xy)-.5)*.031;
+        gl_FragColor=vec4(vec3(v),1.);
+        return;
+      }
       col = mix(col, col * vec3(.92, .984, 1.066), (1.0 - l) * .56);
       col = mix(col, col * vec3(1.026, 1.0, .973), l * .26);
       col = mix(vec3(l), col, .92 - uLow * .5 - uSlow * .35);          // slight desaturation (more when hurt / slow-mo)
@@ -247,6 +259,7 @@ export function renderPost(dt, low, slow) {
   const u = PP.film.uniforms;
   u.uPixel.value.set(1/PP.scene.width, 1/PP.scene.height);
   u.uLow.value = low; u.uSlow.value = slow;
+  u.uThermal.value=thermalActive()?1:0;
   PP.output.uniforms.toneMappingExposure.value=G.renderer.toneMappingExposure;
   PP.composer.render(dt);
 }

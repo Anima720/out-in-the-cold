@@ -8,6 +8,7 @@ import { clearContact } from './contact.js';
 import { resolveEnemy, SQUAD_LIMIT } from './survival-rules.js';
 import { embark, updateTransports } from './relief-flight.js';
 import { defenderAI, findDefender } from './relief-tactics.js';
+import { counterFire } from './relief-counterfire.js';
 import { clearCovers } from './relief-cover.js';
 
 const approach=[[-1,-19],[2,-23],[-2,-25],[4,-12],[-3,-10],[1,-10],[-4,-21],[7,-19]];
@@ -48,7 +49,7 @@ export function deployEnemy(s,u,id) {
     };
     if (!longRange && (u.role==='smg'||u.role==='saiga'||u.slot===0)) enterYard(e,id);
   }
-  e.watch={id,unseen:0,attempts:0,check:8,anchor:e.h.pos.clone(),findDefender};
+  e.watch={id,unseen:0,attempts:0,check:8,anchor:e.h.pos.clone(),findDefender,counterFire};
   const {onDeath,onHurt}=e.h;
   // A squad bullet can down a soldier whose bleed-out finishes after the
   // squad has left. A later player finishing shot takes precedence.

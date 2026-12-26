@@ -26,17 +26,17 @@ function landing(anchor){
   return result.copy(anchor).setY(groundY(anchor.x,anchor.z));
 }
 
-function transport(wait){
+function transport(wait,parent=G.scene){
   const group=buildTransportHeli(),door=group.getObjectByName('sliding door');
-  group.name='Watch transport';G.scene.add(group);
+  group.name='Watch transport';parent.add(group);
   const cable=new THREE.CylinderGeometry(.027,.027,1,7).translate(0,-.5,0);
   const ropeMat=new THREE.MeshStandardMaterial({color:0x27251c,roughness:.92});
   const ropes=anchors.map(()=>{
     const mesh=new THREE.Mesh(cable,ropeMat);
-    G.scene.add(mesh);
+    parent.add(mesh);
     return {mesh,top:V3(),end:null};
   });
-  const lights=transportLights(group);
+  const lights=transportLights(group,parent);
   const f={type:'heli',group,door,ropes,lights,passengers:[],t:-wait,leave:HOVER+2,wash:0};
   f.dispose=()=>{
     f.snd?.stop();f.snd=null;
@@ -46,6 +46,24 @@ function transport(wait){
     cable.dispose();ropeMat.dispose();lights.dispose();
   };
   return f;
+}
+
+// Prepare geometry off the map. No crew, rotor sounds, physics or shadows
+// enter the live scene before a real order. The first call takes ownership.
+export function standbyLift(){
+  const parent=new THREE.Group();
+  let unit=transport(0,parent);
+  return {
+    traverse(fn){parent.traverse(fn);},
+    dispatch(wait){
+      if(!unit)return;
+      const flight=unit;unit=null;
+      flight.t=-wait;
+      G.scene.add(...parent.children.slice());
+      return flight;
+    },
+    dispose(){unit?.dispose();unit=null;}
+  };
 }
 
 function pose(f,dt){
@@ -144,7 +162,7 @@ export function embark(s,members,type){
   let f=s.transports.findLast(o=>o.type==='heli');
   if(!f||f.t>1.1||f.passengers.length+members.length>6){
     const wait=f?Math.max(0,f.leave-f.t-.36):0;
-    f=transport(wait);
+    f=s.flightRig?.lift?.dispatch(wait)??transport(wait);
     s.transports.push(f);pose(f,0);
   }
   for(const m of members){

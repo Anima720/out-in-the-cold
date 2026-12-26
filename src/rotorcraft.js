@@ -2,6 +2,7 @@
 // The scene owns the searchlight target and the shaft of scattered light.
 // The aircraft owns every moving mechanism and both flight deck cameras.
 import { THREE,clamp,smooth } from './core.js';
+import { shaft } from './light-shaft.js';
 import { canvasTex,TEX } from './geom.js';
 import { Skin,finishes,mount,TAU,LR,X,Y,Z,add,mid,unit,sub,times,ink,seal,rim,nickel,amber } from './airframe-kit.js';
 import { transportHull,assaultHull } from './airframe.js';
@@ -116,34 +117,6 @@ function lights(g,b,f) {
   const bl=new THREE.PointLight(0xff240c,0,8.5,1.64);
   bl.position.fromArray(add(f.red,Y,.27));g.add(bl);
   return {beacon,tailW,bl};
-}
-
-// Beam geometry's +Z axis goes from the aperture to the spot on the roof.
-// Integrate across the round section and extinguish toward its distal end.
-// It shares the real spotlight's field angle so the two cannot drift apart.
-function shaft(halfAngle) {
-  const shape=new THREE.ConeGeometry(Math.tan(halfAngle),1,36,1,true).translate(0,-.5,0).rotateX(-Math.PI/2);
-  const shader=new THREE.ShaderMaterial({
-    transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,
-    uniforms:{power:{value:1},time:{value:0}},
-    vertexShader:`varying vec3 vN;varying vec3 vV;varying vec3 vP;
-      void main(){
-        vec4 p=modelViewMatrix*vec4(position,1.);
-        vN=normalMatrix*normal;vV=-p.xyz;vP=position;
-        gl_Position=projectionMatrix*p;
-      }`,
-    fragmentShader:`uniform float power;uniform float time;
-      varying vec3 vN;varying vec3 vV;varying vec3 vP;
-      void main(){
-        float z=vP.z,edge=abs(dot(normalize(vN),normalize(vV)));
-        float falloff=smoothstep(.004,.021,z)*(1.-smoothstep(.76,1.,z));
-        float ribbon=sin(vP.x*48.+vP.z*27.+time*2.)*sin(vP.y*99.+z*10.+time*1.2);
-        float cone=pow(edge,.94)*(.074+.118*exp(-z*8.))*(.97+.083*ribbon);
-        gl_FragColor=vec4(.585,.769,.955,power*cone*falloff);
-      }`
-  });
-  shader.forceSinglePass=true;
-  const cone=new THREE.Mesh(shape,shader);cone.renderOrder=3;return cone;
 }
 
 function searchlight(g,b) {

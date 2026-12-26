@@ -45,6 +45,8 @@ function guidedView(mode,f,dt){
   if(hit('KeyR'))p.copy(centre);
   p.y=ground5(p.x,p.z)+.16;
   if(mode===8){
+    // The run stays on the bearing chosen by the operator between passes.
+    f.runAxis=(f.runAxis+command('KeyE','KeyQ')*1.21*dt+Math.PI*2)%(Math.PI*2);
     cam.position.set(p.x*.55,149,p.z*.55-7+6.4*Math.sin(f.time*.28));
     // North stays up. Tilting the sight past the vertical must never flip it.
     cam.up.set(0,0,-1);
@@ -75,7 +77,7 @@ function preserve(){
   const state=things.map(o=>o.visible),fog=W.fogDensity,oldScale=W.sky.scale.clone();
   const player={enabled:P.enabled,lockLook:P.lockLook,noCrowd:P.noCrowd,shield:P.shield};
   const pose={eye:c.position.clone(),rot:c.quaternion.clone(),fov:c.fov,near:c.near,far:c.far};
-  const hidden=WP.hidden,clock=G.renderer.domElement.style.filter;
+  const hidden=WP.hidden;
   const lod=W.sky.material.uniforms.uFog.value;
   for(const o of things)o.visible=false;
   W.sky.scale.setScalar(1.34);
@@ -89,7 +91,7 @@ function preserve(){
     Object.assign(P,player);WP.hidden=hidden;
     c.position.copy(pose.eye);c.quaternion.copy(pose.rot);c.fov=pose.fov;c.near=pose.near;c.far=pose.far;
     c.updateProjectionMatrix();c.updateMatrixWorld(true);
-    G.renderer.domElement.style.filter=clock;HUD.root.classList.remove('airborne');
+    HUD.root.classList.remove('airborne');
     HUD.show(true);clearInput();
   };
 }
@@ -134,7 +136,6 @@ export function launchSortie(s,mode){
     if(!active||f.phase==='return')return;
     f.phase='return';f.transition=0;f.exit=0;travel=0;
     panel.show(false);
-    G.renderer.domElement.style.filter='';
     // In-flight bombs continue under the same clock as the ground battle.
     systems?.dispose(s.phase!=='dead');systems=null;
     cut.start(true);clearInput();s.radio?.('air-down',{mode});

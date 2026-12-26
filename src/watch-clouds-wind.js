@@ -29,6 +29,7 @@ function air(ctx){
   buffers.set(ctx,buffer);return buffer;
 }
 
+export function prepareWind(){if(A.ctx)air(A.ctx);}
 export function passageWind(mode){
   let voice=null,paused=false,volume=0;
   function start(){

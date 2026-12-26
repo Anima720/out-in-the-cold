@@ -11,6 +11,7 @@ import { addBox } from './physics.js';
 import { play } from './audio.js';
 import { W } from './world.js';
 import { setIndoor, IN } from './indoor.js';
+import { stationRack, updateRack } from './station-armory.js';
 import { dressStation } from './relay.js';
 import { stationFence, finishStation } from './station-finish.js';
 
@@ -178,16 +179,7 @@ export function buildStation() {
   solid(5.4, 0.15, 2.4, 7.5, 1.2, 4.5, 'steel', 0x575d55, 'metal');               // switchgear cabinet
   solid(-6.9, 0.15, 3.4, -5.6, 0.9, 4.5, 'crate', 0xffffff, 'wood');
   // weapon rack + ammo crate along the inner south wall
-  B.boxC(3.15, 1.5, 4.55, 3.9, 0.08, 0.2, 'wood', 0x6e5a42); B.boxC(3.15, 0.55, 4.55, 3.9, 0.08, 0.2, 'wood', 0x6e5a42);
-  S.rack = [];
-  [['pkm', 1.8], ['svd', 2.7], ['saiga', 3.6], ['rpg', 4.5]].forEach(([id, x]) => {
-    const L = id === 'svd' ? 1.25 : id === 'pkm' ? 1.2 : id === 'rpg' ? 0.95 : 0.95;
-    B.boxC(x, 0.2 + L / 2, 4.5, 0.05, L, 0.09, 'gun', 0xffffff);
-    if (id === 'rpg') { B.cyl(x, 1.25, 4.45, 0.045, 0.012, 0.22, 'pGreen', 0xffffff); B.cyl(x, 0.8, 4.45, 0.04, 0.04, 0.2, 'wood', 0x7a5232); }
-    else B.boxC(x, 0.75, 4.42, 0.061, 0.22, 0.1, id === 'pkm' ? 'pGreen' : 'gun', 0xffffff, 0.2, 0, 0);
-    if (id === 'svd') B.cyl(x, 1.0, 4.42, 0.02, 0.02, 0.26, 'gun', 0xffffff);
-    S.rack.push({ id, pos: new THREE.Vector3(x, 0.15, 3.8) });
-  });
+  S.rack=stationRack(B,root);
   solid(-4.4, 0.15, 3.7, -3.4, 0.75, 4.45, 'paint', 0x4f5b3f, 'metal');
   B.boxC(-3.9, 0.77, 4.07, 0.9, 0.04, 0.6, 'paint', 0x435036);
   for (let i = 0; i < 3; i++) B.boxC(-4.2 + i * 0.3, 0.83, 4.07, 0.2, 0.1, 0.14, 'pGreen', 0xffffff);
@@ -529,6 +521,7 @@ export function setPower(on) {
 export function updateStation(dt) {
   S.forest?.userData.refresh(G.camera.position.x,G.camera.position.z);
   if (!S.built) return;
+  updateRack(S.rack);
   if (S.powered) S.radar.rotation.y += dt * 1.1;
   S.instruments(dt, S.powered, S.uplink, S.dish);
   const dr = S.door;

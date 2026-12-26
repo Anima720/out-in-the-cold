@@ -1,5 +1,5 @@
 import { G, THREE as T, clamp, smooth, rr } from './core.js';
-import { key, hit, clearInput } from './input.js';
+import { input, key, hit, clearInput } from './input.js';
 import { P, resetPlayer } from './player.js';
 import { WP } from './weapon.js';
 import { HUD } from './hud.js';
@@ -36,6 +36,7 @@ function order(text,p,label){
   HUD.objective(text);
   HUD.setMarker(p?target(p):null,label);
 }
+const winchOrder=()=>order('靠近黄柄，按住 F 打开南闸',ROAD_SWITCH,'黄柄');
 function camera(eye,focus,fov){
   const cam=G.camera;
   cam.position.copy(eye);cam.lookAt(focus);cam.fov=fov;cam.updateProjectionMatrix();
@@ -106,6 +107,7 @@ export function startBank(r,k){
   r.dispose=()=>{motor.stop();diesel.stop();wreckFire.stop();set.dispose();};
   r.placeCamera=()=>cinematic(r);
   let latch=-1,smokeAt=0,lastNumber=-1,defenders=[];
+  const truckGuard=()=>defenders.find(e=>live(e)&&distanceToTruck(e)<9.3);
   const load=set.cable;
   load.hit.roadTarget=()=>{
     if(latch>=0)return false;
@@ -144,17 +146,17 @@ export function startBank(r,k){
     r.step('winch');r.hold=0;
     say('BANK_HANDLE',.16,()=>r.phase==='winch'&&!r.hold);
     D.ck=31;G.saveCk?.(31);
-    order('按住 F 接通卷扬机，打开南闸',ROAD_SWITCH,'黄柄');
+    winchOrder();
     goMate(a,[[-2.38,-3.86],[2.88,-6.3]],'defend',4.6);
     goMate(b,[[4.01,-2.55]],'defend',4.31);
   }
   function hold(label,need,dt,fn){
-    HUD.setPrompt('按住 <kbd>F</kbd> '+label);G.otherPrompt=true;
     r.hold=key('KeyF')?r.hold+dt:0;
     HUD.setHold(r.hold/need);
-    if(r.hold>=need){
-      HUD.setPrompt(null);HUD.setHold(null);G.otherPrompt=false;r.hold=0;fn();
-    }
+    if(r.hold<need)return '按住 <kbd>F</kbd> '+label;
+    // Finishing the lever must not also pick up a rifle at the player's feet.
+    input.down.delete('KeyF');HUD.setHold(null);r.hold=0;fn();
+    return null;
   }
   function startWinch(){
     r.step('lift');r.lever=1;
@@ -171,6 +173,7 @@ export function startBank(r,k){
   function through(){
     r.step('board');say('BANK_GONE',.11,()=>r.phase==='board');motor.setVol(.063);status.hidden=true;
     order('夺取闸外的武装卡车，沿冰面去雷达站',ROAD_TRUCK,'车尾');
+    if(r.guard)HUD.setMarker(r.guard.h.pos,'守卫');
     a.yaw0=b.yaw0=0;
     goMate(a,[[-1.68,-16.3],[-1.77,-24.41],[-2.53,-30.72],[-2.17,-35.17]],'defend',5.57);
     goMate(b,[[3.63,-13.5],[.32,-17.26],[2.71,-23.61],[2.61,-29.53],[2.32,-35.51]],'defend',5.2);
@@ -179,7 +182,7 @@ export function startBank(r,k){
   function leaveBank(){
     r.step('escape');letterbox(true);skip.hidden=false;
     say('BANK_START',.13,()=>r.phase==='escape');
-    HUD.objective(null);HUD.setMarker(null);HUD.setPrompt(null);
+    HUD.objective(null);HUD.setMarker(null);
     musicMode('bridge');diesel.setVol(.48);
     for(const [i,m] of r.crew.entries()){
       m.noCrowd=true;m.custom=()=>truck.seat(m.h,!i);
@@ -187,13 +190,14 @@ export function startBank(r,k){
     for(const e of G.enemies)e.active=false;
   }
   if(ck){
-    r.step('winch');say('BANK_HANDLE',.38,()=>r.phase==='winch');order('按住 F 接通卷扬机，打开南闸',ROAD_SWITCH,'黄柄');
+    r.step('winch');say('BANK_HANDLE',.38,()=>r.phase==='winch');winchOrder();
     musicMode('p5calm');
   }else{
     r.step('arrival');letterbox(true);skip.hidden=false;musicMode('p5calm');
   }
   r.update=dt=>{
     const t=r.elapsed;
+    let prompt=null;
     if(smokeAt<=r.time&&P.pos.z>-13){
       smokeAt=r.time+.07;
       const loc=Math.random()<.7?fire:fire2;
@@ -211,12 +215,12 @@ export function startBank(r,k){
       if(t>=4.82||hit('Space'))enterRoad();
     }else if(r.phase==='locate'){
       const near=distance(ROAD_NOTE)<=2.44;
-      G.otherPrompt=near;HUD.setPrompt(near?'<kbd>F</kbd> 查看交接单':null);
+      if(near)prompt='<kbd>F</kbd> 查看交接单';
       if(near&&hit('KeyF')){
         r.step('read');r.readNote=true;
         say('BANK_ROUTE',.1,()=>r.phase==='read'||r.phase==='approach');
         say('BANK_TRUST',.42,()=>r.phase==='read');
-        HUD.setPrompt(null);HUD.objective(null);HUD.setMarker(null);
+        HUD.objective(null);HUD.setMarker(null);
         slip.hidden=false;P.enabled=false;P.lockLook=P.shield=WP.hidden=true;
         P.vel.set(0,0,0);play('rustle',{vol:.52});
       }else if(P.pos.z<25.4){
@@ -238,10 +242,10 @@ export function startBank(r,k){
       if(P.pos.z<1.4||distance(ROAD_SWITCH)<9.7)activate();
     }else if(r.phase==='winch'){
       if(distance(ROAD_SWITCH)<2.06&&P.pos.z>-10.22){
-        hold('扳下黄柄',1.15,dt,startWinch);
+        prompt=hold('扳下黄柄',1.15,dt,startWinch);
         r.lever=r.phase==='winch'?r.hold/1.15:1;
       }else{
-        r.hold=r.lever=0;HUD.setPrompt(null);HUD.setHold(null);G.otherPrompt=false;
+        r.hold=r.lever=0;HUD.setHold(null);
       }
     }else if(r.phase==='lift'){
       const seconds=26;
@@ -263,15 +267,24 @@ export function startBank(r,k){
       }
       const value=Math.floor(r.open*100);
       if(lastNumber!==value){lastNumber=value;num.textContent=value+'%';bar.style.transform=`scaleX(${r.open})`;}
+      // A soldier fits under the rising shutter well before the truck does.
+      if(!r.outside&&P.pos.z<-22.31){
+        r.outside=true;note.textContent='南闸全开后上车';
+      }
+      if(r.outside){
+        const guard=truckGuard();
+        if(guard!==r.guard){r.guard=guard;HUD.setMarker(guard?.h.pos,'守卫');}
+      }
       if(r.open>=1)through();
     }else if(r.phase==='board'){
       const near=distance(ROAD_TRUCK)<3.15;
-      const guard=defenders.find(e=>live(e)&&distanceToTruck(e)<9.3);
-      if(guard&&(near||t>16))HUD.setMarker(guard.h.pos,'守卫');
+      const guard=truckGuard();
+      if(guard&&(r.outside||near||t>16))HUD.setMarker(guard.h.pos,'守卫');
       else HUD.setMarker(target(ROAD_TRUCK),'车尾');
-      if(near&&!guard)hold('攀上车斗，接管重机枪',.78,dt,leaveBank);
+      if(near&&!guard)prompt=hold('攀上车斗，接管重机枪',.78,dt,leaveBank);
       else{
-        G.otherPrompt=near;r.hold=0;HUD.setPrompt(near?'先解决卡车旁的守卫':null);HUD.setHold(null);
+        if(near)prompt='先解决卡车旁的守卫';
+        r.hold=0;HUD.setHold(null);
       }
     }else if(r.phase==='escape'){
       const d=Math.max(0,t-2.12);
@@ -281,6 +294,10 @@ export function startBank(r,k){
       if(t>=3.97&&!r.cut){r.cut=true;HUD.fade(1,.54);}
       if(t>=4.58||hit('Space')){r.advance();return;}
     }
+    // Decide after transitions so closing the slip releases F on this frame.
+    const blocked=r.phase==='arrival'||r.phase==='read'||r.phase==='escape';
+    G.otherPrompt=blocked||!!prompt;
+    HUD.setPrompt(blocked?null:prompt||G.pickPrompt||null);
     set.refresh(P.pos,r.time,r.lever);
   };
   set.refresh(P.pos,0,0);

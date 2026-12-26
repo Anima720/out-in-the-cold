@@ -18,35 +18,65 @@
  .bank-slip p { line-height:1.46; margin:.38em 0; }
 }
 
-.ice-run { font-weight:600; text-shadow:0 1px 4px #030b11; }
-.ice-gauge,.ice-nav { position:absolute; left:var(--edge,3vw); bottom:6vh; padding:.79em 1.04em; width:13.7em; background:linear-gradient(112deg,#0a141af2,#172632ab); border-left:2px solid #adc8d4; box-shadow:0 10px 24px #0610182e; }
-.ice-gauge>div,.ice-nav>div { display:flex; justify-content:space-between; align-items:center; gap:.7em; }
-.ice-gauge>i { display:block; height:.31em; margin:.63em 0; background:#70808d66; }
-.ice-gauge u { display:block; height:100%; background:#94e1c6; transform-origin:left; }
-.critical .ice-gauge u { background:#f46039; }
-.ice-gauge small,.ice-nav span { color:#c6dbe7; font:500 .86em/1.28 Consolas,'Microsoft YaHei',sans-serif; }
-.ice-gauge em { margin-left:auto; font:600 1.46em/1 Consolas,monospace; }
-.ice-nav { bottom:auto; top:23vh; right:var(--edge,3vw); left:auto; border:none; border-top:2px solid #ffc177; }
-.ice-nav strong { color:#ffcb88; font-size:.965em; text-align:center; }
-.ice-nav b { font-size:.92em; letter-spacing:.06em; }
-.ice-lanes { margin:.86em 0 .67em; }
-.ice-lanes i { position:relative; flex:1; height:1.13em; border:1px solid #7496a3; background:#85f5c342; transform:skewX(-10deg); }
-.ice-lanes i.unsafe { background:repeating-linear-gradient(-45deg,#c84f39 0 4px,#713529 4px 8px); border-color:#efa274; }
+/* Keep lane advice, weapon heat and captions in separate parts of the frame. */
+#ui.on-ice .ammo { display:none; }
+.ice-run { font-weight:600; text-shadow:0 1px 4px #030b11; font-size:clamp(11px,min(1.84vh,2.65vw),19px); }
+.ice-gauge,.ice-nav,.ice-gun {
+  box-sizing:border-box; position:absolute; bottom:var(--sub-safe); padding:.71em .95em;
+  width:min(13.65em,39vw); background:linear-gradient(108deg,#08151cf2,#14252fde);
+  box-shadow:0 6px 16px #03101721; border-top:2px solid var(--tone); white-space:nowrap;
+}
+.ice-gauge { left:var(--edge); --tone:#9be4cd; }
+.ice-gun { right:var(--edge); --tone:#c3d5e1; }
+.ice-nav { right:var(--edge); bottom:auto; top:23vh; --tone:#c3d5e1; }
+.ice-gauge>div,.ice-nav>div,.ice-gun>div { display:flex; justify-content:space-between; align-items:center; gap:.5em; }
+.ice-gauge>div:last-child,.ice-gun>div:last-child { height:1.44em; }
+.ice-gauge>i,.ice-gun>i { display:block; height:.3em; margin:.54em 0; background:#7a95a25e; }
+.ice-gauge u,.ice-gun u { display:block; height:100%; background:var(--tone); transform-origin:left; }
+.ice-gun u { background:#ffbc71; }
+.ice-gun.high,.ice-nav[data-state="turn"] { --tone:#ffc078; }
+.ice-gun.locked,.critical .ice-gauge,.ice-nav[data-state="block"] { --tone:#ff8866; }
+.ice-nav[data-state="safe"],.ice-nav[data-state="repair"] { --tone:#9be4cd; }
+.ice-gun.locked u,.ice-gun.high u { background:var(--tone); }
+.ice-gauge small,.ice-nav span,.ice-gun span { color:#d4e6ef; font:500 .88em/1.28 Consolas,'Microsoft YaHei',sans-serif; }
+.ice-gun strong { color:var(--tone); font-weight:600; font-size:.87em; }
+.ice-gauge em,.ice-gun em { margin-left:auto; font:600 1.43em/1 Consolas,monospace; }
+.ice-gun em { font:600 1.43em/1 Arial; }
+.ice-nav strong { color:var(--tone); font-size:1.03em; text-align:center; }
+.ice-nav b,.ice-gun b,.ice-gauge b { font-size:.94em; letter-spacing:.05em; }
+.ice-nav .ice-order { justify-content:center; min-height:1.54em; }
+.ice-nav .ice-order kbd { margin:0; }
+.ice-order small { color:#d4e6ef; font-size:.9em; }
+.ice-nav[data-state=""] .ice-order { justify-content:space-between; }
+.ice-lanes { margin:.75em 0 .61em; }
+.ice-lanes i { position:relative; flex:1; height:1.04em; border:1px solid #83b3b5; background:#65d9bd4a; transform:skewX(-9deg); }
+.ice-lanes i.unsafe { background:repeating-linear-gradient(-45deg,#b94c36 0 4px,#572c27 4px 8px); border-color:#da9677; }
 .ice-lanes i.repair { background:#2cbd82; }
-.ice-lanes i.chosen { outline:2px solid #efedd3; outline-offset:2px; }
+.ice-lanes i.chosen { outline:2px solid #fff8dd; outline-offset:2px; }
 .ice-lanes i.chosen::after { content:""; width:0; height:0; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border-left:.33em solid transparent; border-right:.33em solid transparent; border-bottom:.64em solid #fff5d9; }
-.ice-tutorial { position:absolute; left:50%; transform:translateX(-50%); bottom:5.2vh; background:#081119c7; padding:.57em 1.02em; white-space:nowrap; font-size:.87em; }
-#ui.on-ice .loc { top:11vh; right:3.5vw; bottom:auto; }
+.ice-drum { position:absolute; top:0; left:0; font-size:.9em; text-align:center; color:#ffdfad; }
+.ice-drum b { display:block; background:#07121be0; padding:.13em .54em; letter-spacing:.1em; }
+.ice-drum i { display:block; box-sizing:content-box; width:0; margin:.13em auto 0; border-left:.45em solid transparent; border-right:.45em solid transparent; border-top:.52em solid #ffbd61; filter:drop-shadow(0 1px 1px #041420); }
+.ice-drum.mandatory b { position:relative; color:#fff2c8; padding-top:.23em; background:#4d261cf5; }
+.ice-drum.mandatory b::before { content:""; position:absolute; left:0; top:0; width:100%; height:2px; transform-origin:left; transform:scaleX(var(--integrity,1)); background:#ffab4f; }
+.ice-drum.aimed b { background:#fff0c2; color:#291a12; text-shadow:none; }
+.ice-drum.aimed i { border-top-color:#ff8236; }
+.ice-tutorial { position:absolute; left:50%; transform:translateX(-50%); bottom:var(--sub-safe); background:#081119dd; padding:.55em .9em; white-space:nowrap; font-size:.91em; }
+#ui.on-ice .loc { top:10vh; right:var(--edge); bottom:auto; }
 #ui.on-ice.letterbox .loc { left:6vw; top:auto; right:auto; bottom:18vh; }
 #ui.on-ice .loc b { font-size:1.34em; }
 #ui.on-ice:not(.letterbox) .loc span:nth-of-type(n+2) { display:none; }
 @media(max-width:920px),(max-height:590px){
   .ice-run { font-size:11px; }
-  .ice-gauge,.ice-nav { bottom:4vh; padding:.56em .72em; width:12.7em; }
-  .ice-nav { bottom:auto; top:24vh; }
-  .ice-tutorial { bottom:2vh; font-size:.9em; }
+  .ice-gauge,.ice-nav,.ice-gun { padding:.52em .69em; width:min(12.7em,41vw); }
+  .ice-nav { bottom:auto; top:23vh; }
   #ui.on-ice .loc { display:none; }
   #ui.on-ice.letterbox .loc { display:block; }
+}
+@media(max-width:580px) {
+  .ice-tutorial { bottom:calc(var(--sub-safe) + 6.65em); }
+  .ice-gauge,.ice-gun { bottom:calc(var(--sub-safe) + .26em); }
+  #ui.on-ice.hud-on .toast { max-width:calc(100vw - 2 * var(--edge)); bottom:calc(var(--sub-safe) + 9em); }
 }
 
 /* Aircraft display stays over the optical feed and below the pause sheet. */
@@ -75,7 +105,7 @@
 }
 
 /* Air handoff. The live station remains visible behind the cloud volume. */
-#ui.on-ice .toast { bottom:calc(6vh + 8.8em); }
+#ui.on-ice .toast { bottom:calc(var(--sub-safe) + clamp(74px,12vh,126px)); padding:.25em .48em; background:#07131cd4; }
 #ui:has(.menu.on) .watch-transfer,.watch-transfer[hidden]{ display:none; }
 .watch-transfer {
   position:absolute; inset:0; pointer-events:none; z-index:4; color:#f6fbff;
