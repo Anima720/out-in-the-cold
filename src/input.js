@@ -3,90 +3,153 @@ import { G } from './core.js';
 export const input = {
   down: new Set(), pressed: new Set(),
   mdx: 0, mdy: 0, lmb: false, rmb: false, lmbPressed: false, wheel: 0,
-  locked: false, lockFailed: false, mx: 0.5, my: 0.5, sens: 1, enabled: false,
+  locked: false, lockFailed: false, waiting: false, keyLook: false,
+  mx: 0.5, my: 0.5, sens: 1, enabled: false,
 };
 
-// F11: page fullscreen (document element) instead of the browser's own; pointer lock is re-taken after the switch
-// and a lock lost to the switch does not pause the game (or flip the mouse into the no-lock fallback).
-let CV = null;
-function toggleFullscreen() {
-  input.fsT = performance.now();
-  const d = document, el = d.documentElement;
-  try {
-    if (d.fullscreenElement || d.webkitFullscreenElement) { const p = (d.exitFullscreen || d.webkitExitFullscreen).call(d); if (p && p.catch) p.catch(() => {}); }
-    else if (el.requestFullscreen || el.webkitRequestFullscreen) { const p = (el.requestFullscreen || el.webkitRequestFullscreen).call(el, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); }
-  } catch {}
-}
-function fsRecent() { return performance.now() - (input.fsT || -1e9) < 1500; }
-function relock() { // no-gesture attempt: failure pauses (click to resume) instead of switching to the no-lock fallback
-  if (!CV || G.state !== 'play' || G.paused || input.locked || input.lockFailed) return;
-  const no = () => { if (!input.locked && G.onLockChange && G.state === 'play' && !G.paused) G.onLockChange(false); };
-  try { const p = CV.requestPointerLock({ unadjustedMovement: true }); if (p && p.catch) p.catch(() => { try { const p2 = CV.requestPointerLock(); if (p2 && p2.catch) p2.catch(no); } catch { no(); } }); } catch { no(); }
-}
+let CV, ticket=0, timeout=0, switching=0, eventOnly=false;
+const playing=()=>G.state==='play'&&!G.paused;
+const held=()=>document.pointerLockElement===CV;
 
 export function clearInput() {
   input.down.clear(); input.lmb = input.rmb = false; input.mx = input.my = 0.5; endFrame();
 }
-export function initInput(canvas) {
-  CV = canvas;
-  addEventListener('keydown', (e) => {
-    if (e.code === 'F11') { e.preventDefault(); if (!e.repeat) toggleFullscreen(); return; }
-    if (G.paused || (G.state !== 'play' && G.state !== 'cine')) return;
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'F11'].includes(e.code)) e.preventDefault();
-    if (e.repeat) return;
-    input.down.add(e.code); input.pressed.add(e.code);
-  });
-  for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => { input.fsT = performance.now(); setTimeout(relock, 60); });
-  addEventListener('keyup', (e) => input.down.delete(e.code));
-  addEventListener('blur', clearInput);
-  addEventListener('mousemove', (e) => {
-    // Layout changes also produce a zero-delta move at the old menu position.
-    if (!e.movementX && !e.movementY) return;
-    if (input.locked) { input.mdx += e.movementX; input.mdy += e.movementY; }
-    else {
-      input.mx = e.clientX / innerWidth; input.my = e.clientY / innerHeight;
-      if (input.enabled && input.lockFailed) { input.mdx += e.movementX * 0.7; input.mdy += e.movementY * 0.7; }
-    }
-  });
-  canvas.addEventListener('mousedown', (e) => {
-    if (G.state !== 'play' || G.paused) return;
-    if (e.button === 0) { input.lmb = true; input.lmbPressed = true; }
-    if (e.button === 2) input.rmb = true;
-  });
-  addEventListener('mouseup', (e) => {
-    if (e.button === 0) input.lmb = false;
-    if (e.button === 2) input.rmb = false;
-  });
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  addEventListener('wheel', (e) => { input.wheel += Math.sign(e.deltaY); }, { passive: true });
-  document.addEventListener('pointerlockchange', () => {
-    input.locked = document.pointerLockElement === canvas;
-    if (input.locked) input.lockFailed = false;
-    if (!input.locked && fsRecent() && G.state === 'play' && !G.paused) { // lost to the fullscreen switch: take it back
-      setTimeout(() => { relock(); setTimeout(() => { if (!input.locked && G.onLockChange) G.onLockChange(false); }, 700); }, 60);
-      return;
-    }
-    if (G.onLockChange) G.onLockChange(input.locked);
-  });
-  document.addEventListener('pointerlockerror', () => {
-    if (fsRecent()) { if (G.onLockChange && G.state === 'play' && !G.paused) G.onLockChange(false); return; } // ask for a click (pause menu) instead
-    input.lockFailed = true;
-  });
+function cancelPending(){
+  ++ticket;
+  clearTimeout(timeout);timeout=0;
+  input.waiting=false;
+}
+export function releaseLock(){
+  cancelPending();switching=0;
+  input.locked=false;
+  clearInput();
+  if(held())document.exitPointerLock();
+}
+function acquired(){
+  cancelPending();switching=0;
+  input.locked=true;input.lockFailed=false;input.keyLook=false;
+  input.mdx=input.mdy=input.wheel=0;
+  G.onLockChange?.(true);
+}
+function rejected(id) {
+  if(id!==ticket||!input.waiting)return;
+  if(held()){syncLock();return;}
+  cancelPending();input.locked=false;
+  if(!playing()||input.keyLook)return;
+  input.lockFailed=true;
+  clearInput();G.onLockChange?.(false);
+}
+function syncLock() {
+  if(held()){
+    // A delayed permission response must never lock the cursor on a menu.
+    if(!playing()||input.keyLook){releaseLock();return;}
+    acquired();return;
+  }
+  const wasLocked=input.locked;
+  input.locked=false;
+  if(!wasLocked||!playing()||input.keyLook)return;
+  clearInput();
+  if(switching>performance.now()&&document.hasFocus()&&!document.hidden){
+    // An explicit F11 transition may briefly drop capture. Only try once.
+    switching=0;
+    requestLock(CV);
+    return;
+  }
+  G.onLockChange?.(false);
 }
 
-export function requestLock(canvas) {
-  input.lockFailed = false;
-  const fail = () => { input.lockFailed = true; };
+// Keep one request per gesture. A native lock uses relative mouse movement
+// even when the OS pointer would have crossed a screen edge. Never silently
+// substitute page coordinates, which would leave the desktop cursor live.
+export function requestLock(canvas=CV) {
+  if(input.waiting)return;
+  input.keyLook=false;input.lockFailed=false;
+  if(held()){acquired();return;}
+  input.locked=false;
+  const id=++ticket;
+  input.waiting=true;eventOnly=false;
+  const fail=()=>rejected(id);
+  const check=()=>{if(id===ticket&&input.waiting&&held())syncLock();};
   try {
-    const p = canvas.requestPointerLock({ unadjustedMovement: true });
-    if (p && p.catch) p.catch(() => {
-      try { const p2 = canvas.requestPointerLock(); if (p2 && p2.catch) p2.catch(fail); } catch { fail(); }
+    canvas.focus({preventScroll:true});
+    const result=canvas.requestPointerLock();
+    if(result?.then)result.then(check,fail);else eventOnly=true;
+    // Older engines only dispatch pointerlockchange / pointerlockerror.
+    timeout=setTimeout(()=>{check();fail();},4500);
+  } catch {queueMicrotask(fail);}
+}
+
+function toggleFullscreen() {
+  const d=document,el=d.documentElement;
+  if(playing()&&input.locked)switching=performance.now()+1200;
+  try {
+    const p=(d.fullscreenElement||d.webkitFullscreenElement)
+      ?(d.exitFullscreen||d.webkitExitFullscreen)?.call(d)
+      :(el.requestFullscreen||el.webkitRequestFullscreen)?.call(el,{navigationUI:'hide'});
+    p?.catch?.(()=>{switching=0;});
+  } catch {switching=0;}
+}
+
+export function initInput(canvas) {
+  CV=canvas;
+  addEventListener('keydown',e=>{
+    if(e.code==='Escape'){switching=0;return;}
+    if(e.code==='F11'){e.preventDefault();if(!e.repeat)toggleFullscreen();return;}
+    if(G.paused||(G.state!=='play'&&G.state!=='cine'))return;
+    if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab'].includes(e.code))e.preventDefault();
+    if(e.repeat||input.waiting)return;
+    input.down.add(e.code);input.pressed.add(e.code);
+  });
+  addEventListener('keyup',e=>input.down.delete(e.code));
+  addEventListener('blur',()=>{
+    clearInput();switching=0;
+    if(playing()&&!input.waiting)G.onLockChange?.(false);
+  });
+  addEventListener('mousemove',e=>{
+    if(!playing()||!input.locked||!held())return;
+    input.mdx+=e.movementX||0;input.mdy+=e.movementY||0;
+  });
+  canvas.addEventListener('mousedown',e=>{
+    if(!playing())return;
+    e.preventDefault();
+    if(!input.keyLook&&(!input.locked||!held())){
+      // Capture clicks are never a shot, an ADS action or a lantern flash.
+      if(e.button===0)requestLock();
+      return;
+    }
+    if(e.button===0){input.lmb=true;input.lmbPressed=true;}
+    if(e.button===2)input.rmb=true;
+  });
+  addEventListener('mouseup',e=>{
+    if(e.button===0)input.lmb=false;
+    if(e.button===2)input.rmb=false;
+  });
+  canvas.addEventListener('contextmenu',e=>e.preventDefault());
+  canvas.addEventListener('dragstart',e=>e.preventDefault());
+  canvas.addEventListener('wheel',e=>{
+    if(!playing()||(!input.locked&&!input.keyLook))return;
+    e.preventDefault();input.wheel+=Math.sign(e.deltaY);
+  },{passive:false});
+  document.addEventListener('pointerlockchange',syncLock);
+  document.addEventListener('pointerlockerror',()=>{
+    // A rejected promise may be followed by a late error notification.
+    // Do not let it poison a new or already successful request.
+    if(!eventOnly||!input.waiting||held())return;
+    const id=ticket;
+    setTimeout(()=>rejected(id),45);
+  });
+  for(const name of ['fullscreenchange','webkitfullscreenchange']){
+    document.addEventListener(name,()=>{
+      const id=ticket;
+      setTimeout(()=>{
+        if(id!==ticket)return;
+        if(playing()&&input.locked&&!held())syncLock();
+        switching=0;
+      },100);
     });
-  } catch {
-    try { canvas.requestPointerLock(); } catch { fail(); }
   }
 }
 
-export const key = (c) => input.down.has(c);
-export const hit = (c) => input.pressed.has(c);
+export const key = c=>input.down.has(c);
+export const hit = c=>input.pressed.has(c);
 export function endFrame() { input.pressed.clear(); input.mdx = input.mdy = 0; input.lmbPressed = false; input.wheel = 0; }

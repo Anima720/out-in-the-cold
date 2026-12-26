@@ -18,7 +18,7 @@ def game(width=960, height=540, params='q=low', url=None):
         pg.add_init_script("""window.__freeze=true;
           addEventListener('mousemove',e=>e.stopImmediatePropagation(),true);
           addEventListener('error',e=>window.__startupErr=e.message);
-          HTMLCanvasElement.prototype.requestPointerLock=()=>Promise.reject();""")
+          """)
         try:
             pg.goto((url or DIST)+('?' if '?' not in (url or DIST) else '&')+params)
             pg.wait_for_function('window.__ready||window.__fatal||window.__startupErr')

@@ -152,7 +152,7 @@ function sleeves(b, c, model, s) {
   section(end - .107, end - .038, '', c.shade, .003);
   section(end - .087, end - .06, ':tape', tape, .005);
   section(end - .038, end + .022, '', charcoal, .002);
-  section(end - .024, end + .008, ':rubber', 0x45403a, .005);
+  section(end - .025, end + .011, ':rubber', 0x363332, .0075);
   rings(b, key, 18, [[.022,.002], [.023,-.003], [.018,-.018]], charcoal,
     ([d, r], a) => arm(end + d, a, r));
   b.sphere(W.x, W.y, W.z, .042, key, 0x3a322c, 1.04, 1.1, 1, 12);
@@ -258,7 +258,7 @@ function helmet(b, c, operator) {
   const h = 1.763, scale = operator ? .72 : .94;
   b.boxC(0, h, .141, .079 * scale, .064 * scale, .034, 'head:rubber', charcoal, -.068, 0, 0, .008);
   for (const [z,r,length,finish,color] of [[.16,.032,.029,'rubber',charcoal],[.174,.033,.006,'steel',nickel],
-    [.178,.029,.004,'rubber',charcoal],[.181,.024,.003,'steel',0xb4a387],[.183,.021,.003,operator?'lamp':'rubber',operator?0xffcd7e:0x78837c]])
+    [.178,.029,.004,'rubber',charcoal],[.181,.024,.003,'steel',0xb4a387],[.183,.021,.003,operator?'lamp':'rubber',operator?0xeab372:0x78837c]])
     b.cyl(0,h,z,r * scale,r * scale,length,'head:'+finish,color,H,0,0,20);
   for (let i = 0; i < 8; i++) {
     const a = TAU * i / 8;

@@ -175,7 +175,7 @@ export function fieldWatch(b, frame, angle) {
   const s = Math.sin(angle), c = Math.cos(angle), rx = 36.5, rz = 28.9;
   const h = Math.hypot(rx * s, rz * c);
   const watch = new THREE.Matrix4().makeBasis(V3(0, -1, 0), V3(c, 0, -s), V3(s, 0, c));
-  watch.setPosition(rx * rx * s / h, 24, rz * rz * c / h).premultiply(frame);
+  watch.scale(V3(.86,.86,.79)).setPosition(rx * rx * s / h, 24, rz * rz * c / h).premultiply(frame);
   caseMesh ||= machineCase();
   b.add(caseMesh, 'fieldWatch', 'keep', watch, 0);
 }

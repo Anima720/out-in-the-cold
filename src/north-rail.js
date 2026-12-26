@@ -300,6 +300,8 @@ function build(){
   field(mulberry32(1446),b);dispatcher(b);rails(b);overhead(b);switchHouse(b);b.build(S.mats,S.root);
   const {grp,mid}=makeGorge(D);S.root.add(grp);S.span=mid;
   S.train=buildPassingTrain();S.root.add(S.train.group);
+  const cabLamp=S.train.group.getObjectByProperty('isPointLight',true);
+  if(cabLamp)S.cab={lamp:cabLamp,mount:cabLamp.parent,power:cabLamp.intensity};
   const lamps=new Builder();
   for(const sx of [-1,1]){
     for(const dx of [1.18,.84])lamps.cyl(sx*dx,2.18,-70.04,.12,.121,.16,'lamp14',0xffffff,H,16);
@@ -314,12 +316,22 @@ function build(){
   G.scene.add(S.root);
 }
 
+// Keep the same point-light count across the cut. Move the unlit cab
+// fixture out of the hidden train, preserving its local transform.
+function trainVisible(show){
+  S.train.group.visible=show;
+  if(!S.cab)return;
+  const {lamp,mount,power}=S.cab,host=show?mount:S.root;
+  if(lamp.parent!==host)host.add(lamp);
+  lamp.intensity=show?power:0;
+}
+
 export function showRail(){
   if(!S.root)build();
   S.root.visible=true;
   for(const box of S.boxes)addBox(...box);
   S.obstacle=addBox(-2.84,0,3.56,-.22,2.06,6.46,'metal');
-  S.train.group.visible=false;S.air.visible=false;
+  trainVisible(false);S.air.visible=false;
   S.headlight.intensity=S.fire.intensity=0;
   S.t=0;S.smokeT=0;S.crack=0;S.thump=0;S.embers=0;
   for(const c of S.train.cars){
@@ -373,7 +385,7 @@ function passage(dt,n){
   }
   const brake=Math.max(t-11,0);
   const nose=104-22*t+.75*brake*brake;
-  train.group.visible=true; train.group.position.set(0,-.218,nose+70);
+  trainVisible(true); train.group.position.set(0,-.218,nose+70);
   S.headlight.position.z=nose-2;S.headlight.intensity=t<9?75:0;
   S.track.setVol(.13+.5*smooth(t/4)*(1-smooth((t-6)/3))+.3*smooth((t-12)/1.9)*(1-smooth((t-15.2)/1.6)));
   S.rotor.setVol(.049+.39*smooth((t-2)/5)*(1-smooth((t-10.3)/4)));
@@ -457,6 +469,6 @@ function passage(dt,n){
 }
 export function finishPass(n){
   quiet();
-  S.train.group.visible=false;S.air.visible=false;S.headlight.intensity=0;
+  trainVisible(false);S.air.visible=false;S.headlight.intensity=0;
   S.span.position.y=-31;n.shot=null;
 }

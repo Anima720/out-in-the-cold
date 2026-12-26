@@ -155,3 +155,7 @@
 .north-actions button:hover, .north-actions button:focus-visible { background:#ffedd6; color:#10202a; }
 .winter-end p,.winter-end blockquote { width:min(100%,39em); margin:1.4em auto; line-height:1.9; font-size:clamp(15px,2.2vh,21px); color:#c8d8e2; }
 .winter-end blockquote { color:#f8bd81; }
+
+.lock-message { color:#cfdee3; font-size:.94em; line-height:1.65; margin:0 0 .94em; }
+.pause-card .m-actions { flex-wrap:wrap; }
+#view { user-select:none; touch-action:none; }

@@ -352,7 +352,6 @@ export function buildStation() {
     mtx[rng() < 0.5 ? 0 : 1].push(new THREE.Matrix4().compose(new THREE.Vector3(x, ground5(x, z) - 0.3, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rng() * 6.28, 0)), new THREE.Vector3(s, s * (0.85 + rng() * 0.3), s)));
   }
   mtx.push(mtx[1].filter((_, i) => i % 3 === 1)); mtx[1] = mtx[1].filter((_, i) => i % 3 !== 1);
-  S.forest = treeMeshes(mtx, { shadow: true }); root.add(S.forest);
   const scrub = [];
   for (let i = 0; i < 260; i++) {
     const x = (rng() - 0.5) * 180, z = (rng() - 0.5) * 180;
@@ -360,8 +359,8 @@ export function buildStation() {
     const s = 0.6 + rng() * 0.9;
     scrub.push(new THREE.Matrix4().compose(new THREE.Vector3(x, ground5(x, z) - 0.05, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rng() * 6.28, 0)), new THREE.Vector3(s, s, s)));
   }
-  const sim = new THREE.InstancedMesh(W.geo.scrub, W.mat.scrub, scrub.length);
-  scrub.forEach((m, i) => sim.setMatrixAt(i, m)); sim.computeBoundingSphere(); root.add(sim);
+  S.forest = treeMeshes(mtx, { shadow:true, scrub:{matrices:scrub,geo:W.geo.scrub,mat:W.mat.scrub} });
+  root.add(S.forest);
   // --- animated: Soviet-era satellite dish — pedestal tower, geared turntable with yoke + gearbox (yaw), ribbed parabolic
   // reflector with rim ring, hub, feed horn + LNB on a quadripod and its cables (elevation). Concave side = local -z of S.dish.el.
   const seg = (b, a, c, r, key, col, sides = 6) => { _sv.subVectors(c, a); const L = _sv.length(); b.add(new THREE.CylinderGeometry(r, r, L, sides), key, col, new THREE.Matrix4().compose(_sm.addVectors(a, c).multiplyScalar(0.5), _sq.setFromUnitVectors(_sy, _sv.normalize()), _ss)); };

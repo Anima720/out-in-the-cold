@@ -3,6 +3,7 @@
 // shells from the same triangles as the fabric underneath.
 import { THREE } from './core.js';
 import { HAND } from './handmesh.js';
+import { gloveShell } from './glove-shell.js';
 import { canvasTex } from './geom.js';
 
 // assets/hand/right.glb, mesh 0, TEXCOORD_0 in handmesh.js vertex order.
@@ -19,21 +20,6 @@ const X = i => coords[2 * i] * 1024, Y = i => (1 - coords[2 * i + 1]) * 1024;
 // The left glove is mirrored, but the embroidered label must still read
 // left-to-right. Use the spare top-left corner for that small piece of cloth.
 const tagDX = 64, tagDY = 472;
-let leftPattern;
-function leftCut(index) {
-  if (leftPattern) return leftPattern;
-  const uv = new Float32Array(2 * index.length);
-  for (let j = 0; j < index.length; j += 3) {
-    const i = index[j], b = index[j + 1], c = index[j + 2];
-    const tag = Math.max(X(i), X(b), X(c)) >= 109 && Math.min(X(i), X(b), X(c)) <= 193
-      && Math.max(Y(i), Y(b), Y(c)) >= 558 && Math.min(Y(i), Y(b), Y(c)) <= 692;
-    for (let t = j; t < j + 3; t++) {
-      uv[t * 2] = coords[index[t] * 2] - (tag ? tagDX / 1024 : 0);
-      uv[t * 2 + 1] = coords[index[t] * 2 + 1] + (tag ? tagDY / 1024 : 0);
-    }
-  }
-  return (leftPattern = new THREE.BufferAttribute(uv, 2));
-}
 const guards = [
   // centre, rotation and half widths in cutting-pattern space
   [348, 581, .11, 34, 26], [341, 675, .34, 35, 27],
@@ -223,11 +209,25 @@ export function gauntletMaterial() {
 
 // A small shared barycentric table binds every armour vertex to a particular
 // skin triangle. Raised centres can flex, but the skirts remain sewn down.
-let layout;
-function guardLayout() {
-  const I = HAND.idx, anchors = [], idx = [];
+const layouts = [];
+function guardLayout(surface) {
+  const I = surface.index.array, anchors = [], idx = [], uv = surface.attributes.uv;
+  const X = i => uv.getX(i)*1024, Y = i => (1 - uv.getY(i))*1024;
+  // Bucket triangles in atlas space once. Posed hands then reuse the same
+  // barycentric anchors even through a full fist or an opposed thumb.
+  const cells = new Map(), key = (x,y) => (x>>6) + (y>>6)*32;
+  for (let t=0; t<I.length; t+=3) {
+    const a=I[t], b=I[t+1], c=I[t+2];
+    const x0=Math.min(X(a),X(b),X(c))>>6, x1=Math.max(X(a),X(b),X(c))>>6;
+    const y0=Math.min(Y(a),Y(b),Y(c))>>6, y1=Math.max(Y(a),Y(b),Y(c))>>6;
+    for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++) {
+      const k=x+y*32;
+      if (!cells.has(k)) cells.set(k,[]);
+      cells.get(k).push(t);
+    }
+  }
   function anchor(x, y, relief, shade) {
-    for (let t = 0; t < I.length; t += 3) {
+    for (const t of cells.get(key(x,y)) || []) {
       const a = I[t], b = I[t + 1], c = I[t + 2];
       const ax = X(a), ay = Y(a);
       const bx = X(b) - ax, by = Y(b) - ay, cx = X(c) - ax, cy = Y(c) - ay;
@@ -241,7 +241,7 @@ function guardLayout() {
     }
     return false;
   }
-  const count = 12, profile = [[1, -.00125, .46], [.97, .00072, .76], [.82, .002, 1.1], [.52, .00265, 1]];
+  const count = 12, profile = [[1, -.00078, .43], [.955, .00048, .73], [.82, .00145, .99], [.52, .00212, 1.05]];
   const round = t => Math.sign(t) * Math.abs(t) ** .68;
   for (const [x, y, theta, rx, ry] of guards) {
     const base = anchors.length, start = idx.length, c = Math.cos(theta), s = Math.sin(theta);
@@ -255,7 +255,7 @@ function guardLayout() {
         if (j === profile.length - 1) idx.push(n, base + count * profile.length, next);
       }
     }
-    anchor(x, y, .00285, 1);
+    anchor(x, y, .00232, 1);
     // A guard whose pattern is no longer on the hand should stay flat.
     if (anchors.length - base !== 1 + count * profile.length) {
       anchors.length = base; idx.length = start;
@@ -268,12 +268,9 @@ function guardLayout() {
   return { anchors, idx, reflected };
 }
 
-export function addGlove(b, g, frame, mirror, key) {
-  const surface = mirror ? g.toNonIndexed() : g;
-  surface.setAttribute('uv', mirror ? leftCut(g.index.array) : new THREE.BufferAttribute(coords, 2));
-  b.add(surface, key, 'keep', frame, 0);
-  layout ||= guardLayout();
-  const { anchors, idx, reflected } = layout;
+export function addGlove(b, base, frame, mirror, key, H, S) {
+  const g = gloveShell(H,S,coords,mirror,tagDX,tagDY);
+  const { anchors, idx, reflected } = layouts[mirror?1:0] ||= guardLayout(g);
   const p = g.attributes.position.array, n = g.attributes.normal.array;
   const pos = new Float32Array(anchors.length * 3), color = new Float32Array(pos.length);
   const uv = new Float32Array(anchors.length * 2);
@@ -292,5 +289,8 @@ export function addGlove(b, g, frame, mirror, key) {
   armor.setAttribute('color', new THREE.BufferAttribute(color, 3));
   armor.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   armor.setIndex(mirror ? reflected : idx); armor.computeVertexNormals();
-  b.add(armor, key, 'keep', frame, 0);
+  // Builder.add normally expands faces for flat UV projection. These UVs
+  // are already cut. Keep indexed triangles all the way into the one draw.
+  if (!b.parts.has(key)) b.parts.set(key, []);
+  b.parts.get(key).push(g.applyMatrix4(frame), armor.applyMatrix4(frame));
 }

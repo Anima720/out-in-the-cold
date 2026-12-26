@@ -4,7 +4,7 @@ import { updateOrder } from './command.js';
 import { G, THREE, clamp, rr } from './core.js';
 import { mixScene } from './fieldmix.js';
 import { read, save, CHECKPOINT } from './preferences.js';
-import { input, initInput, requestLock, endFrame, clearInput } from './input.js';
+import { input, initInput, requestLock, releaseLock, endFrame, clearInput } from './input.js';
 import { makeTextures } from './geom.js';
 import { gorge } from './physics.js';
 import { initWorld, updateWorld, QUALITY, onResize, W, createRenderer } from './world.js';
@@ -53,7 +53,7 @@ async function boot() {
   buildDShK();
   initHUD();
   addEventListener('resize', applyRes);
-  G.onLockChange = (locked) => { if (!locked && G.state === 'play' && !G.paused && !input.lockFailed) pause(true); };
+  G.onLockChange = (locked) => { if (!locked && G.state === 'play' && !G.paused) pause(true); };
   G.onRetry = (k, step) => { HUD.hideMenu(); begin(k, step); };
   G.saveCk = (k) => { if (window.__ready && CHECKPOINT.has(k)) save('ck', k); };
   G.showTitle = goHome;
@@ -63,7 +63,8 @@ async function boot() {
   window.__THREE = THREE; window.__M = M;
   if (params.profile) window.__profile = { PP, W, setQuality, applyRes };
   window.__sim = (sec, step = 1 / 60) => { for (let t = 0; t < sec; t += step) { G.real += step; tick(step, false); } };
-  window.__begin = (k,step) => begin(k,step);
+  // The scripted simulation entry has no physical mouse gesture.
+  window.__begin = (k,step) => begin(k,step,true);
   window.__P = P; window.__input = input; window.__T = T; window.__gorge = gorge; window.__WP = WP; window.__NADES = NADES;
   window.__loadVO = loadVO;
   G.clearDrops = clearPickups;
@@ -102,28 +103,37 @@ function setQuality(name) {
 function goHome() {
   invalidateStage(); leaveNorth();
   G.state = 'title'; G.paused = false; input.enabled = false; clearInput();
-  if (document.pointerLockElement) document.exitPointerLock();
+  releaseLock();input.keyLook=false;input.lockFailed=false;
   if (G.cineRestore) G.cineRestore();
   stopAllLoops(); A.trainLoop = A.windLoop = null; musicMode('off'); suspendAudio();
   HUD.clearScene(); HUD.show(false); HUD.fade(0, 0);
   showTitle(Q.name, setQuality, begin);
 }
 
-function pause(on) {
+let pausedAt=-Infinity;
+function pause(on,keysOnly=false) {
   clearInput();
   if (on) {
     G.paused = true; suspendAudio();
-    if (document.pointerLockElement) document.exitPointerLock();
-    HUD.showMenu('pause', `<div class="m-card pause-card"><div class="m-eyebrow">${D.ck===NORTH?'留灯人 · 十四号道岔':CHECKPOINT.get(D.ck)}</div><div class="m-h">行动暂停</div>
-      <div class="m-actions"><button class="btn primary" data-a="resume">继续游戏</button><button class="btn" data-a="restart">重试检查点</button><button class="btn" data-a="home">返回标题</button></div>
+    pausedAt=performance.now();releaseLock();
+    const denied=input.lockFailed;
+    const message=denied?'浏览器未锁定鼠标。请允许本页控制鼠标，然后点击重试。':'继续时锁定鼠标　·　Esc 暂停并释放';
+    const keyboard=denied?'<button class="btn" data-a="keylook">仅用方向键转向</button>':'';
+    HUD.showMenu('pause', `<div class="m-card pause-card"><div class="m-eyebrow">${D.ck===NORTH?'留灯人 · 十四号道岔':CHECKPOINT.get(D.ck)}</div><div class="m-h">${denied?'鼠标未锁定':'行动暂停'}</div>
+      <div class="lock-message" role="status">${message}</div>
+      <div class="m-actions"><button class="btn primary" data-a="resume">${denied?'重新锁定鼠标':'继续游戏'}</button>${keyboard}<button class="btn" data-a="restart">重试检查点</button><button class="btn" data-a="home">返回标题</button></div>
       ${settings(Q.name)}</div>`, {
       '[data-a=resume]': () => pause(false),
+      ...(denied?{'[data-a=keylook]':()=>pause(false,true)}:{}),
       '[data-a=restart]': () => begin(D.ck), '[data-a=home]': goHome,
     });
     bindSettings(setQuality);
     HUD.menu.querySelector('[data-a=resume]').focus({ preventScroll: true });
   } else {
-    HUD.hideMenu(); G.paused = false; resumeAudio(); requestLock(canvas);
+    HUD.hideMenu();G.paused=false;
+    input.keyLook=keysOnly;input.lockFailed=false;
+    if(!keysOnly)requestLock(canvas);
+    resumeAudio();
   }
 }
 
@@ -148,15 +158,15 @@ function replayFilm(which){
   G.playEpilogue(which);
 }
 
-function begin(k,step) {
+function begin(k,step,keysOnly=false) {
   if (!CHECKPOINT.has(k)&&k!==NORTH) return;
   leaveNorth();
   clearInput();
   if (G.cineRestore) G.cineRestore();
-  beginSound();
-  requestLock(canvas);
-  input.enabled = true;
+  input.enabled=true;input.keyLook=keysOnly;input.lockFailed=false;
   HUD.hideMenu();
+  if(keysOnly)releaseLock();else requestLock(canvas);
+  beginSound();
   if (k===NORTH) startNorth(step); else startCheckpoint(k);
   if (A.on) play('ui', { vol: 0.5, rev: 0 });
 }
@@ -164,13 +174,13 @@ function begin(k,step) {
 addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || e.repeat) return;
   if (G.state === 'title') closePanel();
-  else if (G.state === 'play' && (input.lockFailed || !input.locked || G.paused)) pause(!G.paused);
+  else if (G.state === 'play') {
+    if(!G.paused) pause(true);
+    else if(performance.now()-pausedAt>190&&!input.lockFailed) pause(false);
+  }
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && G.state === 'play' && !G.paused) pause(true);
-});
-document.addEventListener('click', () => {
-  if (G.state === 'play' && !G.paused && !input.locked && !input.lockFailed) requestLock(canvas);
 });
 
 let clackAcc = 0;
@@ -192,6 +202,7 @@ function ambience(dt) {
 
 function tick(rdt, render) {
   if (G.state === 'play' && !G.paused) {
+    if (input.waiting) rdt = 0;
     const dt = rdt * G.timeScale;
     G.dt = dt; G.t += dt; G.frame++;
     updateDirector(dt, rdt);

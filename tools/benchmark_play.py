@@ -8,7 +8,6 @@ import time, os, pathlib, json, argparse
 SETUP = """window.__freeze=true;
 addEventListener('mousemove',e=>e.stopImmediatePropagation(),true);
 addEventListener('error',e=>window.__startupErr=e.message);
-HTMLCanvasElement.prototype.requestPointerLock=()=>Promise.reject();
 const raf=window.requestAnimationFrame.bind(window);
 window.__trace=[];
 window.__times=[];
@@ -28,7 +27,7 @@ window.requestAnimationFrame=fn=>raf(t=>{
   __times.push({n:frame,t:t0,raf:t,cpu:performance.now()-t0,ms:performance.now(),ts:__G.t,
     calls:info.render.calls,tris:info.render.triangles,geos:info.memory.geometries,
     tex:info.memory.textures,programs:info.programs?.length,w:r.domElement.width,h:r.domElement.height,
-    scale:window.__dyn?.s,phase:window.__D?.phase,alive:__G.enemies.filter(e=>e.h.alive).length});
+    scale:window.__dyn?.s,phase:window.__G.north?.phase||window.__D?.phase,alive:__G.enemies.filter(e=>e.h.alive).length});
 });
 addEventListener('DOMContentLoaded',()=>{__mark('DOM');
 const el=document.querySelector('#boot-msg'); if(el)new MutationObserver(()=>__mark(el.textContent)).observe(el,{childList:true});});
@@ -39,6 +38,18 @@ POSES = {
   'train':[1,"place(0,1.45,17.81,0,-.06)"],
   'station':[5,"place(-.25,.15,-3.32,-.04,0);__sim(12)"],
   'roof':[5,"place(1.45,4.3,-3.05,0,-.072);__sim(7)"],
+}
+
+# A separate set because none of these scenarios has a player firearm.
+RESCUE = {
+  'junction':["8,'start'","__sim(2.8)"],
+  'bridge':["8,'signal'","""place(9.52,0,-5.86,0,0);__sim(.3);
+    for(let i=0;i<3;i++){__input.pressed.add('KeyB');__sim(.18)}
+    if (__G.north.phase!=='passing')throw Error(__G.north.phase)"""],
+  'rescue':["8,'knock'","place(.2,0,.8,1.1,-.02);__sim(.31)"],
+  'pump':["8,'intake'","__sim(2.6)"],
+  'summit':["8,'ridge2'","__sim(2.6)"],
+  'beacons':["8,'radio2'","__sim(.72);place(-6.32,36.37,-191.5,-2.902,-.22)"],
 }
 
 def summarize(times):
@@ -52,7 +63,8 @@ def summarize(times):
         'worstMs':round(max(delta),1),'over25ms':sum(dt>25 for dt in delta),
         'cpuMs':avg('cpu'),'calls':avg('calls'),'tris':int(avg('tris')),
         'geos':times[-1]['geos'],'tex':times[-1]['tex'],'programs':times[-1]['programs'],
-        'w':times[-1]['w'],'h':times[-1]['h'],'foes':avg('alive')}
+        'w':times[-1]['w'],'h':times[-1]['h'],'foes':avg('alive'),
+        'minW':min(f['w'] for f in times),'maxW':max(f['w'] for f in times)}
 
 def main():
     arg=argparse.ArgumentParser()
@@ -63,6 +75,7 @@ def main():
     arg.add_argument('--seconds',type=float,default=6)
     arg.add_argument('--settle',type=float,default=3)
     arg.add_argument('--scenes',nargs='+',default=list(POSES.keys()))
+    arg.add_argument('--rescue',action='store_true',help='Benchmark The Keeper scenarios (also selectable by name)')
     arg.add_argument('--url',default=DIST)
     arg.add_argument('--params',default='adaptive=1')
     arg.add_argument('--uncapped',action='store_true')
@@ -70,6 +83,7 @@ def main():
     arg.add_argument('--fixed',action='store_true',help='Disable automatic resolution for comparisons')
     arg.add_argument('--fire',action='store_true')
     args=arg.parse_args()
+    if args.rescue:args.scenes=list(RESCUE)
     filename=SHOTS/('bench_'+args.name+'.json')
     out={'settings':vars(args),'scenes':{}}
     def log():
@@ -99,12 +113,12 @@ def main():
         out['trace']=ev('__trace')
         log()
         for scene in args.scenes:
-            k,script=POSES[scene]
+            k,script=(RESCUE if scene in RESCUE else POSES)[scene]
             ev("""window.__freeze=true;window.__bench=false;window.__times=[];
                  window.__t0=performance.now();__begin("""+str(k)+""");window.__startCost=performance.now()-__t0;
                  __sim(.2);"""+script+""";__sim(.17);
                  window.__measureT0=performance.now(); window.__bench=true;window.__freeze=false;"""+
-                 ("window.__trigger=true;" if args.fire else ""))
+                 ("window.__trigger=true;" if args.fire and scene not in RESCUE else "window.__trigger=false;"))
             page.wait_for_function('window.__times.length>=3 || window.__errors.length')
             measurement=ev('performance.now()')
             page.wait_for_timeout((args.settle+args.seconds)*1000)

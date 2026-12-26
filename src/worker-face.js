@@ -86,7 +86,7 @@ export function workLayer(model, anya) {
     if (y > 1.5 && u > .5 && v > .665) role = FACE;
     else if (y > 1.666 && y < 1.71 && z > .092 && u > .60 && u < .661 && v > .502 && v < .565) role = EYES;
     else if (y > 1.595 && y < 1.645 && z > .055 && ax < .043 && u > .5 && u < .602 && v > .499 && v < .659) role = MOUTH;
-    else if (ax > .514 && y < 1.132) role = HANDS;
+    else if (ax > .544 && y < 1.132) role = HANDS;
     else if (y < .876) role = PANTS;
     else continue;
     remap[i] = srcIds.length; srcIds.push(i); roles.push(role);

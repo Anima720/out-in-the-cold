@@ -2,11 +2,12 @@
 // forces the driver to wait for each link in turn. No simulated time during preparation.
 import { THREE, G } from './core.js';
 import { PP } from './post.js';
+import { W } from './world.js';
 
 let badge, note, job, ready;
 const labels = {1:'矿井深处',3:'主井提升机',2:'运矿支线',5:'废弃雷达站',8:'北线 · 十四号道岔'};
 const resources = ['map','roughnessMap','metalnessMap','aoMap','normalMap','emissiveMap','alphaMap','bumpMap'];
-const uploaded = new WeakMap();
+const uploaded = new WeakMap(), reflected = new WeakSet();
 const screen = new THREE.Scene(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2,2));
 screen.add(quad);
 
@@ -23,29 +24,91 @@ function banner(show) {
   if (show) badge.querySelector('b').textContent = G.north?.location || labels[G.lvl] || '行动准备';
 }
 
+// Every compile uses flat references: traversing an original mesh's children
+// would count child lights a second time, changing the generated program.
+function reference(group,source,material){
+  const obj=Object.create(source);
+  obj.material=material;
+  obj.children=[];
+  group.children.push(obj);
+}
+function vertexVariant(obj){
+  const {attributes:a,morphAttributes:m}=obj.geometry;
+  return [obj.type,!!obj.isSkinnedMesh,!!obj.isInstancedMesh,!!obj.instanceColor,
+    !!obj.morphTexture,a.color?.itemSize,!!a.tangent,m.position?.length,
+    m.normal?.length,m.color?.length].join('/');
+}
+
+const shadowSide=[THREE.BackSide,THREE.FrontSide,THREE.DoubleSide];
+const channel=map=>map ? map.channel : '-';
+let depthCache=[];
+function releaseDepth(){
+  for(const m of depthCache)m.dispose();
+  depthCache=[];
+}
+// Three renders PCF casters against an empty scene (no fog or environment)
+// but the lights of the active world. Include the map on opaque casters too:
+// WebGLPrograms keys on its UV channel even with no alpha test.
+function caster(group,variants,obj,m,key){
+  const side=m.shadowSide??shadowSide[m.side];
+  const id=[key,side,channel(m.map),channel(m.alphaMap),m.alphaTest>0,channel(m.displacementMap)].join(':');
+  if(variants.has(id))return;
+  variants.add(id);
+  const mat=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side,
+    map:m.map??null,alphaMap:m.alphaMap??null,alphaTest:m.alphaTest??0,
+    displacementMap:m.displacementMap??null});
+  depthCache.push(mat);
+  reference(group,obj,mat);
+}
+
 function launch(r, vm, key) {
   const now = performance.now();
-  const old = r.getRenderTarget(), textures = new Set(), programs = new Set();
-  function compile(scene,cam,viewmodel=false) {
-    const variants = new Set();
-    const flat = new THREE.Group();
-    // References only. Do not reparent meshes or add a second copy of the lights.
-    const visit = obj => {
-      if (!obj.material) return;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      const sig = mats.map(m=>m.id).join(',')+'-'+obj.type+(obj.instanceColor?'c':'')+(obj.isInstancedMesh?'i':'');
-      if (variants.has(sig)) return;
-      variants.add(sig);
-      flat.children.push(obj);
-      for (const m of mats) for (const name of resources) {
-        const t = m[name];
-        if (t?.isTexture && !t.isRenderTargetTexture && t.image && t.image.complete !== false && uploaded.get(t) !== t.version)
-          textures.add(t);
+  const old = r.getRenderTarget(), textures = new Set(), programs = new Set(), links=[];
+  releaseDepth();
+  function load(t){
+    if(t?.isTexture && !t.isRenderTargetTexture && !t.isDepthTexture &&
+       t.image && t.image.complete!==false && uploaded.get(t)!==t.version)textures.add(t);
+  }
+  function material(m){
+    for(const name of resources)load(m[name]);
+    if(m.uniforms)for(const u of Object.values(m.uniforms))load(u?.value);
+  }
+  function compile(scene,cam,viewmodel=false){
+    const variants=new Set(),depth=new Set(),normals=new Set();
+    const flat=new THREE.Group(),casters=new THREE.Group(),lights=new THREE.Group();
+    const shadow=!viewmodel&&r.shadowMap.enabled&&W.sun.castShadow;
+    const ao=!viewmodel&&PP.gtao?.enabled;
+    const visit=obj=>{
+      if(!obj.material||!obj.geometry)return;
+      const key=vertexVariant(obj);
+      const mats=Array.isArray(obj.material)?obj.material:[obj.material];
+      for(const m of mats){
+        const sig=m.id+':'+key;
+        if(!variants.has(sig)){
+          variants.add(sig);material(m);reference(flat,obj,m);
+        }
+        if(shadow&&obj.castShadow)caster(casters,depth,obj,m,key);
+        if(ao&&obj.isMesh&&!m.transparent&&!m.alphaTest&&!normals.has(key)){
+          normals.add(key);reference(flat,obj,PP.gtao.normalMaterial);
+        }
       }
     };
-    if (viewmodel) scene.traverse(visit);
-    else scene.traverseVisible(visit);
+    if(viewmodel)scene.traverse(visit);
+    else{
+      scene.traverseVisible(obj=>{
+        if(shadow&&obj.isLight)lights.children.push(obj);
+        visit(obj);
+      });
+      // Adjacent track cells start behind the fog. Junction traffic and
+      // the aircraft stay hidden until the signal, in the same chapter.
+      if(W.root.visible)W.root.traverse(visit);
+      if(G.north?.zone==='rail'){
+        scene.getObjectByName('north-junction')?.traverse(visit);
+        for(const h of G.north.jumpers||[])h.av?.mesh.traverse(visit);
+      }
+    }
     r.compile(flat,cam,scene);
+    if(casters.children.length)r.compile(casters,cam,lights);
   }
   try {
     r.setRenderTarget(PP.scene.rt);
@@ -61,18 +124,23 @@ function launch(r, vm, key) {
       passes.push(a.gtaoMaterial,a.pdMaterial,a.copyMaterial,a.blendMaterial);
     }
     quad.material = passes.filter(Boolean);
+    for(const m of quad.material)material(m);
     r.compile(screen,G.camera);
     r.setRenderTarget(null);
     quad.material = PP.film.material;
     r.compile(screen,G.camera);
-    for (const p of r.info.programs || []) if (p.isReady && !p.isReady()) programs.add(p);
+    for (const p of r.info.programs || []) if(!reflected.has(p)){
+      if (p.isReady && !p.isReady()) programs.add(p);
+      links.push(p);
+    }
   } finally {
     r.setRenderTarget(old);
   }
-  return { key, textures:[...textures], programs, started:now };
+  return { key, textures:[...textures], programs, links, started:now };
 }
 
 export function invalidateStage() {
+  releaseDepth();
   job = ready = null;
   if (badge) badge.hidden = true;
 }
@@ -110,6 +178,13 @@ export function stage(vm) {
     note.textContent = job.textures.length ? '装载材质' : '准备光照';
     return 1;
   }
+  // Program reflection performs synchronous driver queries. Resolve the
+  // uniforms and attributes while the loading screen is still visible.
+  while(job.links.length&&performance.now()<deadline){
+    const p=job.links.pop();
+    p.getUniforms();p.getAttributes();reflected.add(p);
+  }
+  if(job.links.length){note.textContent='准备光照';return 1;}
   ready = section(); job = null;
   return -1;
 }

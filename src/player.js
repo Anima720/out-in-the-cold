@@ -226,10 +226,6 @@ export function updatePlayer(dt) {
   if (!P.lockLook && G.state === 'play' && !G.paused) {
     const s = 0.0021 * input.sens * (ads ? (adsFov() < 40 ? 0.42 : 0.62) : 1) * (P.mounted ? 0.75 : 1);
     let mdx = input.mdx, mdy = input.mdy;
-    if (input.lockFailed && !input.locked) {
-      if (input.mx < 0.05) mdx -= 900 * dt * (0.05 - input.mx) * 20; else if (input.mx > 0.95) mdx += 900 * dt * (input.mx - 0.95) * 20;
-      if (input.my < 0.05) mdy -= 500 * dt * (0.05 - input.my) * 20; else if (input.my > 0.95) mdy += 500 * dt * (input.my - 0.95) * 20;
-    }
     if (key('ArrowLeft')) mdx -= 900 * dt; if (key('ArrowRight')) mdx += 900 * dt;
     if (key('ArrowUp')) mdy -= 500 * dt; if (key('ArrowDown')) mdy += 500 * dt;
     P.yaw -= mdx * s; P.pitch -= mdy * s; P.lookDX = mdx; P.lookDY = mdy;

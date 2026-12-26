@@ -6,7 +6,8 @@ import { M, TX, stdMat } from './mats.js';
 import { gorge } from './physics.js';
 import { IN, GLSL as IN_GLSL, indoorClip, indoorAt } from './indoor.js';
 import { polarSky } from './atmosphere.js';
-import { initTrees, treeMeshes } from './trees.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { initTrees, trackCell, trackForest } from './trees.js';
 
 export const W = { chunks: new Map(), L: 80, fogTarget: 0.0115, fogDensity: 0.0115 };
 
@@ -162,7 +163,7 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), (1.0 - smoothstep(0.3
     const b3 = new Builder();
     b3.add(new THREE.DodecahedronGeometry(1, 1), 'k', new THREE.Color(1.5, 1.5, 1.52), mat4(0, 0, 0, 0, 0, 0, 1.3, 0.7, 1), 0.4);
     b3.add(new THREE.DodecahedronGeometry(0.95, 1), 'k', new THREE.Color(2.6, 2.65, 2.7), mat4(0, 0.3, 0, 0, 0.5, 0, 1.2, 0.42, 0.95), 0.4);
-    W.geo.rock = b3.geometry('k');
+    W.geo.rock = mergeVertices(b3.geometry('k'), 1e-7);
     // dead grass / willow scrub poking through the snow
     const b4 = new Builder(), rs = (() => { let q = 7; return () => (q = (q * 16807) % 2147483647) / 2147483647; })();
     for (let k = 0; k < 14; k++) {
@@ -170,8 +171,13 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), (1.0 - smoothstep(0.3
       b4.cyl(Math.cos(a) * 0.08, h / 2 - 0.05, Math.sin(a) * 0.08, 0.016, 0.004, h, 'k', new THREE.Color(0.36 * tone, 0.3 * tone, 0.2 * tone), Math.sin(a) * tilt, 0, -Math.cos(a) * tilt, 4);
     }
     b4.sphere(0, 0, 0, 0.3, 'k', new THREE.Color(0.64, 0.66, 0.7), 1, 0.25, 1, 12);
-    W.geo.scrub = b4.geometry('k');
+    // Each stem and snow tuft repeats hundreds of times. Reuse shared
+    // vertices instead of transforming the same endpoints on both triangles.
+    const brush = b4.geometry('k');
+    brush.deleteAttribute('uv'); // vertex colours only
+    W.geo.scrub = mergeVertices(brush, 1e-7);
     W.mat.scrub = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+    W.root.add(trackForest(W.chunks,W.geo,W.mat));
   }
 
   // snow particles
@@ -462,17 +468,8 @@ function buildChunk(k) {
     const s = 0.6 + r() * 0.9;
     scrub.push(mat4(x, hill(x, d) - 0.05, -d, 0, r() * 6.28, 0, s, s * (0.7 + r() * 0.6), s));
   }
-  if (scrub.length) {
-    const im = new THREE.InstancedMesh(W.geo.scrub, W.mat.scrub, scrub.length);
-    scrub.forEach((m, i) => im.setMatrixAt(i, m)); im.computeBoundingSphere(); im.castShadow = false; grp.add(im);
-  }
   trees.push(trees[0].filter((_, i) => i % 3 === 2)); trees[0] = trees[0].filter((_, i) => i % 3 !== 2); // a third, shorter variant
-  const forest = treeMeshes(trees,{shadow:true});
-  grp.userData.forest = forest; grp.add(forest);
-  if (rocks.length) {
-    const im = new THREE.InstancedMesh(W.geo.rock, W.mat.rock, rocks.length);
-    rocks.forEach((m, i) => im.setMatrixAt(i, m)); im.computeBoundingSphere(); grp.add(im);
-  }
+  grp.userData.forest=trackCell(trees,scrub,rocks,W.geo);
   // telegraph poles + wires
   const pb = new Builder();
   const wires = [];
@@ -549,7 +546,7 @@ export function updateChunks(force = false) {
   const eye = G.camera.position, z = eye.z-G.s;
   for (const [k,c] of W.chunks) {
     c.visible = Math.abs((k+.5)*L + z) < reach + L*.5 + 14;
-    if (c.visible) c.userData.forest.userData.refresh(eye.x,z);
+    if (c.visible) c.userData.forest.refresh(eye.x,z);
   }
 }
 

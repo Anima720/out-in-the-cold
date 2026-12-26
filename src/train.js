@@ -1,3 +1,4 @@
+import { TrainBatch } from './train-batch.js';
 import { attachRadio } from './signals.js';
 import { G, THREE, clamp } from './core.js';
 import { Builder, TEX, mat4, labelTex, canvasTex } from './geom.js';
@@ -24,7 +25,7 @@ export const CAB_DOOR = new THREE.Vector3(0.82, DECK, -51.5);
 export const CAB = { z0: -56.2, z1: -52.0, floor: 1.9, roof: 4.35, door0: 0.42, door1: 1.22,
   stand: new THREE.Vector3(0.78, 1.9, -55.2), seat: new THREE.Vector3(0.8, 2.42, -54.9), inside: new THREE.Vector3(0.82, 1.9, -52.7) };
 
-export const T = { cars: [], invWalls: [], wheels: null, wheelInfo: [], mats: null, cab: null };
+export const T = { cars: [], invWalls: [], wheels: null, wheelInfo: [], mats: null, cab: null, batch: null };
 
 // Cover spots. Teammates advance toward the engine (threat at -z): they hide on the +z side of an obstacle.
 // Enemies face the player coming from the rear (threat at +z): they hide on the -z side.
@@ -459,8 +460,8 @@ export function buildDShK() {
   const curl = [[1.5, 1.6, 0.8], [1.5, 1.6, 0.8], [1.5, 1.6, 0.8], [1.5, 1.6, 0.8]];
   for (const sx of [1, -1]) {
     hand(gb, { grip: spade, tag: sx > 0 ? 'dshkR' : 'dshkL',
-      side: sx > 0 ? 'R' : 'L', palm: [sx * 0.106, -0.035, 0.495], fwd: [-sx * 0.3, 0, -0.95], up: [sx * 0.95, 0, -0.3], curl,
-      thumb: { dir: [-0.545, -0.34, -0.735], bend: [0.2, 0.5, 0.4] }, elbow: [sx * 0.3, -0.32, 0.86],
+      side: sx > 0 ? 'R' : 'L', palm:[sx*.106,-.027,.493],fwd:[-sx*.05,.025,-.99],up:[sx*.95,0,-.09],curl,
+      thumb:{path:[[sx*.088,.009,.52],[sx*.058,.007,.494],[sx*.059,.006,.476]]},elbow:[sx*.245,-.188,.91],
     });
   }
   const gloves = new THREE.Group(); gb.build(gm, gloves, { cast: false }); gloves.visible = false; pitch.add(gloves);
@@ -474,7 +475,7 @@ export function buildDShK() {
 export function buildPassingTrain() {
   const state={...T}, old=G.boxes.length, group=new THREE.Group();
   try {
-    T.cars=[];T.dshk=T.wheels=null;
+    T.cars=[];T.dshk=T.wheels=T.batch=null;
     buildTrain(true);
     for (const c of T.cars)group.add(c.group);
     group.add(T.wheels);
@@ -501,6 +502,7 @@ export function buildPassingTrain() {
 }
 export function buildTrain(scenery=false) {
   const m = mats();
+  T.batch?.dispose();
   for (const c of T.cars) { G.scene.remove(c.group); }
   T.dshk?.unglue();
   T.cars = []; T.wheelInfo = []; T.invWalls = [];
@@ -518,7 +520,7 @@ export function buildTrain(scenery=false) {
     c.inner = new THREE.Group(); c.inner.position.set(0, -DECK, -zc); c.group.add(c.inner);
     if(!scenery && c.type==='flat' && c.z0===5) attachRadio(c.inner,2,c);
     carDetails(b,c,DECK);
-    b.build(m, c.inner);
+    c.shell=b.build(m, c.inner);
     for (const o of c.extra) c.inner.add(o);
     c.boxes = G.boxes.slice(nBoxes);
     for (const bx of c.boxes) bx.car = c.idx;
@@ -534,7 +536,7 @@ export function buildTrain(scenery=false) {
     const pb = new Builder();
     pb.boxC(0, DECK - 0.05, (a.z1 + c.z0) / 2, 2.6, 0.06, c.z0 - a.z1 - 0.02, 'steel', 0x6a6d70, 0, 0, 0, 0.02);
     for (const sx of [-1, 1]) pb.boxC(sx * 1.3, DECK - 0.01, (a.z1 + c.z0) / 2, 0.08, 0.04, c.z0 - a.z1 - 0.02, 'pRust', 0x9a5a2a, 0, 0, 0, 0.01);
-    pb.build(mats(), c.inner, { cast: true, recv: true });
+    c.shell.push(...pb.build(m, c.inner));
   }
   // invisible side walls (enabled after boarding)
   for (const c of T.cars) {
@@ -553,9 +555,16 @@ export function buildTrain(scenery=false) {
   wb.boxC(0.065, 0.22, 0, 0.02, 0.16, 0.24, 'dark', 0x55504a);
   wb.cyl(0, 0, 0, 0.06, 0.06, 1.7, 'dark', 0x2f2f2f, 0, 0, Math.PI / 2, 6);
   const wg = wb.geometry('dark');
-  if (T.wheels) G.scene.remove(T.wheels);
+  if (T.wheels) {
+    G.scene.remove(T.wheels);
+    T.wheels.dispose(); T.wheels.geometry.dispose();
+  }
   T.wheels = new THREE.InstancedMesh(wg, m.dark, T.wheelInfo.length * 2);
   T.wheels.castShadow = true; T.wheels.frustumCulled = false;
+  // The wheel node carries only per-instance motion. Its world transform
+  // and chapter visibility are shared with the rigid convoy.
+  T.batch=new TrainBatch(T.cars);
+  T.wheels.add(T.batch);
   G.scene.add(T.wheels);
   T.exhaustT = 0;
 }

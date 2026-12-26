@@ -8,7 +8,9 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { IN } from './indoor.js';
 import { G } from './core.js';
-import { airShader } from './atmosphere.js';
+import { airShader, RidgeView } from './atmosphere.js';
+import { prepareFoliage } from './foliage.js';
+import { W } from './world.js';
 
 export const PP = { composer: null, noAO: [] };
 
@@ -27,6 +29,11 @@ class ScenePass extends Pass {
     // Composite translucent gas against resolved depth. This keeps its two
     // batches out of the multisample target and softens contact with solid cover.
     const fx=G.fx;
+    prepareFoliage(G.camera,W.sun);
+    if(W.mtn){
+      if(this.ridges?.mesh!==W.mtn)this.ridges=new RidgeView(W.mtn);
+      this.ridges.update(G.camera);
+    }
     r.setRenderTarget(this.rt); r.clear(); r.render(G.scene, G.camera);
     const wave=fx.wave,u=this.resolve.uniforms;
     u.refraction.value=0;
@@ -129,16 +136,31 @@ export function initPost(renderer, Q, getVM) {
   PP.gtao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1.4, scale: 1.1, samples: 8, distanceFallOff: 1, screenSpaceRadius: false });
   PP.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1.5, rings: 2, samples: 12 });
   PP.gtao.blendIntensity = 0.9;
-  // GTAO's override material treats transparent effects and cutout spruce cards as solid rectangles.
-  // The pass restores the visibility map after the normal render, including previously hidden actors.
+  // The normals pass follows the world pass with the same camera. Its
+  // unlit material needs neither another shadow map nor another transform walk.
+  const normals=PP.gtao.renderOverride;
+  PP.gtao.renderOverride=function(r,...args){
+    const map=r.shadowMap,scene=this.scene;
+    const auto=map.autoUpdate,dirty=map.needsUpdate,matrices=scene.matrixWorldAutoUpdate;
+    map.autoUpdate=false;map.needsUpdate=false;scene.matrixWorldAutoUpdate=false;
+    try{return normals.call(this,r,...args);}
+    finally{map.autoUpdate=auto;map.needsUpdate=dirty;scene.matrixWorldAutoUpdate=matrices;}
+  };
+  // Cutout spruce cards and translucent effects would become opaque quads.
+  // Record only objects hidden for this pass; leave inactive chapters alone.
+  const omitted=[];
   PP.gtao.overrideVisibility = function () {
-    const cache = this._visibilityCache;
-    G.scene.traverse(o => {
-      cache.set(o, o.visible);
-      const m = o.material;
-      if (o.isPoints || o.isLine || (m && (m.transparent || m.alphaTest > 0))) o.visible = false;
+    this.scene.traverseVisible(o=>{
+      const m=o.material;
+      if(o.isPoints||o.isLine||m&&(m.transparent||m.alphaTest>0)){
+        o.visible=false;omitted.push(o);
+      }
     });
-    for (const o of PP.noAO) if (cache.has(o)) o.visible = false;
+    for(const o of PP.noAO)if(o.visible){o.visible=false;omitted.push(o);}
+  };
+  PP.gtao.restoreVisibility = function () {
+    for(const o of omitted)o.visible=true;
+    omitted.length=0;
   };
   composer.addPass(PP.gtao);
   PP.vm = new ViewmodelPass(getVM); composer.addPass(PP.vm);

@@ -6,6 +6,7 @@
 import { THREE, G, mulberry32, clamp } from './core.js';
 import { TX } from './mats.js';
 import { indoor } from './indoor.js';
+import { FoliageGroup, placements, PlantBatch } from './foliage.js';
 
 export const TREE = { geo: [], mat: null, bark: null, U: { uTime: { value: 0 }, uSnowT: { value: 0.85 } } };
 if (typeof window !== 'undefined') window.__TREE = TREE; // test hook
@@ -206,54 +207,77 @@ export function initTrees() {
   return TREE;
 }
 
-// Use the same tree placements at both distances, batching each set per species.
-// Camera movement only replaces the matrices that cross a boundary. A large
-// forest no longer casts hundreds of shadows into a 52 m-wide shadow atlas.
-export function treeMeshes(lists, { shadow = false } = {}) {
-  initTrees();
-  const g = new THREE.Group(), batches=[];
-  lists.forEach((list,k)=>{
-    if (!list?.length) return;
-    function pair(model,close) {
-      const meshes = [];
-      const parts = model.mat ? [[model.crown,model.mat]] : [[model.trunk,TREE.bark],[model.crown,TREE.mat]];
-      for (const [geo,mat] of parts) {
-        const im = new THREE.InstancedMesh(geo,mat,list.length);
-        im.castShadow = close && shadow; im.receiveShadow = close && shadow && mat===TREE.bark;
-        im.count=0; im.visible=false; im.renderOrder=close?3:4;
-        if (mat===TREE.mat) im.onBeforeRender=()=>{ TREE.U.uTime.value=performance.now()/1000; };
-        g.add(im); meshes.push(im);
-      }
-      return meshes;
-    }
-    batches.push({list,near:pair(TREE.geo[k],true),far:pair(TREE.distant[k],false),levels:new Uint8Array(list.length)});
+// Keep the original placement matrices and LOD hysteresis in the planting
+// frame. Only distance changes the model. Visibility never changes its detail.
+function stand(lists) {
+  let x0=1e8,z0=1e8;
+  const trees=lists.map((list,i)=>{
+    const full=TREE.geo[i],far=TREE.distant[i];
+    return placements(list,[full.trunk,full.crown,far.crown],.42);
   });
-  let x0=1e8, z0=1e8;
-  g.userData.refresh=(x,z)=>{
-    if (Math.abs(x-x0)+Math.abs(z-z0)<8) return;
-    x0=x; z0=z;
-    for(const {list,near,far,levels} of batches) {
-      let changed=false;
-      for(let i=0;i<list.length;i++){
-        const p=list[i].elements;
-        const d2=(p[12]-x)**2+(p[14]-z)**2;
-        // Small hysteresis avoids shimmer when pacing around a position.
-        const limit=levels[i]===1 ? 61 : 51;
-        const group=d2<limit*limit ? 1 : 2;
-        if(levels[i]!==group) { levels[i]=group; changed=true; }
-      }
-      if (!changed) continue;
-      let n=0,f=0;
-      for(let i=0;i<list.length;i++){
-        const close=levels[i]===1, a=close?near:far, j=close?n++:f++;
-        for (const mesh of a) mesh.setMatrixAt(j,list[i]);
-      }
-      for (const meshes of [near,far]) for(const m of meshes) {
-        m.count = meshes===near?n:f; m.visible=m.count>0;
-        if(m.visible){ m.instanceMatrix.needsUpdate=true; m.computeBoundingSphere(); }
-      }
+  function refresh(x,z){
+    if(Math.abs(x-x0)+Math.abs(z-z0)<8)return;
+    x0=x;z0=z;
+    for(const items of trees)for(const item of items){
+      const a=item.matrix.elements,limit=item.near?61:51;
+      item.near=(x-a[12])**2+(z-a[14])**2<limit*limit;
+    }
+  }
+  refresh(0,0);
+  return {trees,refresh};
+}
+function crowns(parent,shadow,capacities) {
+  const batches=capacities.map((n,i)=>{
+    if(!n)return;
+    const full=TREE.geo[i],far=TREE.distant[i];
+    const near=new PlantBatch(parent,[[full.trunk,TREE.bark,shadow],[full.crown,TREE.mat]],n,3,shadow);
+    const parts=far.mat?[[far.crown,far.mat]]:[[full.trunk,TREE.bark],[full.crown,TREE.mat]];
+    return {near,far:new PlantBatch(parent,parts,n,4)};
+  });
+  return trees=>{
+    for(let i=0;i<trees.length;i++){
+      const b=batches[i];
+      for(const t of trees[i])(t.near?b.near:b.far).add(t);
     }
   };
-  g.userData.refresh(0,0);
-  return g;
+}
+
+export function treeMeshes(lists,{shadow=false,scrub}={}) {
+  initTrees();
+  const forest=new FoliageGroup(),cell=stand(lists);
+  const add=crowns(forest,shadow,lists.map(a=>a.length));
+  const bushes=scrub&&placements(scrub.matrices,[scrub.geo]);
+  const brush=scrub&&new PlantBatch(forest,[[scrub.geo,scrub.mat]],bushes.length);
+  forest.userData.refresh=cell.refresh;
+  forest.gather=()=>{
+    TREE.U.uTime.value=performance.now()/1000;
+    add(cell.trees);
+    if(brush)brush.addAll(bushes);
+  };
+  // The full placement list is available to collision queries before the
+  // first frame, even while the graphics context is compiling a new stage.
+  forest.submit(false);
+  return forest;
+}
+
+export function trackCell(trees,scrub,rocks,geo) {
+  const cell=stand(trees);
+  cell.scrub=placements(scrub,[geo.scrub]);
+  cell.rocks=placements(rocks,[geo.rock]);
+  return cell;
+}
+export function trackForest(chunks,geo,mat) {
+  const forest=new FoliageGroup();
+  const add=crowns(forest,true,[512,512,512]);
+  const brush=new PlantBatch(forest,[[geo.scrub,mat.scrub]],1024);
+  const rock=new PlantBatch(forest,[[geo.rock,mat.rock]],256);
+  forest.gather=()=>{
+    TREE.U.uTime.value=performance.now()/1000;
+    for(const chunk of chunks.values()){
+      if(!chunk.visible)continue;
+      const cell=chunk.userData.forest;
+      add(cell.trees);brush.addAll(cell.scrub);rock.addAll(cell.rocks);
+    }
+  };
+  return forest;
 }

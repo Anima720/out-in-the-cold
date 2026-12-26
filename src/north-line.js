@@ -13,6 +13,13 @@ import { dial, writeRoute } from './north-ui.js';
 export function startLine(n,step){
   n.clock='06:07';n.cart=0;n.route=0;n.point=0;n.knocks=0;n.flash=0;
   n.blackout=n.isolated=false;
+  // Reserve the three non-combatants before lighting preparation, so
+  // the first glimpse of the crew does not link a skinning program.
+  if(step!=='wire')n.jumpers=Array.from({length:3},()=>{
+    const h=new Human('us',{head:'head_helmet',invuln:true});
+    h.noWeapon=true;h.noCrowd=true;h.hidden=true;h.yaw=-1.36;
+    return h;
+  });
   musicMode('p2ride');
   if(step==='wire'){
     n.cart=1;n.point=1;broken(n);
@@ -43,13 +50,6 @@ function pass(n){
   remember('signal');n.clock='06:23';
   hush();lock(true);HUD.show(false);HUD.root.classList.add('letterbox');
   objective('passing',null);n.light=true;
-  // Three small silhouettes jump off the same gun car, before the locomotive
-  // runs into the missing span. They have no AI, hostility or combat role here.
-  n.jumpers=[0,1,2].map(i=>{
-    const h=new Human('us',{head:'head_helmet',invuln:true});
-    h.noWeapon=true;h.noCrowd=true;h.hidden=true;h.yaw=-1.36;
-    return h;
-  });
   bridgeFog(.0048);
   musicMode('bridge');
   talk(['车载台','灯闪了三次。十四号听着，桥那边能过去吗？',true],['维克托','听出来了。刚才主井的对讲机里，就是这个声音。']);

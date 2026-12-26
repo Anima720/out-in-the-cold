@@ -1,9 +1,10 @@
 import { G, THREE, clamp, damp, lerp, smooth, fwdYaw, rightYaw, yawOf, angDiff, UP } from './core.js';
-import { TEX, triUV, mat4, rbox } from './geom.js';
+import { triUV, mat4, rbox } from './geom.js';
 import { TX } from './mats.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { raySegment, raySphere, groundY } from './physics.js';
 import { initAvatars, makeAvatar, avMotion } from './avatars.js';
+import { armMaterial, carriedArms } from './carried-arms.js';
 
 // joints
 const NEARJ = [0, 1, 2, 3, 4, 5, 6]; // head, neck, pelvis, shoulders, elbows
@@ -241,114 +242,6 @@ function faction(name) {
     P.shin = b.geo();
   }
   P.foot = new PB().rb(0, 0.075, 0.01, 0.11, 0.28, 0.11, C.boot, 0).rb(0, 0.075, 0.064, 0.122, 0.29, 0.022, 0x1a1a1a, 0).rb(0, 0.2, -0.01, 0.115, 0.06, 0.1, C.boot, 0).geo();
-  // rifle: bone W0 (butt) -> W1 (muzzle) 0.85; -Z = weapon top
-  {
-    const b = new PB();
-    if (jg) {
-      b.box(0, 0.12, 0.02, 0.05, 0.24, 0.1, C.furn, 0, -0.08);
-      b.box(0, 0.4, 0, 0.065, 0.34, 0.09, C.metal, 0);
-      b.cyl(0, 0.78, 0, 0.02, 0.02, 0.36, C.metal, 0);
-      b.box(0.07, 0.4, 0.06, 0.1, 0.14, 0.14, 0x3a3f36, 0);
-      b.box(0, 0.36, 0.1, 0.04, 0.06, 0.1, C.furn, 0, -0.3);
-    } else if (ru) {
-      b.box(0, 0.12, 0.02, 0.045, 0.24, 0.1, C.furn, 0, -0.08);
-      b.box(0, 0.38, 0, 0.055, 0.28, 0.08, C.metal, 0);
-      b.box(0, 0.6, 0.0, 0.06, 0.16, 0.07, C.furn, 0);
-      b.cyl(0, 0.76, 0.0, 0.012, 0.012, 0.2, C.metal, 0);
-      b.box(0, 0.43, 0.12, 0.045, 0.06, 0.17, 0x6a3a26, 0, 0.35);
-      b.box(0, 0.47, 0.2, 0.04, 0.06, 0.08, 0x6a3a26, 0, 0.6);
-      b.box(0, 0.3, 0.08, 0.035, 0.05, 0.1, C.furn, 0, -0.3);
-    } else {
-      b.box(0, 0.11, 0.0, 0.045, 0.2, 0.08, C.furn, 0);
-      b.box(0, 0.36, 0, 0.055, 0.26, 0.075, C.metal, 0);
-      b.box(0, 0.58, 0, 0.06, 0.2, 0.065, 0x3a3a2e, 0);
-      b.cyl(0, 0.74, 0, 0.012, 0.012, 0.22, C.metal, 0);
-      b.box(0, 0.4, -0.065, 0.04, 0.12, 0.05, 0x111111, 0);
-      b.box(0, 0.4, 0.1, 0.04, 0.06, 0.14, 0x2a2a24, 0, 0.12);
-      b.box(0, 0.29, 0.075, 0.035, 0.05, 0.09, C.furn, 0, -0.3);
-    }
-    P.rifle = b.geo();
-  }
-  // sidearm: bone W0 (hand on the grip) -> W1 (muzzle) 0.2; -Z = top of the slide
-  if (!jg) {
-    const b = new PB();
-    b.box(0, 0.085, -0.036, 0.027, 0.19, 0.034, 0x1b1c1d, 0);
-    b.box(0, 0.07, -0.012, 0.025, 0.15, 0.022, 0x252627, 0);
-    b.box(0, 0.006, 0.035, 0.027, 0.05, 0.09, 0x161616, 0, 0.22);
-    b.box(0, 0.05, 0.012, 0.006, 0.04, 0.025, 0x111111, 0);
-    P.pistol = b.geo();
-    // combat knife: origin in the fist, blade along +Y; -Z = spine of the blade
-    const k = new PB();
-    k.box(0, -0.03, 0, 0.024, 0.11, 0.03, 0x1a1a1a, 0);
-    k.box(0, 0.028, 0, 0.028, 0.012, 0.056, 0x3a3b3c, 0);
-    k.box(0, 0.115, 0.002, 0.005, 0.16, 0.03, 0x9ea4a8, 0);
-    k.box(0, 0.2, 0.008, 0.005, 0.03, 0.018, 0x9ea4a8, 0, 0.5);
-    P.knife = k.geo();
-  }
-  // enemy loadouts (h.gunKind): all along bone W0 (butt / rear grip at the shoulder) -> +Y (muzzle); -Z = top; lengths in GK
-  if (ru && !jg && !kr) {
-    const blk = 0x1d1e1f, wood = C.furn, met = C.metal;
-    const grip = (b, y, c = blk) => b.box(0, y, 0.075, 0.032, 0.05, 0.095, c, 0, -0.32);
-    { // PP-19 Bizon: folding skeleton stock, helical magazine under the barrel
-      const b = new PB();
-      b.box(0, 0.07, 0.025, 0.026, 0.15, 0.022, blk, 0); b.box(0, 0.07, -0.02, 0.026, 0.15, 0.018, blk, 0);
-      b.box(0, 0.28, 0, 0.05, 0.26, 0.07, met, 0);
-      b.cyl(0, 0.41, 0.066, 0.034, 0.034, 0.3, blk, 0);
-      b.cyl(0, 0.56, 0, 0.013, 0.013, 0.14, met, 0);
-      b.box(0, 0.5, -0.045, 0.012, 0.025, 0.03, met, 0); b.box(0, 0.26, -0.045, 0.022, 0.03, 0.02, met, 0);
-      grip(b, 0.22);
-      P.g_smg = b.geo();
-    }
-    { // Saiga-12: AK pattern, polymer furniture, straight box magazine, thick barrel
-      const b = new PB();
-      b.box(0, 0.12, 0.02, 0.045, 0.24, 0.1, blk, 0, -0.08);
-      b.box(0, 0.38, 0, 0.062, 0.28, 0.088, met, 0);
-      b.box(0, 0.6, 0, 0.07, 0.18, 0.08, blk, 0);
-      b.cyl(0, 0.82, 0, 0.02, 0.02, 0.27, met, 0);
-      b.cyl(0, 0.95, 0, 0.026, 0.026, 0.03, met, 0);
-      b.box(0, 0.44, 0.14, 0.055, 0.085, 0.19, blk, 0, 0.12);
-      grip(b, 0.3);
-      P.g_shotgun = b.geo();
-    }
-    { // PKM: skeleton stock, long receiver, 100-round box on the side, fluted barrel, carry handle, folded bipod
-      const b = new PB();
-      b.box(0, 0.11, 0.03, 0.04, 0.22, 0.12, wood, 0, -0.06);
-      b.box(0, 0.42, 0, 0.068, 0.38, 0.092, met, 0);
-      b.box(0.05, 0.44, 0.12, 0.08, 0.15, 0.13, 0x45493a, 0);
-      b.cyl(0, 0.84, 0, 0.017, 0.017, 0.5, met, 0);
-      b.cyl(0, 0.78, 0.035, 0.01, 0.01, 0.36, met, 0);
-      b.cyl(0, 1.1, 0, 0.022, 0.022, 0.06, met, 0);
-      b.box(0, 0.9, 0.045, 0.035, 0.3, 0.016, met, 0);
-      b.box(0, 0.64, -0.065, 0.016, 0.11, 0.022, met, 0);
-      grip(b, 0.3, wood);
-      P.g_pkm = b.geo();
-    }
-    { // RPG-7: tube from behind the shoulder, wooden heat shield, venturi, PG-7 warhead
-      const b = new PB(), olive = 0x3d4a33;
-      b.cyl(0, 0.2, 0, 0.03, 0.03, 1.0, olive, 0);
-      b.cyl(0, 0.2, 0, 0.043, 0.043, 0.26, wood, 0);
-      b.cyl(0, -0.34, 0, 0.034, 0.056, 0.13, met, 0);
-      b.cyl(0, 0.76, 0, 0.045, 0.03, 0.12, olive, 0);
-      b.sph(0, 0.85, 0, 0.052, olive, 0, 1, 0.9, 1);
-      b.cyl(0, 0.95, 0, 0.012, 0.04, 0.12, olive, 0);
-      b.box(-0.045, 0.24, -0.045, 0.028, 0.12, 0.04, blk, 0);
-      b.box(0, 0.12, 0.07, 0.03, 0.04, 0.1, blk, 0, -0.2); b.box(0, 0.32, 0.07, 0.03, 0.04, 0.1, blk, 0, -0.2);
-      P.g_rpg = b.geo();
-    }
-    { // SVD: thumbhole wooden stock, long thin barrel, PSO-1 scope
-      const b = new PB();
-      b.box(0, 0.12, 0.035, 0.04, 0.24, 0.11, wood, 0); b.box(0, 0.16, -0.035, 0.036, 0.13, 0.03, wood, 0);
-      b.box(0, 0.4, 0, 0.05, 0.3, 0.075, met, 0);
-      b.box(0, 0.64, 0, 0.056, 0.22, 0.066, wood, 0);
-      b.cyl(0, 0.93, 0, 0.011, 0.011, 0.46, met, 0);
-      b.cyl(0, 1.15, 0, 0.017, 0.017, 0.05, met, 0);
-      b.cyl(0, 0.42, -0.088, 0.021, 0.021, 0.24, blk, 0); b.cyl(0, 0.555, -0.088, 0.028, 0.026, 0.035, blk, 0);
-      b.box(0, 0.42, -0.052, 0.02, 0.08, 0.03, blk, 0);
-      b.box(0, 0.45, 0.1, 0.04, 0.06, 0.11, met, 0, 0.15);
-      grip(b, 0.3, wood);
-      P.g_dmr = b.geo();
-    }
-  }
   const mat = camoMaterial(ru ? TX.camoRU : TX.camoUS);
   if (jg) mat.color.setRGB(0.55, 0.58, 0.55);
   if (kr) mat.map = null;
@@ -361,24 +254,37 @@ const AVHEAD = { head_helmet: 'mm03', head_sand: 'mm03', head_truck: 'mm01', hea
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export const HR = { f: {} };
+function addParts(f, parts, mat, weapons) {
+  for (const [part, geo] of Object.entries(parts)) {
+    const pair = !weapons && PAIRS.includes(part);
+    const im = new THREE.InstancedMesh(geo, mat, pair ? f.cap * 2 : f.cap);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
+    if (!weapons) for (let i = 0; i < im.count; i++) im.setMatrixAt(i, ZERO);
+    im.count = 0; im.visible = false; im.userData.pair = pair;
+    G.scene.add(im); f.meshes[part] = im; f.list.push(im);
+    (weapons ? f.weapons : f.body).push(im);
+  }
+}
+
+// Skinned avatars and unskinned story props can share a faction. Defer the
+// legacy body meshes until a caller actually requests an unskinned character.
+function fallbackBody(f) {
+  if (f.body.length) return;
+  const { P, mat } = faction(f.name);
+  addParts(f, P, mat, false);
+  fitCount(f);
+}
+
 export function initHumans() {
   initAvatars();
   for (const [name, cap] of [['ru', 72], ['us', 4], ['jg', 3], ['kr', 2]]) {
-    const { P, mat } = faction(name);
-    const meshes = {};
-    for (const [part, geo] of Object.entries(P)) {
-      const n = PAIRS.includes(part) ? cap * 2 : cap;
-      const im = new THREE.InstancedMesh(geo, mat, n);
-      im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
-      for (let i = 0; i < n; i++) im.setMatrixAt(i, ZERO);
-      G.scene.add(im); meshes[part] = im;
-    }
-    HR.f[name] = { meshes, cap, free: Array.from({ length: cap }, (_, i) => cap - 1 - i), used: new Set(), list: Object.values(meshes), guns: GUNS.filter((g) => meshes[g]) };
-    fitCount(HR.f[name]);
+    const f = HR.f[name] = { name, cap, meshes: {}, weapons: [], body: [], list: [],
+      free: Array.from({ length: cap }, (_, i) => cap - 1 - i), used: new Set() };
+    addParts(f, carriedArms(name), armMaterial(), true);
   }
 }
 // third-person gun per h.gunKind: instanced part, length W0 -> muzzle (W1), trigger / support hand positions along the gun
-const GUNS = ['rifle', 'g_smg', 'g_shotgun', 'g_pkm', 'g_rpg', 'g_dmr'];
 const GPART = { rifle: 'rifle', smg: 'g_smg', shotgun: 'g_shotgun', pkm: 'g_pkm', rpg: 'g_rpg', dmr: 'g_dmr' };
 export const GK = {
   rifle: { len: 0.85, g1: 0.24, g2: 0.5, up: 0 }, smg: { len: 0.63, g1: 0.22, g2: 0.4, up: 0 }, shotgun: { len: 0.97, g1: 0.26, g2: 0.55, up: 0 },
@@ -397,7 +303,7 @@ function allocSlot(fname) {
 // instances still cost vertex work in the main and shadow passes (~2.3 M triangles a pass with empty pools).
 function fitCount(f) {
   let hi = 0; for (const s of f.used) if (s + 1 > hi) hi = s + 1;
-  for (const [part, im] of Object.entries(f.meshes)) im.count = PAIRS.includes(part) ? hi * 2 : hi;
+  for (const im of f.body) im.userData.slots = im.userData.pair ? hi * 2 : hi;
 }
 
 // ---------- helpers ----------
@@ -447,12 +353,14 @@ export class Human {
     this.alive = true; this.hp = opts.hp || 100; this.rag = null; this.hidden = false; this.noWeapon = false;
     this.headFwd = V().set(0, 0, -1); this.bodyFwd = V().set(0, 0, -1);
     this.weaponUp = V().set(0, 1, 0);
+    this.heldR = V(); this.heldL = V();
     this.deadT = 0; this.carIdx = -1; this.invuln = !!opts.invuln;
     this.firstPose = true;
     this.gunKind = opts.gunKind || null; this.meleeT = -1; this.meleeKind = 'butt'; this.downed = false; this.down = null; this.dropM = null;
     // skinned soldier (avatars.js) for ordinary Russians and the Delta team; special characters keep their built bodies
     const avv = fname === 'ru' && !opts.head ? AVN++ : fname === 'us' ? AVHEAD[this.headPart] : fname === 'jg' ? 'jugg' : fname === 'kr' ? 'kras' : undefined;
-    if (avv !== undefined && !opts.noAvatar) { this.av = makeAvatar(avv, fname, this.name); if (this.av) this.writeZero(); }
+    if (avv !== undefined && !opts.noAvatar) this.av = makeAvatar(avv, fname, this.name);
+    if (!this.av) fallbackBody(HR.f[fname]);
     G.humans.push(this);
   }
   remove() {
@@ -467,10 +375,9 @@ export class Human {
   writeZero() {
     if (this.slot < 0) return;
     const f = HR.f[this.faction];
-    for (const [part, im] of Object.entries(f.meshes)) {
-      if (PAIRS.includes(part)) { im.setMatrixAt(this.slot * 2, ZERO); im.setMatrixAt(this.slot * 2 + 1, ZERO); }
+    for (const im of f.body) {
+      if (im.userData.pair) { im.setMatrixAt(this.slot * 2, ZERO); im.setMatrixAt(this.slot * 2 + 1, ZERO); }
       else im.setMatrixAt(this.slot, ZERO);
-      im.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -526,8 +433,8 @@ export class Human {
     j[J.HPR].copy(j[J.P]).addScaledVector(right, 0.1).addScaledVector(UP, -0.05);
     // weapon
     const at = this.aimT, gk = GK[this.gunKind] || GK.rifle;
-    _s0.copy(j[J.SR]).addScaledVector(tf, lerp(0.16, 0.04, at)).addScaledVector(_tu, lerp(-0.2, -0.03, at) + gk.up * at).addScaledVector(tr, lerp(0.0, -0.06, at));
-    _dir.copy(tf).multiplyScalar(0.85).addScaledVector(UP, -0.45).addScaledVector(tr, -0.32).normalize();
+    _s0.copy(j[J.SR]).addScaledVector(tf, lerp(.128, .04, at)).addScaledVector(_tu, lerp(-.104, -.03, at) + gk.up * at).addScaledVector(tr, lerp(0, -.06, at));
+    _dir.copy(tf).multiplyScalar(.63).addScaledVector(UP, -.427).addScaledVector(tr, -.644).normalize();
     _dir.lerp(_a, at).normalize();
     _s0.addScaledVector(_dir, -0.06 * this.recoil);
     if (mk > 0) { // melee: blend the gun from the carry pose into the wind-up / strike pose
@@ -572,6 +479,9 @@ export class Human {
       else _g2.copy(j[J.SL]).addScaledVector(UP, -0.5).addScaledVector(tf, 0.06).addScaledVector(tr, -0.06);
     }
     if (this.handL) _g2.copy(this.handL); // scripted left-hand target (e.g. hauling a wounded man by the vest)
+    // The mocap shoulders differ from the proxy skeleton. Preserve the real
+    // contact points before solving and potentially clamping the proxy wrists.
+    this.heldR.copy(_g1); this.heldL.copy(_g2);
     _pole.copy(UP).multiplyScalar(-0.8).addScaledVector(tr, 0.75).addScaledVector(tf, -0.2);
     ik2(j[J.SR], _g1, L_UA, L_FA, _pole, j[J.ER], j[J.HR]);
     _pole.copy(UP).multiplyScalar(-1).addScaledVector(tr, -0.4).addScaledVector(tf, -0.1);
@@ -686,7 +596,12 @@ export class Human {
       this.headFwd.copy(this.bodyFwd);
     }
     const bf = this.bodyFwd;
-    if (this.av) { this.av.mesh.visible = true; if (!this.av.posed) this.av.set(j, this.headFwd); this.av.posed = false; }
+    if (this.av) {
+      this.av.mesh.visible = true;
+      if (this.av.detail) this.av.detail.visible = !G.camera || G.camera.position.distanceToSquared(j[J.P]) < 31 * 31;
+      if (!this.av.posed) this.av.set(j, this.headFwd);
+      this.av.posed = false;
+    }
     else {
     M[this.torsoPart || 'torso'].setMatrixAt(s, segMatrix(j[J.P], j[J.Ne], bf));
     M[this.headPart].setMatrixAt(s, segMatrix(j[J.Ne], j[J.Hc], this.headFwd));
@@ -703,14 +618,14 @@ export class Human {
     // primary gun (by gunKind; a downed man's primary lies beside him at dropM) + sidearm + knife
     const gp = this.gunKind && M[GPART[this.gunKind]] ? GPART[this.gunKind] : 'rifle';
     const dropped = this.sidearm && this.dropM, showP = !this.noWeapon && !this.weaponGone && (!this.sidearm || dropped);
-    const gm = showP ? (dropped ? this.dropM : segMatrix(j[J.W0], j[J.W1], rag ? UP : this.weaponUp)) : ZERO;
-    for (const g of f.guns) M[g].setMatrixAt(s, g === gp ? gm : ZERO);
-    if (M.pistol) M.pistol.setMatrixAt(s, this.sidearm && !this.noWeapon && (!this.weaponGone || this.dropM) ? segMatrix(j[J.W0], j[J.W1], rag ? UP : this.weaponUp) : ZERO);
-    if (M.knife) {
-      if (this.meleeT >= 0 && this.meleeKind === 'knife' && !rag) { _fw.subVectors(j[J.HR], j[J.ER]).normalize().lerp(this.aim, smooth((this.meleeT - MW) / (MS - MW))).normalize(); _t1.copy(j[J.HR]).addScaledVector(_fw, 0.05); _x.copy(_t1).add(_fw); M.knife.setMatrixAt(s, segMatrix(_t1, _x, this.weaponUp)); }
-      else M.knife.setMatrixAt(s, ZERO);
+    if (showP) M[gp].setMatrixAt(M[gp].count++, dropped ? this.dropM : segMatrix(j[J.W0], j[J.W1], rag ? UP : this.weaponUp));
+    if (M.pistol && this.sidearm && !this.noWeapon && (!this.weaponGone || this.dropM))
+      M.pistol.setMatrixAt(M.pistol.count++, segMatrix(j[J.W0], j[J.W1], rag ? UP : this.weaponUp));
+    if (M.knife && this.meleeT >= 0 && this.meleeKind === 'knife' && !rag) {
+      _fw.subVectors(j[J.HR], j[J.ER]).normalize().lerp(this.aim, smooth((this.meleeT - MW) / (MS - MW))).normalize();
+      _t1.copy(j[J.HR]).addScaledVector(_fw, .05); _x.copy(_t1).add(_fw);
+      M.knife.setMatrixAt(M.knife.count++, segMatrix(_t1, _x, this.weaponUp));
     }
-    for (const im of f.list) im.instanceMatrix.needsUpdate = true;
   }
 
   // ---- hit test
@@ -981,19 +896,32 @@ export function updateHumans(dt) {
     const h = G.humans[i];
     h.update(dt);
   }
+  // Actor slots remain stable for gameplay and hit tests. Only the render-time
+  // weapon transforms are packed, so a single scoped rifle never submits 72
+  // instances in each shadow cascade. Upload once per part after posing.
+  const factions = Object.values(HR.f);
+  for (const f of factions) for (const im of f.weapons) im.count = 0;
   for (const h of G.humans) h.render();
-  // Zero-scale slots reserve an actor's index for hit tests and equipment swaps,
-  // but submitting them still runs the vertex shader, including both shadow passes.
-  for (const f of Object.values(HR.f)) for (const im of f.list) {
-    const a=im.instanceMatrix.array;
-    let end=im.count*16;
-    for (let j=0;j<end;j+=16) if (a[j] || a[j+1] || a[j+2]) { end=-1; break; }
-    im.visible = end===-1;
+  for (const f of factions) {
+    for (const im of f.body) {
+      const a = im.instanceMatrix.array;
+      let n = im.userData.slots;
+      for (; n > 0; n--) {
+        const k = (n - 1) * 16;
+        if (a[k] || a[k + 1] || a[k + 2]) break;
+      }
+      im.count = n;
+    }
+    for (const im of f.list) {
+      im.visible = im.count > 0;
+      if (im.visible) im.instanceMatrix.needsUpdate = true;
+    }
   }
 }
 
 export function clearHumans() {
   for (const h of [...G.humans]) h.remove();
+  for (const f of Object.values(HR.f)) for (const im of f.list) { im.count = 0; im.visible = false; }
   G.humans.length = 0;
 }
 if (typeof window !== 'undefined') window.__Human = Human; // test hook (lineup shots)

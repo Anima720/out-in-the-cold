@@ -12,7 +12,13 @@ def main():
         pg.on('pageerror', lambda e: errors.append(str(e)))
         pg.on('console', lambda m: errors.append(m.text[:350]) if m.type == "error" else None)
         # Simulate a browser denying pointer lock. Esc must still pause and resume.
-        pg.add_init_script("""window.__freeze=true; HTMLCanvasElement.prototype.requestPointerLock=()=>Promise.reject();
+        pg.add_init_script("""window.__freeze=true;
+          const request=HTMLCanvasElement.prototype.requestPointerLock;
+          if(!sessionStorage.getItem('deniedOnce'))HTMLCanvasElement.prototype.requestPointerLock=function(){
+            sessionStorage.setItem('deniedOnce','1');
+            HTMLCanvasElement.prototype.requestPointerLock=request;
+            return Promise.reject(new DOMException('Denied','NotAllowedError'));
+          };
           window.addEventListener('error',e=>window.__startupErr=e.message);""")
         pg.set_default_timeout(180000)
         ev=pg.evaluate
@@ -42,6 +48,10 @@ def main():
         pg.click('[data-p=new]')
         assert pg.locator('[data-go=recruit]').get_attribute('aria-pressed')=='true'
         pg.click('[data-go=recruit]')
+        pg.wait_for_function('__G.paused&&__input.lockFailed')
+        assert pg.locator('[data-a=keylook]').is_visible()
+        pg.click('[data-a=resume]')
+        pg.wait_for_function("document.pointerLockElement===document.querySelector('#view') && !__G.paused")
         ev('__sim(.5)')
         frame()
         assert ev("__G.state==='play' && !__P.god && __A.scoreLevel.gain.value===0 && __A.fxLevel.gain.value===1")

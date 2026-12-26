@@ -4,14 +4,14 @@
 // pose, and stretched along the segment so the model's proportions follow ours. Ragdolls, hit tests and the instanced
 // guns keep working off the joints. One shared geometry and colour/normal/mask atlas per model; each faction recolours
 // the camouflage cloth in the shader from the mask (Russians winter white/grey, Delta a warm multi-tone), so both sides
-// share the textures. One draw call per soldier.
+// share the textures. The base character and its layered kit each cost one draw.
 import { G, THREE, clamp, smooth, yawOf, angDiff, fwdYaw, rightYaw, UP } from './core.js';
 import { indoor } from './indoor.js';
-import { Builder } from './geom.js';
+import { soldierKit } from './soldier-kit.js';
 import { rescueGear } from './rescue-gear.js';
 import { workLayer, workerMaterial, workerExpression } from './worker-face.js';
 import { kitMaterial } from './kit.js';
-import { TX } from './mats.js';
+import { plantFeet } from './footing.js';
 
 export const AV = { ready: false, models: {}, mats: {}, live: new Set() };
 const NAMES = ['mm01', 'mm03', 'mm04', 'jugg', 'kras', 'price', 'yuri'], RU = ['mm01', 'mm03', 'mm04'];
@@ -21,7 +21,7 @@ const J = { Hc: 0, Ne: 1, P: 2, SL: 3, SR: 4, EL: 5, ER: 6, HL: 7, HR: 8, HPL: 9
 
 // faction palettes (linear): camouflage tones dark -> light, and what leather (boots, straps) is multiplied by
 const PAL = {
-  ru: { c: [[0.16, 0.18, 0.21], [0.46, 0.49, 0.52], [0.78, 0.8, 0.83]], lo: 0.06, hi: 0.42, leather: 0.28, bal: [0.045, 0.046, 0.042] }, // + balaclava
+  ru: { c: [[0.16, 0.18, 0.21], [0.46, 0.49, 0.52], [0.78, 0.8, 0.83]], lo: 0.06, hi: 0.42, leather: 0.28, bal: [.059, .071, .082] }, // + balaclava
   us: { c: [[0.075, 0.058, 0.036], [0.19, 0.17, 0.095], [0.4, 0.33, 0.2]], lo: 0.06, hi: 0.42, leather: 1, bal: null },
   jg: { c: null, leather: 1, bal: null, tint: [1.45, 1.5, 1.25] },   // juggernaut: the black SWAT suit lifted toward dark olive
   kr: { c: null, leather: 1, bal: null, tint: [0.98, 0.93, 0.84] },  // Krasin: officer's uniform and peaked cap
@@ -139,7 +139,12 @@ function material(model, fac) {
 #ifdef USE_ROUGHNESSMAP
 { vec3 mk = texture2D(roughnessMap, vRoughnessMapUv).rgb; float cm = mk.r;
   float L = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), t = clamp((L - uLoHi.x) / (uLoHi.y - uLoHi.x), 0.0, 1.0);
-  diffuseColor.rgb = mix(diffuseColor.rgb, uBal.rgb * clamp(0.55 + L * 2.2, 0.55, 1.5), smoothstep(0.35, 0.7, mk.b) * uBal.a); // knit balaclava
+  vec2 eye = vec2(abs(vMapUv.x-.75), 1. - vMapUv.y) * 2048.;
+  float opening = smoothstep(245.,269.,eye.y) * (1.-smoothstep(310.,326.,eye.y))
+    * (1.-smoothstep(107.,134.,eye.x));
+  if (vMapUv.x>.6 && vMapUv.x<.661 && vMapUv.y>.502 && vMapUv.y<.565) opening=1.;
+  diffuseColor.rgb = mix(diffuseColor.rgb, uBal.rgb * clamp(.55 + L * 2.2, .55, 1.5),
+    smoothstep(.35, .7, mk.b) * uBal.a * (1.-opening));
   vec3 camo = t < 0.5 ? mix(uC0, uC1, t * 2.0) : mix(uC1, uC2, t * 2.0 - 1.0);
   float isC = smoothstep(0.6, 0.85, cm), isL = smoothstep(0.25, 0.4, cm) * (1.0 - isC);
   diffuseColor.rgb = mix(diffuseColor.rgb, camo, isC * uTint.a) * mix(1.0, uLeather, isL) * mix(uTint.rgb, vec3(1.0), smoothstep(0.35, 0.7, mk.b)); }
@@ -168,76 +173,6 @@ function squashBrim(model, [y0, z0]) { // fold a cap's brim back onto the forehe
   }
   p.needsUpdate = true; model.squashed = true;
 }
-let ACCM = null;
-function accMat() {
-  if (ACCM) return ACCM;
-  const n = TX.burlap ? TX.burlap.normalMap.clone() : null;
-  if (n) { n.repeat.set(36, 36); n.needsUpdate = true; }
-  ACCM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, envMapIntensity: 0.6, normalMap: n, normalScale: new THREE.Vector2(0.7, 0.7), side: THREE.DoubleSide });
-  indoor(ACCM);
-  return ACCM;
-}
-const ACC = {};
-// geometry in the avatars' common bind space (faces +Z, head bone at y 1.587, crown of the head ~1.81); parts keyed 'h'
-// ride the head bone, parts keyed 'n' the neck, sliding onto the upper chest below the collar
-function accessory(kind) {
-  if (ACC[kind]) return ACC[kind];
-  const b = new Builder(), C = (h) => new THREE.Color(h);
-  const ring = (y, R, t, col, sx = 1.18, sz = 1, rx = 0, z = 0) => b.add(new THREE.TorusGeometry(R, t, 8, 22), 'n', C(col), mat(0, y, z, Math.PI / 2 + rx, 0, 0, sx, sz, 1));
-  const dome = (y, r, sy, sz, col, theta, rx, z = 0.008, key = 'h') => b.add(new THREE.SphereGeometry(r, 20, 12, 0, Math.PI * 2, 0, Math.PI * theta), key, C(col), mat(0, y, z, rx, 0, 0, 1, sy, sz));
-  const band = (y, r, h, sz, col, rx, z = 0.008) => b.add(new THREE.CylinderGeometry(r, r * 1.01, h, 22, 1, true), 'h', C(col), mat(0, y, z, rx, 0, 0, 1, 1, sz));
-  if (kind === 'beanie') {       // knit watch cap, cuff turned up, charcoal
-    dome(1.735, 0.11, 1.16, 1.24, 0x34363a, 0.6, -0.16);
-    band(1.722, 0.113, 0.05, 1.22, 0x2c2e31, -0.16);
-    b.cyl(0, 1.858, -0.004, 0.012, 0.03, 0.024, 'h', C(0x34363a), -0.16, 0, 0, 8);
-    ring(1.538, 0.08, 0.021, 0x4b4f49, 1.08, 1.05, 0, 0.012); ring(1.566, 0.074, 0.019, 0x52574f, 1.06, 1.04, 0.06, 0.014);   // wool scarf, two turns
-    b.boxC(0.05, 1.44, 0.118, 0.075, 0.16, 0.024, 'n', C(0x4b4f49), 0.12, 0, 0.06);                  // its tail on the chest
-  } else if (kind === 'ushanka') { // rounded fur hat, flaps tied up against the crown
-    const blob = (x, y, z, r, sx, sy, sz, col, ry = 0) => b.add(new THREE.SphereGeometry(r, 16, 10), 'h', C(col), mat(x, y, z, 0, ry, 0, sx, sy, sz));
-    dome(1.738, 0.113, 1.0, 1.17, 0x4f4539, 0.56, -0.1);
-    b.add(new THREE.TorusGeometry(0.112, 0.022, 8, 24), 'h', C(0x5a4f42), mat(0, 1.716, 0.01, Math.PI / 2 - 0.1, 0, 0, 1, 1.18, 1)); // fur roll
-    for (const sx of [-1, 1]) blob(sx * 0.104, 1.772, 0.0, 0.06, 0.34, 0.85, 1.35, 0x5e5244);            // ear flaps folded up
-    blob(0, 1.77, 0.118, 0.07, 1.45, 0.72, 0.34, 0x625546);                                                // front flap turned up
-    b.cyl(0, 1.858, 0.0, 0.004, 0.004, 0.2, 'h', C(0x2a2620), 0, 0, Math.PI / 2, 5);
-  } else if (kind === 'gaiter') { // fleece neck gaiter, coyote, bunched
-    ring(1.535, 0.082, 0.02, 0x6e6250, 1.06, 1.04, 0, 0.012); ring(1.562, 0.078, 0.019, 0x76695a, 1.05, 1.03, 0.05, 0.013); ring(1.59, 0.072, 0.017, 0x6e6250, 1.04, 1.02, 0.08, 0.014);
-  } else if (kind === 'shemagh') { // tan scarf, wrapped twice, a fold hanging over the chest
-    ring(1.528, 0.088, 0.026, 0x8c7b5c, 1.1, 1.05, 0, 0.012); ring(1.562, 0.078, 0.022, 0x7f6f52, 1.06, 1.04, 0.07, 0.014);
-    b.add(new THREE.ConeGeometry(0.085, 0.13, 4, 1), 'n', C(0x8c7b5c), mat(0, 1.45, 0.112, Math.PI, Math.PI / 4, 0, 0.8, 0.85, 0.2));
-  }
-  const parts = [];
-  for (const key of ['h', 'n']) {
-    const g = b.geometry(key); if (!g) continue;
-    const n = g.attributes.position.count, si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4);
-    for (let i = 0; i < n; i++) {
-      if (key === 'h') { si[i * 4] = B.H; sw[i * 4] = 255; continue; }
-      const w = clamp((g.attributes.position.getY(i) - 1.47) / 0.07, 0, 1);       // neck above the collar, chest below
-      si[i * 4] = B.N; si[i * 4 + 1] = B.S2; sw[i * 4] = Math.round(w * 255); sw[i * 4 + 1] = 255 - sw[i * 4];
-    }
-    g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4, true));
-    parts.push(g);
-  }
-  // knit / fur unevenness: small pseudo-random push along the normal and a colour wobble
-  const g = parts.length > 1 ? mergeG(parts) : parts[0], P = g.attributes.position, N = g.attributes.normal, Cc = g.attributes.color;
-  for (let i = 0; i < P.count; i++) {
-    const h = Math.sin(P.getX(i) * 412.1 + P.getY(i) * 289.3 + P.getZ(i) * 517.7) * 43758.5453, r = h - Math.floor(h);
-    const d = (r - 0.5) * (kind === 'ushanka' ? 0.008 : .003);
-    P.setXYZ(i, P.getX(i) + N.getX(i) * d, P.getY(i) + N.getY(i) * d, P.getZ(i) + N.getZ(i) * d);
-    const k = 0.9 + r * 0.2; Cc.setXYZ(i, Cc.getX(i) * k, Cc.getY(i) * k, Cc.getZ(i) * k);
-  }
-  return (ACC[kind] = g);
-}
-function mergeG(list) {
-  const out = new THREE.BufferGeometry(), names = ['position', 'normal', 'uv', 'color', 'skinIndex', 'skinWeight'];
-  for (const nm of names) {
-    const a0 = list[0].attributes[nm], tot = list.reduce((s, g) => s + g.attributes[nm].array.length, 0);
-    const arr = new a0.array.constructor(tot); let o = 0;
-    for (const g of list) { arr.set(g.attributes[nm].array, o); o += g.attributes[nm].array.length; }
-    out.setAttribute(nm, new THREE.BufferAttribute(arr, a0.itemSize, a0.normalized));
-  }
-  return out;
-}
-const mat = (x, y, z, rx, ry, rz, sx, sy, sz) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
 
 // variant: index into the models (or a name); fac: 'ru' | 'us'
 export function makeAvatar(variant, fac, name) {
@@ -254,16 +189,19 @@ export function makeAvatar(variant, fac, name) {
   mesh.bind(sk, new THREE.Matrix4());
   mesh.castShadow = true; mesh.receiveShadow = true;
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1.3);
-  if (lk.acc || lk.crew) {
-    const am = lk.crew ? new THREE.SkinnedMesh(rescueGear(model, lk.operator), kitMaterial())
-      : new THREE.SkinnedMesh(accessory(lk.acc), accMat());
-    am.bind(sk, new THREE.Matrix4()); am.castShadow = true; am.receiveShadow = true;
-    am.boundingSphere = mesh.boundingSphere; am.frustumCulled = false;
+  const limited = !lk.crew && !name && fac !== 'kr';
+  let detail;
+  if (fac !== 'kr') {
+    const g = lk.crew ? rescueGear(model, lk.operator) : soldierKit(model, lk.pal || fac, lk.acc);
+    const am = new THREE.SkinnedMesh(g, kitMaterial(limited));
+    am.bind(sk, new THREE.Matrix4()); am.castShadow = !limited; am.receiveShadow = true;
+    am.boundingSphere = mesh.boundingSphere; am.frustumCulled = true;
     mesh.add(am);
+    if (limited) detail = am;
   }
   G.scene.add(mesh);
   const av = { mesh, bones, model, bulk: lk.bulk || BULK[model.name] || 1, posed: false, set: (j, hf) => pose(av, j, hf), dispose: () => { G.scene.remove(mesh); sk.dispose(); AV.live.delete(av); } };
-  av.crew = lk.crew; av.operator = lk.operator;
+  av.crew = lk.crew; av.operator = lk.operator; av.detail = detail;
   AV.live.add(av);
   return av;
 }
@@ -318,6 +256,11 @@ function motionModel(m) {
   // joints that are not bone origins, in their bone's frame
   const loc = (bi, v) => v.clone().applyMatrix4(m.bind[bi].clone().invert());
   m.off = { P: loc(B.P, m.jb[J.P]), Hc: loc(B.H, m.jb[J.Hc]), TL: loc(B.LA, m.jb[J.TL]), TR: loc(B.RA, m.jb[J.TR]) };
+  m.off.eye = loc(B.H, V().set(-.031, 1.684, .112));
+  m.off.palmL = loc(B.LH, V().set(.604, .985, .101));
+  m.off.palmR = loc(B.RH, V().set(-.604, .985, .101));
+  m.palmL = m.off.palmL.clone().applyMatrix4(m.Q[B.LH]);
+  m.palmR = m.off.palmR.clone().applyMatrix4(m.Q[B.RH]);
   const d = (a, b) => m.jb[a].distanceTo(m.jb[b]);
   m.len = { uaL: d(J.SL, J.EL), faL: d(J.EL, J.HL), uaR: d(J.SR, J.ER), faR: d(J.ER, J.HR), thL: d(J.HPL, J.KL), shL: d(J.KL, J.AL), thR: d(J.HPR, J.KR), shR: d(J.KR, J.AR) };
 }
@@ -356,6 +299,7 @@ function ik2(S, T, l1, l2, pole, outE, outH) {
   outE.copy(S).addScaledVector(n, a).addScaledVector(_v2, hh);
 }
 const _jE = new THREE.Vector3(), _jH = new THREE.Vector3(), _jT = new THREE.Vector3(), _pole = new THREE.Vector3(), _cf = new THREE.Vector3(), _cr = new THREE.Vector3(), _dR = new THREE.Vector3(), _sc = new THREE.Vector3(), _M = new THREE.Matrix4(), _Fb = new THREE.Matrix4();
+const _contact = V(), _eye = V(), _right = V(), _axis = V(), _palm = V();
 // set bone i from a segment frame (as the joint-driven pose does) - arms and legs after IK
 function segBone(st, m, i, A, Bv, ref) { frame(A, Bv, ref, _Fb).multiply(m.Q[i]).decompose(st.P[i], st.Q[i], _sc); }
 
@@ -447,16 +391,58 @@ function solve(av, h, dt, st) {
   }
   // seated: the pelvis joint goes onto the seat
   if (sit) { _v3.copy(m.off.P).applyQuaternion(Qw[B.P]).add(P[B.P]); _v3.subVectors(h.sit.seat, _v3); for (let i = 0; i < NB; i++) P[i].add(_v3); }
+  else plantFeet(st, m, h, dt, drop, _cf, ik2);
   // ---- arms onto the grips (the gun rides on the mocap shoulder: grips and gun moved by the shoulder's offset)
   const holds = !!(h.grips || (h.sit && h.sit.driver) || !h.noWeapon || h.handL || h.sidearm);
   st.arms += ((holds ? 1 : 0) - st.arms) * (1 - Math.exp(-10 * dt));
   if (st.arms > 0.02) {
     const fixed = !!(h.grips || (h.sit && h.sit.driver));
+    const armed = !fixed && !h.sit && !h.noWeapon && !h.handL;
+    const brace = armed ? st.arms * h.aimT * smooth((.91 - Math.abs(h.aim.y)) / .39) : 0;
+    if (brace > .001) {
+      // Wrap the lead shoulder around the weapon and bring the cheek down to
+      // the stock. The head still follows the original aim and hit reaction.
+      const rest = brace * (h.sidearm ? .3 : 1);
+      P[B.RU].addScaledVector(UP, .032 * rest).addScaledVector(_cf, -.032 * rest);
+      P[B.LU].addScaledVector(_cf, .066 * brace).addScaledVector(_cr, .019 * brace);
+      P[B.N].addScaledVector(_cr, .021 * rest).addScaledVector(UP, -.021 * rest);
+      P[B.H].addScaledVector(_cr, .046 * rest).addScaledVector(UP, -.044 * rest).addScaledVector(_cf, .019 * rest);
+      Qw[B.H].premultiply(_q.setFromAxisAngle(_cf, .134 * rest));
+    }
     _dR.set(0, 0, 0); if (!fixed) _dR.subVectors(P[B.RU], j[J.SR]);
+    if (armed) {
+      // Project the dominant eye onto the sight plane without altering the
+      // muzzle direction, recoil travel or stock-to-trigger distance.
+      _axis.subVectors(j[J.W1], j[J.W0]).normalize();
+      _right.crossVectors(_axis, h.weaponUp).normalize();
+      _eye.copy(m.off.eye).applyQuaternion(Qw[B.H]).add(P[B.H]).sub(j[J.W0]).sub(_dR);
+      const sight = h.sidearm ? .06 : h.faction === 'us' ? .084 : h.gunKind === 'dmr' ? .095 : .067;
+      _dR.addScaledVector(h.weaponUp, clamp(_eye.dot(h.weaponUp) - sight, -.099, .153) * brace);
+      const offset = h.sidearm ? 0 : h.gunKind === 'rpg' ? .088 : .009;
+      _dR.addScaledVector(_right, clamp(_eye.dot(_right) + offset, -.117, .106) * brace);
+      if (!h.sidearm) {
+        // Long handguards and transitions to low ready can put the fore-end
+        // beyond the lead palm. Slide back on the bore axis as needed.
+        const v = _contact.copy(h.heldL).add(_dR).sub(P[B.LU]);
+        const reach = m.len.uaL + m.len.faL + .037;
+        const excess = v.lengthSq() - reach * reach;
+        if (excess > 0) _dR.addScaledVector(_axis, -Math.min(.105, excess / Math.max(.35, 2 * v.dot(_axis))));
+      }
+    }
     j[J.W0].add(_dR); j[J.W1].add(_dR);
     for (const sd of [0, 1]) {
       const S = sd ? B.RU : B.LU, Ei = sd ? B.RF : B.LF, Hi = sd ? B.RH : B.LH, l1 = sd ? m.len.uaR : m.len.uaL, l2 = sd ? m.len.faR : m.len.faL;
-      _jT.copy(j[sd ? J.HR : J.HL]); if (!(sd === 0 && h.handL)) _jT.add(_dR);
+      const gripping = armed && (sd || h.sidearm !== 1);
+      _jT.copy(gripping ? (sd ? h.heldR : h.heldL) : j[sd ? J.HR : J.HL]);
+      if (!(sd === 0 && h.handL)) _jT.add(_dR);
+      if (gripping) {
+        // The game supplies a point inside the glove. Solve to the wrist, then
+        // refine once using the hand's actual rotation and bind-space centre.
+        _jT.addScaledVector(_right, sd ? .012 : -.008);
+        if (!sd && !h.sidearm) _jT.addScaledVector(h.weaponUp, h.gunKind === 'rpg' ? -.026 : .016);
+        _contact.copy(_jT);
+        _jT.addScaledVector(_v2.subVectors(_contact, P[S]).normalize(), -.053);
+      }
       if (av.operator && !sd && h.grips) {
         // The raised hand touches the headset even while the head is turning.
         const radio = smooth((h.grips.L.y - h.pos.y - 1.17) / .367);
@@ -467,32 +453,29 @@ function solve(av, h, dt, st) {
       if (st.arms < 0.98) _jT.lerpVectors(P[Hi], _jT, st.arms);
       if (sd) _pole.set(0, -0.8, 0).addScaledVector(_cr, 0.75).addScaledVector(_cf, -0.2);
       else _pole.set(0, -1, 0).addScaledVector(_cr, -0.4).addScaledVector(_cf, -0.1);
-      ik2(P[S], _jT, l1, l2, _pole, _jE, _jH);
-      // reference frames as the joint-driven pose builds them
-      const e = _v3.subVectors(_jE, P[S]).normalize(), f = _v.subVectors(_jH, _jE).normalize();
-      const ua = R.tA.copy(f).addScaledVector(e, -f.dot(e)); const w1 = clamp(ua.length() * 3, 0, 1); ua.normalize().multiplyScalar(w1).addScaledVector(_cf, 1 - w1).normalize();
-      const fa = R.tB.copy(e).negate().addScaledVector(f, e.dot(f)); const w2 = clamp(fa.length() * 3, 0, 1); fa.normalize().multiplyScalar(w2).addScaledVector(_cf, 1 - w2).normalize();
-      segBone(st, m, S, P[S], _jE, ua);
-      segBone(st, m, Ei, _jE, _jH, fa);
-      _v2.subVectors(_jH, _jE).normalize().multiplyScalar(HAND).add(_jH);
-      segBone(st, m, Hi, _jH, _v2, fa);
-    }
-  }
-  // ---- crouched walking: pelvis lowered, feet kept on the ground by bending the knees
-  if (drop > 0.004 || h.climbLift) {
-    for (const sd of [0, 1]) {
-      const T = sd ? B.RT : B.LT, K = sd ? B.RK : B.LK, Af = sd ? B.RA : B.LA, l1 = sd ? m.len.thR : m.len.thL, l2 = sd ? m.len.shR : m.len.shL;
-      _jT.copy(P[Af]); _jT.y += drop;
-      if(h.climbLift){
-        const lift=Math.max(0,h.climbLift*(sd?-1:1));
-        _jT.y+=lift; _jT.addScaledVector(_cf,.053+lift*.59);
+      const passes = gripping && st.arms > .98 ? 2 : 0;
+      for (let pass = passes; pass >= 0; pass--) {
+        ik2(P[S], _jT, l1, l2, _pole, _jE, _jH);
+        const e = _v3.subVectors(_jE, P[S]).normalize(), f = _v.subVectors(_jH, _jE).normalize();
+        const fa = R.tB.copy(e).negate().addScaledVector(f, e.dot(f));
+        const w2 = clamp(fa.length() * 3, 0, 1);
+        fa.normalize().multiplyScalar(w2).addScaledVector(_cf, 1 - w2).normalize();
+        _v2.copy(f).multiplyScalar(HAND).add(_jH);
+        if (pass) {
+          // Evaluate only the palm frame on predictor iterations. Full bone
+          // decomposition happens once, after the wrist has converged.
+          frame(_jH, _v2, fa, _Fb);
+          _palm.copy(sd ? m.palmR : m.palmL).applyMatrix4(_Fb).sub(_jH);
+          _jT.subVectors(_contact, _palm);
+        } else {
+          const ua = R.tA.copy(f).addScaledVector(e, -f.dot(e));
+          const w1 = clamp(ua.length() * 3, 0, 1);
+          ua.normalize().multiplyScalar(w1).addScaledVector(_cf, 1 - w1).normalize();
+          segBone(st, m, S, P[S], _jE, ua);
+          segBone(st, m, Ei, _jE, _jH, fa);
+          segBone(st, m, Hi, _jH, _v2, fa);
+        }
       }
-      const kd = _pole.subVectors(P[K], P[T]); kd.addScaledVector(_v.subVectors(P[Af], P[T]).normalize(), -kd.dot(_v)); kd.addScaledVector(_cf, 0.3).normalize();
-      ik2(P[T], _jT, l1, l2, kd, _jE, _jH);
-      const kref = R.tA.copy(kd);
-      const qf = _q.copy(Qw[Af]);
-      segBone(st, m, T, P[T], _jE, kref); segBone(st, m, K, _jE, _jH, kref);
-      P[Af].copy(_jH); Qw[Af].copy(qf);
     }
   }
 }

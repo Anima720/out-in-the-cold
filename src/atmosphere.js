@@ -2,6 +2,52 @@
 // before the weapon. The resolved scene depth stops shafts at solid walls and actors.
 import { G, THREE } from './core.js';
 
+// Preserve the transparent ridges' original (far-to-near) triangle order.
+// Contiguous ranges can be dropped only when their full AABB is outside
+// the eye frustum. The index buffer changes only as a new range crosses it.
+export class RidgeView {
+  constructor(mesh){
+    this.mesh=mesh;
+    this.transform=new THREE.Matrix4();
+    this.frustum=new THREE.Frustum();
+    this.blocks=[];
+    const {index,attributes}=mesh.geometry;
+    this.source=index.array.slice();
+    index.setUsage(THREE.DynamicDrawUsage);
+    const p=new THREE.Vector3(),stride=384;
+    for(let begin=0;begin<index.count;begin+=stride){
+      const end=Math.min(begin+stride,index.count),box=new THREE.Box3();
+      for(let i=begin;i<end;i++)box.expandByPoint(p.fromBufferAttribute(attributes.position,this.source[i]));
+      this.blocks.push({box:box.expandByScalar(.04),indices:this.source.subarray(begin,end),visible:true});
+    }
+  }
+  update(camera){
+    const {mesh,transform,frustum,blocks}=this;
+    if(!mesh.visible)return;
+    mesh.updateWorldMatrix(true,false);
+    transform.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+    frustum.setFromProjectionMatrix(transform);
+    let changed=false;
+    for(const b of blocks){
+      const show=frustum.intersectsBox(b.box);
+      if(show!==b.visible){b.visible=show;changed=true;}
+    }
+    if(!changed)return;
+    const g=mesh.geometry,index=g.index;
+    let count=0;
+    for(const b of blocks)if(b.visible){
+      index.array.set(b.indices,count);
+      count+=b.indices.length;
+    }
+    g.setDrawRange(0,count);
+    if(count){
+      index.clearUpdateRanges();
+      index.addUpdateRange(0,count);
+      index.needsUpdate=true;
+    }
+  }
+}
+
 export const polarSky = `
 uniform vec3 top, bot, sunDir;
 uniform float uT, uFog, uPolar, uNight;
