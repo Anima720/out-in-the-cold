@@ -340,20 +340,37 @@ function makeDrift() {
 }
 
 // ---------- chunked terrain ----------
-function groundGeo(d0, d1, segX = 40) {
-  const len = d1 - d0;
-  const segZ = Math.max(1, Math.round(len / 10));
-  const g = new THREE.PlaneGeometry(800, len, segX, segZ);
-  g.rotateX(-Math.PI / 2);
-  const p = g.attributes.position, uv = g.attributes.uv;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), lz = p.getZ(i);
-    const d = d0 + len / 2 - lz; // plane centered; local z+ toward smaller d
-    p.setZ(i, -d);
-    p.setY(i, hill(x, d) - (Math.abs(x) < 2.8 ? 0.02 : 0));
-    uv.setXY(i, x / 9, d / 9);
+// The general terrain grid is 20 m across. Add narrow strips around the
+// ploughed shoulders so the rendered snow matches the contact height of skis.
+const shoulderX = [2.8, 4, 4.55, 5.05, 5.5, 5.9, 6.3, 6.62, 6.91, 7.2,
+  7.49, 7.78, 8.1, 8.5, 8.9, 9.35, 9.85, 10.4, 11, 16];
+const groundX = [...shoulderX, ...Array.from({ length: 20 }, (_, i) => (i + 1) * 20)];
+const groundColumns = [...groundX.map(x => -x).reverse(), 0, ...groundX];
+function groundGeo(d0, d1) {
+  const coarse = Math.max(1, Math.round((d1 - d0) / 10));
+  const xyz = [], uv = [], idx = [];
+  let prev = 0, n = 0;
+  for (const x of groundColumns) {
+    const a = Math.abs(x), m = a >= 4 && a <= 11 ? 4 * coarse : coarse;
+    const cur = xyz.length / 3;
+    for (let i = 0; i <= m; i++) {
+      const d = d0 + (d1 - d0) * i / m;
+      xyz.push(x, hill(x, d) - (a < 2.8 ? .02 : 0), -d);
+      uv.push(x / 9, d / 9);
+    }
+    // Stitch each pair of strips, including the two changes of spacing.
+    if (n) {
+      let j = 0, k = 0;
+      while (j < n || k < m) {
+        idx.push(prev + j, cur + k, (j + 1) * m <= (k + 1) * n ? prev + ++j : cur + ++k);
+      }
+    }
+    n = m; prev = cur;
   }
-  g.computeVertexNormals();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
   return g;
 }
 

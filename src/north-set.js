@@ -3,6 +3,7 @@
 import { THREE, G, mulberry32, clamp, damp } from './core.js';
 import { Builder, TEX } from './geom.js';
 import { M } from './mats.js';
+import { rescueTruck } from './rescue-truck.js';
 import { beam, block, cable, sign } from './industry.js';
 import { W } from './world.js';
 import { addBox } from './physics.js';
@@ -209,25 +210,8 @@ function lamp17(){
   S.lampGlow=haze(-6.88,1.79,-4.981,0xff913d,1.63,.74);
 }
 function rescueVan(b,x,z){
-  // A high-roof snow rescue truck, doors folded back, ramp ready.
-  solid(b,x,1.54,z-2.85,2.9,2.22,5.7,'pOlive');
-  block(b,x,2.74,z-2.85,3.09,.26,5.94,'snow');
-  block(b,x,1.62,z+.033,2.47,1.98,.08,'dark',0x101114);
-  for(const a of [-1,1]){
-    block(b,x+a*1.37,1.63,z+.71,.124,2.08,1.53,'pGreen',0xffffff,-a*.19);
-    block(b,x+a*1.44,1.99,z+.75,.13,.76,.84,'dark',steel,-a*.19);
-    for(const dz of [-4.9,-1.26]){
-      b.cyl(x+a*1.34,.57,z+dz,.575,.575,.5,'dark',0x16171d,0,0,H,22);
-      b.cyl(x+a*1.61,.57,z+dz,.31,.31,.052,'steel',steel,0,0,H,14);
-    }
-    block(b,x+a*1.048,.83,z+.113,.23,.24,.09,'brake');
-    block(b,x+a*.92,2.91,z-.21,.39,.19,.29,'blue');
-    for(const dz of [-.5,-1.7,-2.9,-4.12])
-      block(b,x+a*1.465,2.02,z+dz,.086,.64,.92,'window');
-  }
-  sign(S.root,[x,2.12,z+.103],1.78,.58,'СПАСАТЕЛИ','СЕВЕР • 04',0,'#742922','#ffffee');
-  block(b,x,1.52,z+.102,.78,.82,.07,'pWhite');
-  for(const [w,h] of [[.54,.16],[.16,.54]])block(b,x,1.52,z+.15,w,h,.06,'pRed');
+  rescueTruck(S.root,x,z,true);
+  S.boxes.push([x-1.45,.43,z-5.7,x+1.45,2.65,z,'metal']);
   for(let i=0;i<3;i++)solid(b,x,.095+i*.17,z+1.34-i*.39,2.2,.18,.41,'steel',steel);
   S.blue=haze(x,3.23,z-.21,0x619fff,6,.7);
 }

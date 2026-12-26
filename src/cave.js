@@ -11,6 +11,7 @@ import { treeMeshes } from './trees.js';
 import { Human, J } from './humans.js';
 import { seated, darken, releaseRig } from './motor-kit.js';
 import { carrier, carrierHit, runCarrier, scar } from './carrier.js';
+import { roadRig } from './motor-vehicles.js';
 import { Mate, TOK, shootAtPlayer } from './ai.js';
 import { explodeAt } from './vehicles.js';
 import { P, resetPlayer } from './player.js';
@@ -352,10 +353,16 @@ function yardDetail() {
   solid(15.8, 0, -132.4, 17.9, 0.8, -129.6, 'wood', 0x4a3c2e, 'wood', false); cover(17, -133, 1);
 }
 // ---------- Part 2: hoist house + yard ----------
-function truckLike(b, x, z, ry) { // box truck seated on the snow: body above a dark chassis with six wheels
-  const d = gLoR(x, z, 1.3, 3.5, ry), c = Math.cos(ry), s = Math.sin(ry), at = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
-  b.boxC(x, d + 1.5, z, 2.6, 2.0, 7, 'paint', 0x8a6a2a, 0, ry, 0, 0.1); b.boxC(x, d + 0.3, z, 2.0, 0.7, 6.8, 'dark', 0x2a2a28, 0, ry, 0, 0.05); b.boxC(x, d + 2.6, z, 2.4, 0.15, 6.6, 'snow', 0xffffff, 0, ry, 0);
-  for (const lz of [-2.4, 0.2, 2.6]) for (const sx of [-1, 1]) { const [wx, wz] = at(sx * 1.2, lz); b.cyl(wx, d + 0.1 + 0.4, wz, 0.5, 0.5, 0.4, 'dark', 0x1c1c1c, 0, ry, Math.PI / 2, 14); }
+function truckLike(x, z, ry) {
+  const d = gLoR(x, z, 1.3, 3.5, ry);
+  const { group } = roadRig('mine');
+  const s = Math.sin(ry), c = Math.cos(ry);
+  const pitch = (gS(x - 2.7*s, z - 2.7*c) - gS(x + 2.7*s, z + 2.7*c)) / 5.4;
+  const roll = (gS(x + c, z - s) - gS(x - c, z + s)) / 2;
+  group.scale.set(1, .768, .882);
+  group.position.set(x + s*.266, gS(x,z) - .02, z + c*.266);
+  group.rotation.set(pitch, ry, roll, 'YXZ');
+  CV.root.surf.add(group);
   return d;
 }
 function buildSurface() {
@@ -432,7 +439,7 @@ function buildSurface() {
     for (const [cx, cz] of [[x, z + d / 2 + 0.7], [x, z - d / 2 - 0.7], [x - w / 2 - 0.7, z], [x + w / 2 + 0.7, z]]) cover(cx, cz, 1);
   };
   shed(-16, -30, 8, 6, 4); shed(15, -48, 7, 9, 4.5); shed(-14, -78, 10, 6, 5); shed(17, -96, 8, 6, 4);
-  for (const [x, z, ry] of [[9, -22, 0.2], [-8, -60, -0.3], [8, -84, 0.1]]) { const d = truckLike(B, x, z, ry); CV.cols.push([x - 1.8, d - 0.12, z - 3.6, x + 1.8, d + 2.7, z + 3.6, 'metal']); cover(x - 2.4, z, 0); cover(x + 2.4, z, 0); }
+  for (const [x, z, ry] of [[9, -22, 0.2], [-8, -60, -0.3], [8, -84, 0.1]]) { const d = truckLike(x, z, ry); CV.cols.push([x - 1.8, d - 0.12, z - 3.6, x + 1.8, d + 2.7, z + 3.6, 'metal']); cover(x - 2.4, z, 0); cover(x + 2.4, z, 0); }
   for (const [x, z] of [[-4, -40], [5, -66], [-5, -102], [4, -115], [-20, -55], [22, -70]]) { solid(x - 1.1, 0, z - 0.35, x + 1.1, 1.0, z + 0.35, 'concrete', 0xa09d94, 'concrete'); cover(x, z - 0.9, 0); cover(x, z + 0.9, 1); }
   for (const [x, z] of [[-9, -18], [12, -36], [-2, -88], [11, -110]]) { solid(x - 0.7, 0, z - 0.7, x + 0.7, 1.4, z + 0.7, 'crate', 0xffffff, 'wood'); cover(x, z - 1.3, 0); }
   // v7: more cover between the hoist house and the yard (the player and the yard squads both use it) + the spots

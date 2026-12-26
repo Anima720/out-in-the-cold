@@ -3,8 +3,8 @@
 // Only heavy fire hurts them: the roof DShK, RPG rockets, the Igla. Rifle rounds spark off and a hint says what will work.
 // A transport that loses its hp autorotates down in a smoking spin and burns; men still high on a rope fall with it.
 import { G, THREE, rr, clamp, damp, lerp, smooth, angDiff, fwdYaw, yawOf } from './core.js';
-import { Builder, mat4, rbox } from './geom.js';
-import { vehMats, explodeAt, hindMesh } from './vehicles.js';
+import { buildTransportHeli as mi8Mesh } from './rotorcraft.js';
+import { explodeAt, hindMesh } from './vehicles.js';
 import { raySphere } from './physics.js';
 import { play, loop } from './audio.js';
 import { HUD } from './hud.js';
@@ -19,56 +19,6 @@ export const HE = { list: [], hintT: -99 };
 G.helos = HE.list;
 
 // ---------- Mi-8 "Hip" (local: -z forward, x right) ----------
-function mi8Mesh() {
-  const m = vehMats(), g = new THREE.Group(), b = new Builder();
-  const C1 = 0x55603f, C2 = 0x6c7254, BEL = 0x8b979e, DK = 0x26282a, H = Math.PI / 2;
-  b.add(rbox(2.5, 2.35, 7.0, 0.55), 'paint', C1, mat4(0, 0, 0));                                   // cabin
-  b.add(rbox(2.3, 0.45, 6.4, 0.2), 'paint', BEL, mat4(0, -1.05, 0.1));                              // belly
-  b.cyl(0, -0.08, -4.3, 1.22, 0.95, 1.7, 'paint', C1, H, 0, 0, 16);                                 // nose section
-  b.sphere(0, -0.18, -5.12, 0.98, 'paint', C1, 1, 0.9, 0.7, 16);                                    // nose cap
-  b.sphere(0, 0.22, -4.95, 0.86, 'glass', 0, 1.06, 0.72, 0.78, 16);                                 // glazed nose
-  b.sphere(0, -0.62, -5.35, 0.42, 'glass', 0, 1.2, 0.5, 0.6, 12);                                   // chin windows
-  for (const sx of [-1, 1]) {
-    b.boxC(sx * 1.2, 0.38, -4.1, 0.06, 0.62, 1.05, 'glass', 0);                                     // cockpit side windows
-    for (let i = 0; i < 5; i++) if (!(sx > 0 && i < 2)) b.cyl(sx * 1.255, 0.42, -2.35 + i * 1.08, 0.19, 0.19, 0.05, 'glass', 0, 0, 0, H, 14); // portholes
-    b.add(new THREE.CapsuleGeometry(0.5, 2.5, 4, 12), 'paint', C2, mat4(sx * 1.58, -0.62, -0.5, H, 0, 0)); // external tanks
-    b.cyl(sx * 1.58, -0.62, -2.28, 0.18, 0.18, 0.05, 'dark', DK, H, 0, 0, 10);
-    b.cyl(sx * 0.52, 1.52, -3.35, 0.38, 0.42, 0.25, 'dark', 0x141414, H, 0, 0, 14);                 // engine intakes
-    b.cyl(sx * 1.08, 1.45, 1.4, 0.26, 0.3, 0.7, 'dark', 0x1e1d1b, H, 0, sx * 0.5, 10);              // exhausts
-    // main gear: strut + wheel
-    b.cyl(sx * 1.55, -1.45, 1.0, 0.07, 0.07, 1.0, 'dark', DK, 0, 0, sx * 0.7, 6);
-    b.cyl(sx * 1.92, -1.85, 1.0, 0.37, 0.37, 0.24, 'dark', 0x161616, 0, 0, H, 14);
-  }
-  b.add(rbox(1.9, 0.9, 5.2, 0.38), 'paint', C1, mat4(0, 1.55, -0.6));                               // engine / gearbox hump
-  b.cyl(0, 2.15, -0.3, 0.24, 0.3, 0.6, 'dark', DK, 0, 0, 0, 10);                                    // rotor mast
-  b.boxC(1.258, 0.0, -2.1, 0.03, 1.72, 1.28, 'dark', 0x0a0a0a);                                     // open side door (dark interior)
-  b.boxC(1.34, 0.0, -0.72, 0.05, 1.72, 1.28, 'paint', C2);                                          // door slid back
-  b.boxC(1.36, 0.9, -1.4, 0.06, 0.05, 2.7, 'dark', DK);                                             // door rail
-  b.boxC(0, -0.05, 3.56, 2.3, 2.05, 0.3, 'paint', C2);                                              // clamshell
-  b.boxC(0, -0.05, 3.73, 0.05, 2.0, 0.05, 'dark', DK);
-  b.cyl(0, 0.58, 7.7, 0.32, 0.78, 8.3, 'paint', C1, H - 0.035, 0, 0, 12);                           // tail boom (thin end aft)
-  b.boxC(0, 1.85, 11.45, 0.18, 2.6, 1.35, 'paint', C1, -0.35);                                      // fin
-  b.boxC(0, 3.02, 11.85, 0.2, 0.32, 0.5, 'paint', 0x8f2a22, -0.35);                                 // red tip
-  b.boxC(0, 0.52, 10.85, 2.8, 0.08, 0.72, 'paint', C1);                                             // stabilizer
-  for (const sx of [-0.35, 0.35]) { b.cyl(sx, -1.6, -4.0, 0.05, 0.05, 0.7, 'dark', DK, 0, 0, 0, 6); b.cyl(sx, -1.92, -4.0, 0.25, 0.25, 0.18, 'dark', 0x161616, 0, 0, H, 12); }
-  b.sphere(0, -0.98, -1.2, 0.18, 'light', 0);                                                       // belly beacon
-  b.build(m, g);
-  const rotor = new THREE.Group(); rotor.position.set(0, 2.48, -0.3);
-  const rb = new Builder();
-  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; rb.add(new THREE.BoxGeometry(0.5, 0.07, 10.4), 'dark', 0x1d1f1c, mat4(Math.sin(a) * 5.3, 0, Math.cos(a) * 5.3, 0, a, 0)); }
-  rb.cyl(0, 0, 0, 0.45, 0.45, 0.32, 'dark', 0x2b2b2b, 0, 0, 0, 12);
-  rb.build(m, rotor);
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(10.6, 48).rotateX(-Math.PI / 2), m.blur); disc.position.y = 0.02; rotor.add(disc);
-  g.add(rotor);
-  const tail = new THREE.Group(); tail.position.set(-0.3, 2.35, 11.7);
-  const tb = new Builder();
-  for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; tb.add(new THREE.BoxGeometry(0.06, 1.9, 0.24), 'dark', 0x1d1f1c, mat4(0, Math.cos(a) * 0.95, Math.sin(a) * 0.95, a, 0, 0)); }
-  tb.build(m, tail);
-  g.add(tail);
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  g.userData = { rotor, tail };
-  return g;
-}
 // rope anchors (local): beam over the side door, and the clamshell sill
 const ANCH = [V(1.55, 0.95, -2.1), V(0, -1.05, 3.85)];
 const ROPE_MAT = new THREE.MeshStandardMaterial({ color: 0x2a2620, roughness: 0.95 });

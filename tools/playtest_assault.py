@@ -178,6 +178,37 @@ async def main():
                   return {{ pre, dead: v.dead, alive: v.pax.filter(r => r.h.alive).length, pos: [v.pos.x, v.pos.z].map(x => +x.toFixed(0)), cols: v.col.length }}; }})()""")
                 check(r['pre'] == n and r['dead'] and r['alive'] == 0, f"{rid} destroyed en route ({how}) kills all {n} aboard: {r}")
 
+            # The driver is one of the scheduled soldiers. The glazing must
+            # expose him to a rifle ray while the bonnet protects his legs.
+            for rid, n in [('truckW', 5), ('suvW', 3)]:
+                await ev("__begin(4);__sim(.4)")
+                await ev(SETUP)
+                r = await ev("""([id,n])=>{
+                  const v=__AS().send(id,n), h=v.cabDriver, crew=__AS().aliveN();
+                  __sim(.3);
+                  const origin=(x,y,z)=>new __THREE.Vector3(x,y,z).applyMatrix4(v.group.matrixWorld);
+                  const hit=(o,target)=>{
+                    const d=target.clone().sub(o).normalize(), man=h.rayTest(o,d,30);
+                    return man && !v.rayTest(o,d,man.t) ? man.part : null;
+                  };
+                  const p=origin(0,v.kind==='truck'?2.41:1.56,-9), head=hit(p,h.j[0]);
+                  const low=hit(origin(0,.34,-6),h.j[2]);
+                  const grips=v.pax[0].h===h && h.sit.driver && h.heldL.distanceTo(h.sit.barL)<.01 &&
+                    h.heldR.distanceTo(h.sit.barR)<.01;
+                  h.hurt(500,h.j[0].clone().sub(p).normalize(),'head',0,{bullet:true});
+                  __sim(.4);
+                  const braking=!h.alive && v.braking && v.v>0 && !v.cabDriver;
+                  __sim(8);
+                  const stopped=v.arrived && !v.dead && v.v===0 && v.s<v.L-20;
+                  const out=v.pax.filter(r=>r.h.alive && !r.h.sit && !r.h.noWeapon && r.ride.st==='done').length;
+                  const attached=h.j[2].distanceTo(v.pax[0].ride.ls.clone().applyMatrix4(v.group.matrixWorld))<.04;
+                  const boxes=v.col.slice();v.remove();
+                  const clean=!__G.humans.includes(h) && !__G.sleds.includes(v) && !boxes.some(b=>__G.boxes.includes(b));
+                  return {crew,head,low,grips,braking,stopped,out,attached,clean};
+                }""", [rid,n])
+                check(r['crew']==n and r['head']=='head' and not r['low'] and r['grips'] and r['braking']
+                      and r['stopped'] and r['out']==n-1 and r['attached'] and r['clean'], f"{rid} driver and emergency stop: {r}")
+
         if "2" in PART:
             # stress: a clean yard, all nine vehicles released at the same moment -> own lanes, never touching
             print("== stress: all nine at once", flush=True)

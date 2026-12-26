@@ -3,6 +3,7 @@
 import { THREE, G } from './core.js';
 import { PP } from './post.js';
 import { W } from './world.js';
+import { sledMesh } from './snowmobile.js';
 
 let badge, note, job, ready;
 const labels = {1:'矿井深处',3:'主井提升机',2:'运矿支线',5:'废弃雷达站',8:'北线 · 十四号道岔'};
@@ -102,6 +103,7 @@ function launch(r, vm, key) {
       // Adjacent track cells start behind the fog. Junction traffic and
       // the aircraft stay hidden until the signal, in the same chapter.
       if(W.root.visible)W.root.traverse(visit);
+      if (G.lvl === 2 || G.lvl === 5) sledMesh().traverse(visit);
       if(G.north?.zone==='rail'){
         scene.getObjectByName('north-junction')?.traverse(visit);
         for(const h of G.north.jumpers||[])h.av?.mesh.traverse(visit);

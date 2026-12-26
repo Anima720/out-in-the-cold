@@ -4,6 +4,7 @@
 import { THREE, G, V3, clamp, smooth, lerp, mulberry32 } from './core.js';
 import { Builder, mat4, canvasTex, TEX } from './geom.js';
 import { M } from './mats.js';
+import { rescueTruck as addRescueTruck } from './rescue-truck.js';
 import { beam, block, cable } from './industry.js';
 import { W } from './world.js';
 import { addBox } from './physics.js';
@@ -746,34 +747,7 @@ function warmWindow(b,x,y,z,w,h,ry=0){
 // have left the offside door ajar and a lit bunk and oxygen bottles inside.
 function rescueTruck(){
   const b=new Builder(),x=-2.38,z=-.93;
-  panel(b,x,.59,z-3.6,2.41,.43,6.96,ink);
-  panel(b,x,.86,z-2.41,2.96,.19,4.95,green);
-  panel(b,x,1.8,z-3.05,2.89,1.97,3.65,green);
-  panel(b,x,1.81,z-1.276,2.57,1.88,.078,ink);
   for(const a of sides){
-    const xx=x+1.41*a;
-    panel(b,xx,1.79,z-2.42,.147,1.96,4.85,green);
-    panel(b,xx+a*.081,1.65,z-2.44,.017,.19,4.68,ivory);
-    panel(b,xx+a*.093,1.65,z-2.44,.013,.097,4.68,safety);
-    panel(b,xx+a*.079,2.66,z-2.42,.05,.17,4.83,dark);
-    for(let j=0;j<4;j++){
-      const wz=z-.66-1.18*j;
-      warmWindow(b,xx+a*.085,2.15,wz,.91,.65,a*H);
-      panel(b,xx+a*.082,1.18,wz,.081,.64,.067,slate);
-    }
-    for(const dz of [-.95,-2.41,-5.84]){
-      const wx=x+1.28*a,wz=z+dz;
-      rod(b,wx,.61,wz,.606,.57,ink,0,H,22);
-      rod(b,wx+a*.293,.61,wz,.328,.069,green,0,H,16);
-      rod(b,wx+a*.34,.61,wz,.14,.096,dark,0,H);
-      for(let j=0;j<17;j++){
-        const angle=j*TAU/17;
-        panel(b,wx,.61+.602*Math.sin(angle),wz+.602*Math.cos(angle),.57,.134,.063,dark,-angle);
-        if(j%2===0)rod(b,wx+a*.334,.61+.235*Math.sin(angle),wz+.235*Math.cos(angle),.031,.033,slate,0,H,6);
-      }
-    }
-    panel(b,xx,2.73,z-2.35,.12,.11,4.93,slate);
-    panel(b,xx,1.82,z+.022,.131,1.86,.13,slate);
     panel(b,x+1.25*a,.76,z+.084,.32,.33,.154,ink);
     block(b,x+1.25*a,.766,z+.171,.246,.18,.036,'tail',snow);
     panel(b,x+1.25*a,.635,z+.171,.248,.052,.042,safety);
@@ -789,17 +763,6 @@ function rescueTruck(){
   for(let i=0;i<7;i++){
     const xx=x+range(-1.41,1.41);
     b.cyl(xx,2.78,z+.129,.025,.004,range(.08,.31),'ice',snow,0,0,0,6);
-  }
-  panel(b,x,1.61,z-5.91,2.73,2.16,1.96,green);
-  panel(b,x,1.41,z-7.17,2.54,1.12,.92,green);
-  cap(b,x,2.701,z-5.95,2.89,.131,2.04);
-  cap(b,x,2.015,z-7.26,2.61,.12,.93);
-  for(const a of sides){
-    panel(b,x+a*1.384,2.18,z-5.98,.086,.67,1.47,ink);
-    panel(b,x+a*1.403,1.51,z-6,.052,.59,1.61,slate);
-    panel(b,x+a*1.454,1.74,z-5.56,.067,.07,.31,ivory);
-    strut(b,[x+1.39*a,2.45,z-6.83],[x+1.91*a,2.34,z-6.75],.037,dark);
-    panel(b,x+1.92*a,2.19,z-6.75,.22,.42,.1,dark);
   }
   panel(b,x,.49,z+.159,3.19,.218,.32,slate);
   cap(b,x,.608,z+.161,3.16,.052,.32);
@@ -824,15 +787,22 @@ function rescueTruck(){
   panel(b,x-1.633,2.256,z+.686,1.12,.626,.056,dark,0,.944);
   panel(b,x-1.63,1.374,z+.698,.81,.075,.063,ivory,0,.944);
   // Rescue blankets pulled over the berth, webbing, straps and cylinders.
-  warmWindow(b,x-.687,2.174,z-1.208,1.17,.636);
-  for(const y of [1.08,1.86]){
+  panel(b,x-.687,2.246,z-1.206,1.134,.052,.078,slate);
+  for(const a of sides) {
+    const xx=x-.704+a*.534;
+    for(const dz of [-.16,-1.206])rod(b,xx,1.637,z+dz,.028,1.347,slate);
+    panel(b,xx,1.206,z-.696,.049,.052,1.157,slate);
+  }
+  for(const y of [1.301,2.031]){
     panel(b,x-.716,y,z-.696,1.09,.136,1.19,slate);
     b.boxC(x-.73,y+.122,z-.695,.938,.188,1.069,'coat',y<1.5?0x95522f:green,0,0,0,.032);
     for(const a of sides)panel(b,x-.72+a*.263,y+.126,z-.69,.065,.212,1.097,dark);
   }
   for(let j=0;j<2;j++){
-    rod(b,x-1.14+.234*j,1.59,z-.32,.102,.59,0x36727d);
-    rod(b,x-1.14+.234*j,1.924,z-.32,.037,.094,ivory);
+    const xx=x-1.117+.234*j;
+    rod(b,xx,1.732,z-.32,.102,.424,0x36727d);
+    rod(b,xx,1.961,z-.32,.037,.066,ivory);
+    for(const y of [1.603,1.851])rod(b,xx,y,z-.32,.109,.042,dark);
   }
   block(b,x-.676,2.596,z-.41,.711,.045,.172,'amber',snow);
   halo(x-.67,2.535,z-.411,0xffb554,1.47,.37);
@@ -843,7 +813,7 @@ function rescueTruck(){
   }
   collide(x,1.36,z-3.51,3.12,2.77,7.42);
   collide(x-1.82,1.46,z+.64,.81,2.37,1.14);
-  detail(b,1,87);
+  addRescueTruck(detail(b,1,87),x,z);
 }
 function washout(b){
   const x=2.48,z=-1.34,y=floorRidge(x,z);

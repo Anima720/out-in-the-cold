@@ -5,6 +5,7 @@ import { treeMeshes } from './trees.js';
 import { G, THREE, clamp, lerp, mulberry32 } from './core.js';
 import { Builder, mat4 } from './geom.js';
 import { M } from './mats.js';
+import { roadRig } from './motor-vehicles.js';
 import { addBox } from './physics.js';
 import { play } from './audio.js';
 import { W } from './world.js';
@@ -270,9 +271,10 @@ export function buildStation() {
   // --- yard cover
   const jeep = (cx, cz, ry) => {
     const c = Math.cos(ry), s = Math.sin(ry);
-    B.boxC(cx, 0.75, cz, 1.8, 0.9, 3.8, 'paint', 0x4d5640, 0, ry, 0);
-    B.boxC(cx - s * 0.5, 1.5, cz - c * 0.5, 1.7, 0.7, 1.6, 'paint', 0x47503b, 0, ry, 0);
-    for (const [ox, oz] of [[-0.85, -1.2], [0.85, -1.2], [-0.85, 1.2], [0.85, 1.2]]) B.cyl(cx + ox * c + oz * s, 0.38, cz - ox * s + oz * c, 0.38, 0.38, 0.28, 'dark', 0x1c1c1c, 0, ry, Math.PI / 2, 12);
+    const { group } = roadRig('jeep');
+    group.scale.set(.937, .953, .777);
+    group.position.set(cx, 0, cz); group.rotation.y = ry;
+    S.root.add(group);
     const hx = Math.abs(c) * 0.9 + Math.abs(s) * 1.9, hz = Math.abs(s) * 0.9 + Math.abs(c) * 1.9;
     S.cols.push([cx - hx, 0, cz - hz, cx + hx, 1.5, cz + hz, 'metal']);
     coverFor(cx, cz, Math.max(hx, hz), 2);

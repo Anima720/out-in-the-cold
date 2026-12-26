@@ -1,3 +1,4 @@
+import { buildHindHeli } from './rotorcraft.js';
 import { G, THREE, rr, clamp, damp, lerp, yawOf, angDiff, fwdYaw, smooth } from './core.js';
 import { Builder, TEX, mat4 } from './geom.js';
 import { M } from './mats.js';
@@ -95,28 +96,9 @@ export function updateRockets(dt) {
 }
 
 // ---------- snowmobiles ----------
-export function sledMesh() {
-  const b = new Builder();
-  const body = 0xd9dde0, trim = 0x2b2e31;
-  b.boxC(0, 0.55, 0.1, 0.95, 0.36, 2.2, 'paint', body);
-  b.boxC(0, 0.68, -0.85, 0.9, 0.34, 0.9, 'paint', body, 0.25);
-  b.boxC(0, 0.42, -1.25, 0.8, 0.2, 0.5, 'paint', 0x8a2a22, -0.4);
-  b.boxC(0, 0.96, -0.5, 0.75, 0.4, 0.05, 'glass', 0, -0.45);
-  b.boxC(0, 0.86, 0.45, 0.5, 0.16, 1.15, 'dark', 0x161616);
-  b.boxC(0, 0.3, 0.45, 0.6, 0.32, 1.9, 'dark', 0x1f2022);
-  for (let z = -0.4; z < 1.4; z += 0.18) b.boxC(0, 0.14, z, 0.62, 0.04, 0.06, 'dark', 0x111111);
-  for (const sx of [-0.45, 0.45]) {
-    b.boxC(sx, 0.06, -1.25, 0.12, 0.04, 1.3, 'dark', trim);
-    b.boxC(sx, 0.18, -1.95, 0.12, 0.04, 0.3, 'dark', trim, 0.7);
-    b.boxC(sx, 0.32, -1.2, 0.05, 0.4, 0.05, 'dark', trim, 0.2);
-    b.boxC(sx * 1.05, 0.42, 0.4, 0.12, 0.05, 1.2, 'dark', trim);
-  }
-  b.cyl(0, 1.04, -0.35, 0.015, 0.015, 0.62, 'dark', trim, 0, 0, Math.PI / 2, 6);
-  b.boxC(0, 0.72, -1.32, 0.3, 0.12, 0.05, 'light', 0);
-  const g = new THREE.Group();
-  b.build(mats(), g);
-  return g;
-}
+import { rideSled, sledMesh, sledSeat, sledSpray, wreckSled } from './snowmobile.js';
+import { enterLane, followLane } from './snowmobile-route.js';
+export { sledMesh };
 
 export class Sled {
   constructor(side, z, o = {}) {
@@ -132,6 +114,10 @@ export class Sled {
     this.driver.onDeath = onD;
     if (this.gunner) this.gunner.onDeath = () => { releaseToken(this); };
     this.snd = loop('sled', { pos: this.pos, vol: 0.9, ref: 7, rate: 1 });
+    enterLane(this);
+    rideSled(this, 0, 0);
+    this.group.position.copy(this.pos);
+    this.group.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
     this.syncRiders(0);
     G.sleds.push(this);
   }
@@ -140,12 +126,12 @@ export class Sled {
     this.group.updateMatrixWorld(true);
     const d = this.driver;
     if (d.alive) {
-      this.local(0, 0.98, 0.15, d.sit.seat); this.local(0.3, 1.06, -0.36, d.sit.barR); this.local(-0.3, 1.06, -0.36, d.sit.barL);
+      this.local(0, 0.98, 0.15, d.sit.seat); sledSeat(this.group, d);
       d.pos.copy(d.sit.seat).setY(d.sit.seat.y - 0.9); d.yaw = this.yaw; d.vel.copy(this.vel); d.aim.copy(fwdYaw(this.yaw, _v)); d.aimTarget = 0;
     }
     const g = this.gunner;
     if (g && g.alive) {
-      this.local(0, 1.08, 0.75, g.sit.seat);
+      this.local(0, 1.08, 0.75, g.sit.seat); sledSeat(this.group, g);
       g.pos.copy(g.sit.seat).setY(g.sit.seat.y - 0.9); g.vel.copy(this.vel);
       _v.subVectors(G.player.chest, g.sit.seat).normalize();
       g.aim.copy(_v); g.aimTarget = 1;
@@ -182,6 +168,7 @@ export class Sled {
     return false;
   }
   crash(violent) {
+    wreckSled(this.group, violent);
     if (this.dead) return;
     this.dead = true; this.deadT = 0; releaseToken(this);
     this.rollV = this.side * rr(4, 7) * (violent ? 1.4 : 1); this.pitchV = rr(-2, 2); this.vel.y = violent ? 6 : 2.5;
@@ -190,7 +177,6 @@ export class Sled {
     if (this.driver.alive) this.driver.die(_d, J.P, violent ? 14 : 7);
     if (this.gunner && this.gunner.alive) this.gunner.die(_d, J.P, violent ? 14 : 7);
     play('crash', { pos: this.pos, vol: 0.6, ref: 8 });
-    if (violent && G.bark) G.bark('RU_03', this.pos, true);
     if (G.onSledDown) G.onSledDown(this);
   }
   update(dt) {
@@ -200,18 +186,10 @@ export class Sled {
     if (!this.dead) {
       const desZ = clamp(P.pos.z + this.offs, -78, 50);
       this.vel.z = damp(this.vel.z, clamp((desZ - this.pos.z) * 0.7, -15, 9), 1.1, dt);
-      const desX = this.side * (this.lane + 2.4 * Math.sin(this.t * 0.45 + this.phase));
-      this.vel.x = damp(this.vel.x, (desX - this.pos.x) * 1.2, 2, dt);
-      this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt;
+      followLane(this, dt);
       const gx = this.vel.x, gz = this.vel.z - G.v;
       this.yaw = damp(this.yaw, Math.atan2(-gx, -gz), 6, dt);
-      this.pos.y = groundY(this.pos.x, this.pos.z) + Math.abs(Math.sin(this.t * 6.3 + this.phase)) * 0.06;
-      this.pitch = Math.sin(this.t * 3.1) * 0.03; this.roll = clamp(-this.vel.x * 0.04, -0.25, 0.25);
-      // snow spray
-      if (Math.random() < 0.7) {
-        this.local(rr(-0.3, 0.3), 0.1, 1.3, _v);
-        G.fx.alpha.spawn(_v.x, _v.y, _v.z, rr(-1, 1), rr(0.5, 2), rr(1, 3), { life: rr(0.5, 1), size: 0.3, grow: 4, c: [0.95, 0.96, 0.98], alpha: 0.5, drag: 1.5, wind: 1 });
-      }
+      rideSled(this, dt, Math.hypot(gx, gz));
       // gunner
       const g = this.gunner;
       if (g && g.alive && Math.abs(this.pos.z - P.pos.z) < 30) {
@@ -239,6 +217,7 @@ export class Sled {
     this.group.position.copy(this.pos);
     this.group.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
     this.syncRiders(dt);
+    sledSpray(this, dt, Math.hypot(this.vel.x, this.vel.z - G.v), 1);
     this.snd.setPos(this.pos);
     this.snd.setRate(this.dead ? 0.5 : 0.9 + Math.abs(this.vel.z) * 0.02);
     if (this.dead) this.snd.setVol(Math.max(0, 0.9 - this.deadT));
@@ -251,51 +230,7 @@ export class Sled {
 }
 
 // ---------- Mi-24 "Hind" ----------
-export function hindMesh() {
-  const m = mats();
-  const g = new THREE.Group();
-  const b = new Builder();
-  const camo = 0x59603f, camo2 = 0x7a6d4a, belly = 0x8a98a0, dk = 0x2c2f2b;
-  b.add(new THREE.CapsuleGeometry(1.1, 5.2, 4, 12), 'paint', camo, mat4(0, 0, -0.4, Math.PI / 2, 0, 0, 0.9, 1, 1.05));
-  b.add(new THREE.CapsuleGeometry(1.0, 4.4, 4, 12), 'paint', belly, mat4(0, -0.35, -0.3, Math.PI / 2, 0, 0, 0.82, 1, 0.75));
-  b.boxC(0.95, 0.2, 0.2, 0.06, 0.9, 3.4, 'paint', camo2);
-  b.boxC(-0.95, 0.2, 0.2, 0.06, 0.9, 3.4, 'paint', camo2);
-  b.cyl(0, -0.05, -4.3, 0.55, 0.88, 1.5, 'paint', camo, Math.PI / 2, 0, 0, 12);
-  b.sphere(0, -0.05, -5.05, 0.55, 'paint', camo, 1, 0.95, 0.9);
-  b.sphere(0, 0.45, -4.35, 0.62, 'glass', 0, 0.9, 0.8, 1.1);
-  b.sphere(0, 0.85, -3.0, 0.68, 'glass', 0, 0.9, 0.85, 1.2);
-  for (const sx of [-0.5, 0.5]) { b.cyl(sx, 1.2, -0.6, 0.42, 0.45, 3.4, 'paint', camo, Math.PI / 2, 0, 0, 10); b.cyl(sx, 1.2, -2.35, 0.36, 0.36, 0.12, 'dark', 0x1a1a1a, Math.PI / 2, 0, 0, 10); b.cyl(sx * 1.25, 1.1, 1.3, 0.25, 0.3, 0.6, 'dark', 0x222222, Math.PI / 2, 0.4 * Math.sign(sx), 0, 8); }
-  b.cyl(0, 1.75, -0.4, 0.22, 0.3, 0.7, 'dark', dk, 0, 0, 0, 10);
-  b.cyl(0, 0.55, 5.5, 0.28, 0.6, 6.0, 'paint', camo, Math.PI / 2, 0, 0, 10);
-  b.boxC(0, 1.55, 8.4, 0.14, 2.3, 1.2, 'paint', camo, -0.3);
-  b.boxC(0, 0.65, 7.8, 2.4, 0.08, 0.8, 'paint', camo);
-  for (const sx of [-1, 1]) {
-    b.boxC(sx * 2.0, -0.25, -0.3, 2.6, 0.14, 1.25, 'paint', camo, 0, 0, sx * 0.18);
-    b.cyl(sx * 1.55, -0.68, -0.4, 0.27, 0.27, 1.5, 'dark', 0x3a3d34, Math.PI / 2, 0, 0, 10);
-    b.cyl(sx * 2.55, -0.55, -0.35, 0.27, 0.27, 1.5, 'dark', 0x3a3d34, Math.PI / 2, 0, 0, 10);
-    b.cyl(sx * 1.55, -0.68, -1.16, 0.2, 0.2, 0.02, 'dark', 0x111111, Math.PI / 2, 0, 0, 10);
-    b.cyl(sx * 2.55, -0.55, -1.11, 0.2, 0.2, 0.02, 'dark', 0x111111, Math.PI / 2, 0, 0, 10);
-    b.boxC(sx * 3.3, -0.1, -0.3, 0.1, 0.9, 0.9, 'paint', camo);
-    b.cyl(sx * 3.35, -0.45, -0.3, 0.08, 0.08, 1.4, 'dark', 0x4a4a3a, Math.PI / 2, 0, 0, 6);
-  }
-  b.sphere(0, -0.65, -5.0, 0.3, 'dark', dk);
-  b.cyl(0, -0.72, -5.45, 0.04, 0.04, 0.8, 'dark', 0x111111, Math.PI / 2, 0, 0, 6);
-  b.build(m, g);
-  const rotor = new THREE.Group(); rotor.position.set(0, 2.05, -0.4);
-  const rb = new Builder();
-  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; rb.add(new THREE.BoxGeometry(0.45, 0.06, 8.4), 'dark', 0x1d1f1c, mat4(Math.sin(a) * 4.2, 0, Math.cos(a) * 4.2, 0, a, 0)); }
-  rb.cyl(0, 0, 0, 0.35, 0.35, 0.3, 'dark', 0x2b2b2b, 0, 0, 0, 10);
-  rb.build(m, rotor);
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(8.6, 40).rotateX(-Math.PI / 2), m.blur); disc.position.y = 0.02; rotor.add(disc);
-  g.add(rotor);
-  const tail = new THREE.Group(); tail.position.set(-0.22, 2.0, 8.8);
-  const tb = new Builder();
-  for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; tb.add(new THREE.BoxGeometry(0.06, 1.7, 0.22), 'dark', 0x1d1f1c, mat4(0, Math.cos(a) * 0.85, Math.sin(a) * 0.85, a, 0, 0)); }
-  tb.build(m, tail);
-  g.add(tail);
-  g.userData = { rotor, tail };
-  return g;
-}
+export function hindMesh() { return buildHindHeli(); }
 
 export class Hind {
   constructor() {

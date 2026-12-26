@@ -1,3 +1,4 @@
+import { buildRescueHeli, animateRescueHeli } from './rotorcraft.js';
 // Epilogue: "three months later · Dubai" code-driven cutscene, credits roll, post-credits scene.
 import { G, THREE, clamp, lerp, smooth, rr, mulberry32 } from './core.js';
 import { Builder } from './geom.js';
@@ -264,44 +265,17 @@ function buildSUV() {
 
 // ---------- post-credits: Nikolai's searchlight over the radar station ----------
 function buildHeli() {
-  const g = new THREE.Group(), b = new Builder(), K = 0x1b1e20;
-  b.boxC(0, 0, 0, 2.4, 2.3, 7.5, 'dark', K, 0, 0, 0, 0.6);                 // cabin
-  b.boxC(0, -0.3, -4.3, 1.9, 1.4, 1.8, 'dark', K, 0.25, 0, 0, 0.5);         // nose
-  b.boxC(0, 1.45, -0.6, 1.4, 0.7, 3.2, 'dark', K, 0, 0, 0, 0.2);            // engine housing
-  b.cyl(0, 0.55, 7.6, 0.55, 0.25, 8.5, 'dark', K, Math.PI / 2, 0, 0, 10);  // tail boom
-  b.boxC(0, 1.4, 11.6, 0.2, 2.2, 1.3, 'dark', K, -0.3, 0, 0, 0.05);         // fin
-  b.cyl(0, 2.0, -0.6, 0.18, 0.18, 0.7, 'dark', K);                          // mast
-  for (const sx of [-1, 1]) b.boxC(sx * 1.6, -0.6, 0.5, 0.9, 0.5, 2.4, 'dark', K, 0, 0, 0, 0.2); // fuel tanks
-  for (const sx of [-1, 1]) b.boxC(sx * 1.0, -1.45, -1.4, 0.1, 0.6, 0.1, 'dark', K);
-  b.build(M, g);
-  const blade = new THREE.MeshStandardMaterial({ color: 0x111314, roughness: 0.7, transparent: true, opacity: 0.55, depthWrite: false });
-  const rotor = new THREE.Group(); rotor.position.set(0, 2.4, -0.6); g.add(rotor);
-  for (let k = 0; k < 5; k++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.05, 10.5).translate(0, 0, 5.25), blade); m.rotation.y = k * Math.PI * 0.4; rotor.add(m); }
-  const tail = new THREE.Group(); tail.position.set(0.25, 1.4, 11.9); g.add(tail);
-  for (let k = 0; k < 3; k++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.7, 0.18), blade); m.rotation.x = k * Math.PI / 3; tail.add(m); }
-  const lamp = (c, x, y, z, r = 0.11) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(6) })); m.position.set(x, y, z); g.add(m); return m; };
-  lamp(0xff2010, -1.25, 0.2, -2.5); lamp(0x20ff40, 1.25, 0.2, -2.5);       // steady port/starboard
-  const beacon = lamp(0xff1a0a, 0, 1.95, 2.2, 0.16), tailW = lamp(0xffffff, 0, 1.2, 12.3, 0.09);
-  const bl = new THREE.PointLight(0xff2010, 0, 14, 1.6); bl.position.set(0, 2.3, 2.2); g.add(bl);
-  // searchlight under the nose: a real spotlight plus a soft additive cone so the beam reads through the snow
-  const spot = new THREE.SpotLight(0xe8f0ff, 900, 0, 0.13, 0.45, 1.2); spot.position.set(0, -1.1, -4.6); g.add(spot); G.scene.add(spot.target);
-  const cg = new THREE.ConeGeometry(Math.tan(0.13), 1, 28, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2);
-  const cone = new THREE.Mesh(cg, new THREE.ShaderMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: `varying vec3 vN; varying vec3 vV; varying float vZ;
-      void main(){vec4 p=modelViewMatrix*vec4(position,1.0);vN=normalize(normalMatrix*normal);vV=-p.xyz;vZ=position.z;gl_Position=projectionMatrix*p;}`,
-    fragmentShader: `varying vec3 vN; varying vec3 vV; varying float vZ;
-      void main(){float edge=pow(abs(dot(normalize(vN),normalize(vV))),.75);
-        float fade=smoothstep(.015,.13,vZ)*(1.0-smoothstep(.55,1.0,vZ));
-        gl_FragColor=vec4(.58,.7,.86,.085*edge*fade);}` }));
-  G.scene.add(cone);
-  G.scene.add(g); C.objs.push(g, cone, spot.target);
-  return { g, rotor, tail, beacon, tailW, bl, spot, cone };
+  const H=buildRescueHeli();
+  G.scene.add(H.g,H.cone,H.spot.target);
+  C.objs.push(H.g,H.cone,H.spot.target);
+  return H;
 }
 
 // ---------- line helper (subtitles + optional VO) ----------
 import { LINES as LN } from './speech-script.js';
 function line(id) {
-  const L = LN[id]; const vo = playVO(id, !!L[3]);
+  const L = LN[id]; const vo = playVO(id, !!L[3], C.humans?.[0]);
+  G.onLine?.(id);
   HUD.say(L[0], L[2], !!L[3]);
   C.lineEnd = C.t + (vo || Math.max(2.2, 0.8 + L[1].split(/\s+/).length * 0.38));
 }
@@ -364,6 +338,8 @@ function finish() {
 }
 
 export function playEpilogue(replay='') {
+  A.stopVoice?.();
+  for(const id of ['E_PRICE_01','E_NIKO_01','E_NIKO_02'])A.preloadVoice?.(id);
   saveLook();C.replay=!!replay;
   if(document.pointerLockElement)document.exitPointerLock();
   if(replay){
@@ -383,6 +359,7 @@ export function playEpilogue(replay='') {
   else if(replay==='credits')jumpTo(ROLL);
 }
 function jumpTo(target){
+  A.stopVoice?.();
   C.t=target; C.m0=A.ctx?A.ctx.currentTime+.03-target:null;C.lineEnd=0;
   HUD.hideBig();HUD.say(null);HUD.fade(1,0);
   C.shot=SHOTS.findIndex(s=>s.t>=target);
@@ -443,16 +420,12 @@ export function updateCine(rdt) {
     const H = C.heli, u = t - NIGHT;
     H.g.position.set(lerp(30, 18, smooth(u / 15)) + Math.sin(u * 0.7) * 0.6, 26 + Math.sin(u * 1.1) * 0.5, lerp(-34, -24, smooth(u / 15)));
     H.g.rotation.set(0.08, 2.3 - u * 0.012, Math.sin(u * 0.9) * 0.03);
-    H.rotor.rotation.y += rdt * 24; H.tail.rotation.x += rdt * 60;
-    const on = (u % 1.1) < 0.12; H.beacon.visible = on; H.bl.intensity = on ? 40 : 0; H.tailW.visible = (u % 1.6) < 0.1;
     if (C.heliSnd) C.heliSnd.setPos(H.g.position);
     // sweep: across the roof from the stairs, over the dish, then it stops on a spot beside the dish
     const k = smooth(clamp((u - 1) / 9, 0, 1));
     _v.set(lerp(9, -2.2, k) + Math.sin(u * 1.7) * lerp(1.6, 0.2, k), 4.4, lerp(-4, 1.6, k) + Math.cos(u * 1.3) * lerp(2.2, 0.3, k));
     if (u > 4.5 && u < 7.5) _v.lerp(_l.set(-3.5, 5.6, -0.5), Math.sin((u - 4.5) / 3 * Math.PI)); // lingers on the dish
-    H.g.updateMatrixWorld(true);
-    H.spot.target.position.copy(_v); H.spot.target.updateMatrixWorld();
-    H.spot.getWorldPosition(H.cone.position); H.cone.lookAt(_v); H.cone.scale.setScalar(H.cone.position.distanceTo(_v) * 1.05);
+    animateRescueHeli(H,u,_v);
     if (u < 8.5) { // wide from the snowfield south-west of the station
       cam.position.set(lerp(-36, -32, u / 8.5), 11, lerp(40, 36, u / 8.5));
       cam.lookAt(_l.set(lerp(4, 2, u / 8.5), 9, -6)); cam.fov = 46;

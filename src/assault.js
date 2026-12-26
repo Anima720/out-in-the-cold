@@ -10,13 +10,15 @@
 // part5.js call sites: assaultEvents(P5), sendJuggernauts(), updateAssault(dt, P5), clearAssault().
 import { G, THREE, rr, clamp, damp, lerp, smooth, angDiff } from './core.js';
 import { J } from './humans.js';
-import { explodeAt, sledMesh } from './vehicles.js';
+import { explodeAt } from './vehicles.js';
+import { sledMesh, rideSled, sledSeat, sledSpray } from './snowmobile.js';
+import { roadRig, rideRoad } from './motor-vehicles.js';
+import { darken, releaseRig } from './motor-kit.js';
+import { board, poseRoadPassenger, turnInSeat, throughGlass, holdCasualty } from './motor-riders.js';
 import { P } from './player.js';
 import { play, loop } from './audio.js';
 import { HUD } from './hud.js';
 import { ground5 } from './station.js';
-import { Builder } from './geom.js';
-import { M } from './mats.js';
 import { Raider, walk } from './raider.js';
 
 const _e = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3(), _c1 = new THREE.Vector3(), _c2 = new THREE.Vector3();
@@ -24,107 +26,13 @@ const _inv = new THREE.Matrix4(), _lo = new THREE.Vector3(), _ld = new THREE.Vec
 const HP = Math.PI / 2, TF = 1.7; // TF: truck bed floor (local y)
 const A = { veh: [], q: [], gap: 0, t: 0, juggs: [], jq: [], jt: 0, near: false, thOn: false, thLab: '', th: new THREE.Vector3() };
 
-let MT = null;
-function mats() {
-  if (!MT) MT = { ...M,
-    glass: new THREE.MeshStandardMaterial({ color: 0x10161b, roughness: 0.08, metalness: 0.85, envMapIntensity: 1.4 }),
-    tint: new THREE.MeshStandardMaterial({ color: 0x1b252c, roughness: 0.05, metalness: 0.6, envMapIntensity: 1.5, transparent: true, opacity: 0.5, depthWrite: false }),
-    rubber: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.92, metalness: 0, envMapIntensity: 0.25 }),
-    light: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xfff0c8, emissiveIntensity: 6 }) };
-  return MT;
-}
-const build = (b, g) => { for (const m of b.build(mats(), g)) if (m.material === MT.tint) m.castShadow = false; };
-
-// ---------- models (forward = -z) ----------
-// troop truck: cab, cargo bed with drop sides and benches, canvas tilt open at the rear, hinged tailgate
-function truckMesh() {
-  const g = new THREE.Group(), b = new Builder(), C = 0x4d5640, T = 0x6a6a4a, K = 0x26292a;
-  b.boxC(0, 0.85, 0, 2.2, 0.3, 7.2, 'dark', K);
-  b.boxC(0, 1.95, -2.35, 2.4, 1.5, 1.7, 'paint', C, 0, 0, 0, 0.08);
-  b.boxC(0, 2.3, -3.21, 2.1, 0.62, 0.05, 'glass', 0x10161b);
-  b.boxC(0, 1.45, -3.65, 2.0, 0.9, 1.1, 'paint', C, 0, 0, 0, 0.08);
-  b.boxC(0, 1.3, -4.22, 1.6, 0.6, 0.05, 'dark', 0x1a1a1a);
-  b.boxC(0, 0.95, -4.28, 2.3, 0.2, 0.12, 'dark', K);
-  for (const sx of [-1, 1]) {
-    b.boxC(sx * 1.205, 2.3, -2.5, 0.03, 0.55, 0.9, 'glass', 0x10161b);
-    b.boxC(sx * 0.7, 1.55, -4.25, 0.25, 0.18, 0.05, 'light', 0);
-    b.boxC(sx * 1.0, 1.15, 3.63, 0.2, 0.1, 0.04, 'paint', 0x8f2a22);
-    b.boxC(sx * 1.2, TF + 0.28, 1.25, 0.06, 0.56, 4.6, 'paint', C);                     // drop sides
-    b.boxC(sx * 1.235, 2.82, 1.25, 0.04, 1.12, 4.6, 'cloth', T);                         // canvas sides
-    b.boxC(sx * 0.95, TF + 0.39, 1.15, 0.4, 0.06, 4.0, 'wood', 0x6e5a42);                // benches (top TF+0.42)
-    for (const z of [-0.7, 1.15, 3.0]) b.boxC(sx * 0.95, TF + 0.18, z, 0.05, 0.36, 0.05, 'dark', K);
-  }
-  b.boxC(0, 1.35, 1.25, 2.45, 0.7, 4.6, 'paint', C, 0, 0, 0, 0.04);                       // bed (floor TF)
-  b.boxC(0, TF + 0.28, -1.02, 2.45, 0.56, 0.06, 'paint', C);                              // headboard
-  b.boxC(0, 2.83, -1.03, 2.5, 1.14, 0.04, 'cloth', T);
-  b.boxC(0, 3.4, 1.25, 2.52, 0.06, 4.62, 'cloth', T);                                     // canvas roof
-  for (const z of [-0.9, 0.55, 2.0, 3.45]) b.boxC(0, 3.35, z, 2.42, 0.05, 0.05, 'dark', K); // bows
-  b.cyl(0, 3.27, 3.48, 0.1, 0.1, 2.5, 'cloth', T, 0, 0, HP, 10);                         // rear flap, rolled up
-  b.boxC(0, 2.73, -2.35, 2.3, 0.06, 1.6, 'snow', 0xffffff);
-  b.boxC(0, 3.46, 1.25, 2.3, 0.06, 4.4, 'snow', 0xffffff);
-  for (const z of [-3.0, 0.7, 2.3]) for (const sx of [-1, 1]) { b.cyl(sx * 1.12, 0.55, z, 0.55, 0.55, 0.42, 'rubber', 0, 0, 0, HP, 14); b.cyl(sx * 1.335, 0.55, z, 0.28, 0.28, 0.02, 'dark', 0x3a3d33, 0, 0, HP, 10); }
-  build(b, g);
-  const gate = new THREE.Group(); gate.position.set(0, TF, 3.55); g.add(gate);
-  const tb = new Builder(); tb.boxC(0, 0.28, 0.03, 2.45, 0.56, 0.06, 'paint', C);
-  for (const sx of [-1, 1]) tb.boxC(sx * 0.95, 0.42, 0.07, 0.1, 0.08, 0.04, 'dark', K);
-  build(tb, gate);
-  g.userData.gate = gate;
-  return g;
-}
-// four-door SUV (UAZ Patriot-like): tinted glass, seats inside, four doors hinged at their front edges
-function suvMesh() {
-  const g = new THREE.Group(), b = new Builder(), C = 0x3b4048, K = 0x1b1c1e;
-  b.boxC(0, 0.38, 0, 1.86, 0.1, 4.6, 'dark', 0x202224);
-  b.boxC(0, 0.8, -1.72, 1.94, 0.76, 1.4, 'paint', C, 0, 0, 0, 0.06);
-  b.boxC(0, 0.8, 1.72, 1.94, 0.76, 1.0, 'paint', C, 0, 0, 0, 0.06);
-  for (const sx of [-1, 1]) {
-    b.boxC(sx * 0.95, 0.8, -0.82, 0.06, 0.76, 0.42, 'paint', C);
-    b.boxC(sx * 0.95, 0.41, 0.3, 0.07, 0.12, 1.84, 'dark', K);
-    b.boxC(sx * 0.93, 1.49, -0.81, 0.07, 0.75, 0.07, 'paint', C, 0.55);
-    b.boxC(sx * 0.94, 1.5, 0.385, 0.07, 0.66, 0.09, 'paint', C);
-    b.boxC(sx * 0.94, 1.5, 1.22, 0.07, 0.66, 0.08, 'paint', C);
-    b.boxC(sx * 0.94, 1.5, 2.17, 0.08, 0.66, 0.1, 'paint', C);
-    b.boxC(sx * 0.955, 1.49, 1.7, 0.03, 0.58, 0.88, 'tint', 0);
-    for (const z of [-1.55, 1.5]) { b.cyl(sx * 0.86, 0.38, z, 0.38, 0.38, 0.28, 'rubber', 0, 0, 0, HP, 14); b.cyl(sx * 1.005, 0.38, z, 0.2, 0.2, 0.02, 'dark', 0x55585b, 0, 0, HP, 10); b.boxC(sx * 0.99, 0.84, z, 0.07, 0.08, 0.98, 'poly', 0); }
-    b.boxC(sx * 0.72, 0.95, -2.43, 0.28, 0.15, 0.04, 'light', 0);
-    b.boxC(sx * 0.8, 0.98, 2.23, 0.16, 0.2, 0.03, 'paint', 0x8f2a22);
-    b.boxC(sx * 0.75, 1.93, 0.8, 0.05, 0.05, 2.6, 'dark', K);
-    b.boxC(sx * 0.42, 0.74, -0.08, 0.5, 0.13, 0.5, 'poly', 0); b.boxC(sx * 0.42, 1.08, 0.24, 0.5, 0.62, 0.11, 'poly', 0, -0.15);
-  }
-  b.boxC(0, 1.49, -0.81, 1.78, 0.74, 0.03, 'tint', 0, 0.55);
-  b.boxC(0, 1.84, 0.78, 1.92, 0.08, 2.96, 'paint', C, 0, 0, 0, 0.03);
-  b.boxC(0, 1.895, 0.78, 1.7, 0.035, 2.7, 'snow', 0xffffff);
-  b.boxC(0, 1.49, 2.2, 1.8, 0.58, 0.03, 'tint', 0);
-  b.boxC(0, 0.86, -2.43, 1.3, 0.34, 0.04, 'dark', K);
-  b.boxC(0, 0.52, -2.5, 2.0, 0.2, 0.14, 'poly', 0); b.boxC(0, 0.52, 2.3, 2.0, 0.2, 0.14, 'poly', 0);
-  b.cyl(0, 1.0, 2.36, 0.36, 0.36, 0.22, 'rubber', 0, HP, 0, 0, 14);
-  b.boxC(0, 1.05, -0.92, 1.78, 0.22, 0.26, 'dark', K);
-  b.cyl(-0.42, 1.12, -0.66, 0.17, 0.17, 0.035, 'poly', 0, 1.15, 0, 0, 12);
-  b.boxC(0, 0.74, 0.86, 1.62, 0.13, 0.5, 'poly', 0); b.boxC(0, 1.08, 1.17, 1.62, 0.6, 0.11, 'poly', 0, -0.15);
-  build(b, g);
-  const doors = []; // FL, FR, RL, RR (same order as the SUV seats)
-  for (const [sx, z0, len] of [[-1, -0.6, 0.95], [1, -0.6, 0.95], [-1, 0.43, 0.77], [1, 0.43, 0.77]]) {
-    const dg = new THREE.Group(); dg.position.set(sx * 0.955, 0, z0); g.add(dg);
-    const db = new Builder();
-    db.boxC(0, 0.79, len / 2, 0.06, 0.74, len, 'paint', C, 0, 0, 0, 0.02);
-    db.boxC(0, 1.49, len / 2, 0.025, 0.58, len - 0.1, 'tint', 0);
-    db.boxC(0, 1.81, len / 2, 0.05, 0.05, len, 'paint', C);
-    db.boxC(0, 1.49, len - 0.03, 0.05, 0.62, 0.05, 'paint', C);
-    db.boxC(sx * 0.035, 1.02, len - 0.2, 0.025, 0.035, 0.14, 'dark', 0x111111);
-    db.boxC(-sx * 0.035, 0.84, len / 2, 0.02, 0.5, len - 0.14, 'poly', 0);                // inner trim
-    build(db, dg);
-    doors.push({ g: dg, sx, t0: Infinity, snd: false });
-  }
-  g.userData.doors = doors;
-  return g;
-}
 
 // ---------- kinds, seats, routes ----------
 // seat: [x, y, z (pelvis, local), facing (yaw offset), driver]
 const KIND = {
   truck: { hp: 2800, armor: 0.25, v: 11, brake: 3, hl: 2.2, hw: 1.1, ax: 1.5, r: 6, box: [-1.25, 1.25, 0.2, 3.45, -4.3, 3.62], boom: [2.4, 9], snd: ['train', 0.5, 0.7],
-    seats: [[0.9, 2.2, 2.75, HP], [-0.9, 2.2, 2.75, -HP], [0.9, 2.2, 1.65, HP], [-0.9, 2.2, 1.65, -HP], [0.9, 2.2, 0.55, HP], [-0.9, 2.2, 0.55, -HP]] },
-  suv: { hp: 1600, armor: 0.35, v: 13, brake: 4.5, hl: 1.5, hw: 0.85, ax: 1.5, r: 3.4, box: [-1.0, 1.0, 0.2, 1.9, -2.5, 2.42], boom: [1.9, 7.5], snd: ['train', 0.4, 1.2], bars: [[-0.58, 1.12, -0.6], [-0.26, 1.12, -0.6]],
+    seats: [[-.566, 1.71, -2.124, 0, 1], [0.9, 2.2, 2.75, HP], [-0.9, 2.2, 2.75, -HP], [0.9, 2.2, 1.65, HP], [-0.9, 2.2, 0.55, -HP], [0.9, 2.2, 0.55, HP], [-0.9, 2.2, 1.65, -HP]] },
+  suv: { hp: 1600, armor: 0.35, v: 13, brake: 4.5, hl: 1.5, hw: 0.85, ax: 1.5, r: 3.4, box: [-1.0, 1.0, 0.2, 1.9, -2.5, 2.42], boom: [1.9, 7.5], snd: ['train', 0.4, 1.2],
     seats: [[-0.42, 0.88, -0.08, 0, 1], [0.42, 0.88, -0.08, 0], [-0.42, 0.88, 0.86, 0], [0.42, 0.88, 0.86, 0]] },
   sled: { hp: 520, armor: 0.65, v: 17, brake: 6, hl: 1.0, hw: 0.4, ax: 0.5, r: 2.4, box: [-0.6, 0.6, 0.2, 1.3, -1.6, 1.4], boom: [1.4, 6], snd: ['sled', 0.8, 1.1], bars: [[-0.3, 1.06, -0.36], [0.3, 1.06, -0.36]],
     seats: [[0, 0.98, 0.14, 0, 1], [0, 1.05, 0.78, 0]] },
@@ -159,8 +67,10 @@ class Charger {
     this.pos = new THREE.Vector3(); this.tan = new THREE.Vector3(0, 0, -1); this.yaw = 0; this.pitch = 0; this.roll = 0; this.bob = rr(0, 6);
     this.hp = k.hp; this.armor = k.armor; this.dead = false; this.arrived = false; this.removed = false; this.at = 0; this.col = []; this.pax = [];
     this.driver = null; this.gunner = null; this.toast = o.toast || null;
-    this.group = kind === 'truck' ? truckMesh() : kind === 'suv' ? suvMesh() : sledMesh(); G.scene.add(this.group);
-    this.gate = this.group.userData.gate || null; this.doors = this.group.userData.doors || null;
+    this.cabDriver = null; this.braking = false;
+    this.rig = kind === 'sled' ? null : roadRig(kind);
+    this.group = this.rig?.group || sledMesh(); G.scene.add(this.group);
+    this.gate = this.rig?.gate; this.doors = this.rig?.doors;
     this.snd = loop(k.snd[0], { pos: this.pos, vol: k.snd[1], ref: 8, rate: k.snd[2] });
     this.pose(0);
     const n = Math.min(o.troops || 0, k.seats.length), S = k.seats;
@@ -177,22 +87,25 @@ class Charger {
     const ax = this.k.ax; this.pos.x = _a.x - Math.sin(this.yaw) * ax; this.pos.z = _a.z - Math.cos(this.yaw) * ax; this.ground(dt); // body ahead of the tracked rear axle
   }
   ground(dt) {
+    if (this.kind === 'sled') return rideSled(this, dt, this.v);
     const hl = this.k.hl, hw = this.k.hw, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     const fy = ground5(this.pos.x - sy * hl, this.pos.z - cy * hl), by = ground5(this.pos.x + sy * hl, this.pos.z + cy * hl), pt = Math.atan2(fy - by, 2 * hl);
     const ry = ground5(this.pos.x + cy * hw, this.pos.z - sy * hw), ly = ground5(this.pos.x - cy * hw, this.pos.z + sy * hw), rl = Math.atan2(ry - ly, 2 * hw);
     this.pos.y = (fy + by + ry + ly) / 4; this.pitch = dt > 0 ? damp(this.pitch, pt, 6, dt) : pt; this.roll = dt > 0 ? damp(this.roll, rl, 6, dt) : rl;
-    if (this.kind === 'sled' && dt > 0 && !this.arrived) this.pos.y += Math.abs(Math.sin((this.bob += dt * 6.3))) * 0.05;
+    rideRoad(this, dt, ground5);
   }
   place() {
     const g = this.group;
-    g.position.copy(this.pos); g.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ'); g.updateMatrixWorld(true);
-    const m = g.matrixWorld, B = this.k.bars;
+    g.position.copy(this.pos); g.rotation.set(this.pitch, this.yaw, this.roll + (this.rig?.tilt || 0), 'YXZ'); g.updateMatrixWorld(true);
+    const m = g.matrixWorld;
     for (let i = 0; i < this.pax.length; i++) {
       const r = this.pax[i], d = r.ride, h = r.h;
-      if (d.st !== 'ride' || !h.alive) continue;
+      if (!h.alive) { holdCasualty(r, m); continue; }
+      if (d.st !== 'ride') continue;
       h.sit.seat.copy(d.ls).applyMatrix4(m); h.pos.copy(h.sit.seat); h.pos.y -= 0.9;
       h.yaw = this.yaw + d.ly; aimFwd(h); h.aimTarget = 0; h.crouchT = 0;
-      if (d.drv && B) { h.sit.barL.set(B[0][0], B[0][1], B[0][2]).applyMatrix4(m); h.sit.barR.set(B[1][0], B[1][1], B[1][2]).applyMatrix4(m); }
+      if (this.kind === 'sled') sledSeat(g, h);
+      else poseRoadPassenger(this, r, m);
     }
   }
   update(dt) {
@@ -214,12 +127,13 @@ class Charger {
       const dx = o.pos.x - this.pos.x, dz = o.pos.z - this.pos.z;
       if (dx * tx + dz * tz > 0 && dx * dx + dz * dz < 256 && Math.abs(dx * tz - dz * tx) < 3.5) vt = Math.min(vt, o.v * 0.85);
     }
-    this.v = damp(this.v, vt, vt < this.v ? 3.5 : 1.2, dt);
-    this.s += Math.max(0.5, this.v) * dt;
+    this.v = this.braking ? Math.max(0, this.v - dt * 6.1) : damp(this.v, vt, vt < this.v ? 3.5 : 1.2, dt);
+    this.s += (this.braking ? this.v : Math.max(.5, this.v)) * dt;
     if (this.s >= this.L) { this.s = this.L; this.arrive(); return; }
+    if (this.braking && !this.v) { this.arrive(true); return; }
     this.pose(dt); this.place();
     this.snd.setPos(this.pos); this.snd.setRate(k.snd[2] * (0.75 + (0.35 * this.v) / this.vmax));
-    if (this.kind === 'sled' && Math.random() < 0.5) G.fx.alpha.spawn(this.pos.x, this.pos.y + 0.2, this.pos.z, rr(-1, 1), rr(0.5, 1.5), rr(-1, 1), { life: 0.9, size: 0.5, grow: 2.5, c: [0.95, 0.97, 1], alpha: 0.4, wind: 0.5 });
+    if (this.kind === 'sled') sledSpray(this, dt, this.v);
     if (this.toast && this.L - this.s < 55) { HUD.toast?.(this.toast); this.toast = null; }
     // running over the player
     if (P.alive && this.v > 3 && Math.abs(P.pos.x - this.pos.x) + Math.abs(P.pos.z - this.pos.z) < 6) {
@@ -228,11 +142,14 @@ class Charger {
       if (_lo.x > b[0] - 0.35 && _lo.x < b[1] + 0.35 && _lo.z > b[4] - 0.35 && _lo.z < b[5] + 0.35 && _lo.y > -1 && _lo.y < 1.5) { P.damage(this.kind === 'truck' ? 80 : this.kind === 'suv' ? 60 : 45, this.pos); P.addShake(0.8); }
     }
   }
-  arrive() {
+  arrive(emergency = false) {
     this.arrived = true; this.v = 0; this.at = 0;
-    const p = this.R.pts, n = p.length;
-    this.yaw = Math.atan2(-(p[n - 1][0] - p[n - 2][0]), -(p[n - 1][1] - p[n - 2][1]));
-    this.pos.x = p[n - 1][0] - Math.sin(this.yaw) * this.k.ax; this.pos.z = p[n - 1][1] - Math.cos(this.yaw) * this.k.ax; this.ground(0);
+    if (emergency) this.pose(0);
+    else {
+      const p = this.R.pts, n = p.length;
+      this.yaw = Math.atan2(-(p[n - 1][0] - p[n - 2][0]), -(p[n - 1][1] - p[n - 2][1]));
+      this.pos.x = p[n - 1][0] - Math.sin(this.yaw) * this.k.ax; this.pos.z = p[n - 1][1] - Math.cos(this.yaw) * this.k.ax; this.ground(0);
+    }
     this.place();
     this.snd.setPos(this.pos); this.snd.setVol(this.k.snd[1] * 0.3); this.snd.setRate(this.k.snd[2] * 0.5);
     if (this.kind !== 'sled') this.footprint(false);
@@ -242,6 +159,7 @@ class Charger {
   // tailgate / doors after parking; the engine idles a few seconds, then dies
   parked() {
     const t = this.at;
+    for (const r of this.pax) if (r.ride.belt) holdCasualty(r, this.group.matrixWorld);
     if (this.gate) {
       const u = clamp((t - 0.25) / 0.42, 0, 1), w = clamp((t - 0.67) / 0.45, 0, 1);
       this.gate.rotation.x = 2.6 * u * u - 0.22 * Math.sin(w * Math.PI) * (1 - w);
@@ -259,8 +177,18 @@ class Charger {
   // SUVs full height when parked, only the floor pan for a burnt-out wreck (bodies inside rest on it)
   footprint(wreck) {
     const y = this.pos.y;
-    if (this.kind === 'truck') { this.addBox(-1.25, 1.25, -4.3, 3.62, y - 0.4, y + TF); this.addBox(-1.2, 1.2, -3.25, -1.45, y + TF, y + 2.75); }
-    else this.addBox(-1.0, 1.0, -2.5, 2.42, y - 0.4, y + (wreck ? 0.45 : 1.85));
+    if (this.kind === 'truck') {
+      this.addBox(-1.25, 1.25, -1.45, 3.62, y - .4, y + TF);
+      this.addBox(-1.21, 1.21, -4.3, -1.45, y - .4, y + (wreck ? 1.21 : TF));
+      if (!wreck) this.addBox(-1.2, 1.2, -3.25, -1.45, y + TF, y + 2.75);
+    } else this.addBox(-1, 1, -2.5, 2.42, y - .4, y + (wreck ? .45 : 1.85));
+  }
+  clearFootprint() {
+    for (const b of this.col) {
+      b.enabled = false;
+      const i = G.boxes.indexOf(b); if (i >= 0) G.boxes.splice(i, 1);
+    }
+    this.col.length = 0;
   }
   addBox(x0, x1, z0, z1, y0, y1) { // axis-aligned parking -> one exact box; a wreck at an angle -> a staircase of slices
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw), n = Math.abs(Math.sin(2 * this.yaw)) < 0.03 ? 1 : Math.ceil(z1 - z0);
@@ -281,14 +209,16 @@ class Charger {
     const c = _e.set(0, 1.2, 0).applyMatrix4(this.group.matrixWorld).clone();
     for (const r of this.pax) { // everybody still aboard dies with it
       const h = r.h, st = r.ride.st;
+      if (r.ride.belt) { r.ride.belt = null; if (h.rag) h.rag.asleep = false; }
       if (!h.alive || !(st === 'ride' || st === 'stand' || st === 'walk' || st === 'turn')) continue;
       _d.subVectors(h.j[J.P], c).setY(0); if (_d.lengthSq() < 1e-4) _d.set(rr(-1, 1), 0, rr(-1, 1));
       _d.normalize(); _d.y = 1.3; h.die(_d.normalize(), J.P, 8);
     }
     explodeAt(c, this.k.boom[0], this.k.boom[1], 80);
-    if (!this.arrived && this.kind !== 'sled') this.footprint(true);
-    this.arrived = true; this.driver = null;
-    this.group.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.25); if (o.material.emissive) o.material.emissiveIntensity = 0; } });
+    if (this.kind !== 'sled') { this.clearFootprint(); this.footprint(true); }
+    this.arrived = true; this.driver = this.cabDriver = null;
+    if (this.rig) darken(this.rig);
+    else this.group.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.25); if (o.material.emissive) o.material.emissiveIntensity = 0; } });
     G.p5Vehicle?.(this);
   }
   hurt(dmg) { if (this.dead) return false; this.hp -= dmg; if (this.hp <= 0) { this.wreck(); return true; } return false; }
@@ -306,12 +236,18 @@ class Charger {
       let p = (lo - oo) / dd, q = (hi - oo) / dd; if (p > q) { const t = p; p = q; q = t; }
       t0 = Math.max(t0, p); t1 = Math.min(t1, q); if (t0 > t1) return null;
     }
+    if (this.cabDriver && throughGlass(this, o, d, _lo, _ld, t0, max)) return null;
     return { t: t0, mat: 'metal', normal: new THREE.Vector3().copy(d).negate() };
   }
   remove() {
     if (this.removed) return;
     this.removed = true; G.scene.remove(this.group); this.snd.stop();
-    for (const r of this.pax) if (r.ride.st !== 'done') { r.h.remove(); const i = G.enemies.indexOf(r); if (i >= 0) G.enemies.splice(i, 1); }
+    releaseRig(this.rig); this.cabDriver = null;
+    this.clearFootprint();
+    for (const r of this.pax) if (r.ride.st !== 'done') {
+      if (!r.h.removed) r.h.remove();
+      const i = G.enemies.indexOf(r); if (i >= 0) G.enemies.splice(i, 1);
+    }
     let i = G.sleds.indexOf(this); if (i >= 0) G.sleds.splice(i, 1);
     i = A.veh.indexOf(this); if (i >= 0) A.veh.splice(i, 1);
   }
@@ -327,11 +263,14 @@ function addPax(v, seat, ord, jugg, door) {
   const r = new Raider(v.pos.x, v.pos.z, { maxTier: 2, jugg });
   r.freeSpot(); r.path.length = 0; r.active = v.kind === 'sled'; // teammates only shoot at riders they can actually see
   const h = r.h; h.noCrowd = true; if (v.kind === 'sled') h.hp = 70;
-  h.sit = { seat: new THREE.Vector3(), driver: !!seat[4], barL: new THREE.Vector3(), barR: new THREE.Vector3() };
-  const go = v.kind === 'truck' ? 0.6 + ord * 0.7 + (jugg ? 0.4 : 0) : v.kind === 'suv' ? 0.35 + ord * 0.25 : 0.12 + ord * 0.3;
+  const go = v.kind === 'truck' ? (seat[4] ? .72 : .6 + ord * .7 + (jugg ? .4 : 0)) : v.kind === 'suv' ? .35 + ord * .25 : .12 + ord * .3;
   r.ride = { v, ls: new THREE.Vector3(seat[0], seat[1], seat[2]), ly: seat[3], sx: seat[0] ? Math.sign(seat[0]) : ord ? 1 : -1, drv: !!seat[4], ord, go,
     st: 'ride', t: 0, T: 0, vy: 0, lift: 0, dip: 0, legs: false, yaw1: 0, from: new THREE.Vector3(), to: new THREE.Vector3() };
-  if (v.doors) v.doors[door].t0 = go - 0.22;
+  if (v.kind === 'sled') h.sit = { seat: new THREE.Vector3(), driver: !!seat[4], barL: new THREE.Vector3(), barR: new THREE.Vector3() };
+  else {
+    board(v, r);
+    if (v.kind === 'suv' || r.ride.drv) v.doors[door].t0 = go - .22;
+  }
   r.update = (dt) => paxStep(r, dt);
   if (v.kind === 'sled' && r.ride.drv) { v.driver = h; const od = h.onDeath; h.onDeath = (p) => { od(p); if (!v.dead && !v.arrived) v.wreck(); }; }
   v.pax.push(r);
@@ -344,8 +283,8 @@ function paxStep(r, dt) {
   if (d.st === 'ride') {
     if (!v.arrived || v.dead || v.at < d.go) return;
     d.t = 0;
-    if (v.kind === 'suv') d.st = 'turn';
-    else if (v.kind === 'truck') { d.st = 'stand'; unseat(h, 1); h.pos.set(d.sx * 0.78, TF, d.ls.z).applyMatrix4(m); }
+    if (v.kind === 'suv' || v.kind === 'truck' && d.drv) d.st = 'turn';
+    else if (v.kind === 'truck') { d.st = 'stand'; unseat(h, 1); h.crouchT = .37; h.pos.set(d.sx * 0.78, TF, d.ls.z).applyMatrix4(m); }
     else { // snowmobile: swing a leg over and hop off to the side
       unseat(h, 0.95); d.from.set(d.sx * 0.28, 0.4, d.ls.z).applyMatrix4(m); h.pos.copy(d.from);
       d.to.set(d.sx * 1.25, 0, d.ls.z + 0.15).applyMatrix4(m); d.to.y = ground5(d.to.x, d.to.z);
@@ -373,15 +312,18 @@ function paxStep(r, dt) {
       h.vel.set((dx / dd) * sp, 0, (dz / dd) * sp);
       break;
     }
-    case 'turn': { // SUV: swing round on the seat toward the open door, then step out
-      const u = smooth(d.t / 0.32);
-      h.sit.seat.set(lerp(d.ls.x, d.sx * 0.6, u), d.ls.y, d.ls.z + 0.06 * u).applyMatrix4(m); h.pos.copy(h.sit.seat); h.pos.y -= 0.9;
-      h.yaw = v.yaw + d.ly + angDiff(d.ly, -d.sx * HP) * u; aimFwd(h);
-      if (d.t >= 0.32) {
-        unseat(h, 0.95); d.from.set(d.sx * 0.62, 0.3, d.ls.z + 0.06).applyMatrix4(m); h.pos.copy(d.from);
-        d.to.set(d.sx * 1.62, 0, d.ls.z + 0.22).applyMatrix4(m); d.to.y = ground5(d.to.x, d.to.z);
-        d.T = 0.55; d.lift = 0.08; d.dip = 0; d.legs = true; d.yaw1 = v.yaw - d.sx * HP; d.st = 'jump'; d.t = 0; h.crouchT = 0.5;
-      }
+    case 'turn': { // release the wheel and plant one boot on the running board
+      if (!turnInSeat(v, h, d, m, d.t)) break;
+      const truck = v.kind === 'truck';
+      h.grips = null; unseat(h, .97);
+      if (v.cabDriver === h) v.cabDriver = null;
+      d.from.set(d.sx * (truck ? 1.02 : .767), truck ? 1.043 : .239, d.ls.z + .068).applyMatrix4(m);
+      h.pos.copy(d.from);
+      d.to.set(d.sx * (truck ? 2.102 : 1.69), 0, d.ls.z + .233).applyMatrix4(m);
+      d.to.y = ground5(d.to.x, d.to.z);
+      d.T = truck ? .638 : .516; d.lift = truck ? .045 : .066;
+      d.dip = truck ? .52 : .15; d.legs = true; d.yaw1 = v.yaw - d.sx * HP;
+      d.st = 'jump'; d.t = 0; h.crouchT = .55;
       break;
     }
     case 'jump': {
@@ -392,6 +334,7 @@ function paxStep(r, dt) {
       if (d.legs) h.vel.set((d.to.x - d.from.x) / d.T, 0, (d.to.z - d.from.z) / d.T); else { h.vel.set(0, 0, 0); h.firstPose = true; } // feet stay under him in the air
       if (u >= 1) {
         h.pos.copy(d.to); h.vel.set(0, 0, 0); d.st = 'land'; d.t = 0; h.crouchT = d.dip;
+        h.noWeapon = false;
         if (d.dip) play(d.lift < 0 ? 'thud' : 'step_snow', { pos: h.pos, vol: r.jugg ? 0.9 : 0.35, ref: 4, rate: r.jugg ? 0.7 : 1 });
         if (r.jugg) P.addShake(clamp(0.45 - h.pos.distanceTo(P.pos) / 30, 0, 0.4));
       }
@@ -407,7 +350,7 @@ function paxStep(r, dt) {
 export function handover(r) {
   const h = r.h, d = r.ride;
   d.st = 'done'; delete r.update;
-  h.noCrowd = false; h.sit = null; h.vel.set(0, 0, 0); h.crouchT = 0; h.grounded = true; h.pos.y = ground5(h.pos.x, h.pos.z);
+  h.noCrowd = false; h.sit = h.grips = null; h.noWeapon = false; h.vel.set(0, 0, 0); h.crouchT = 0; h.grounded = true; h.pos.y = ground5(h.pos.x, h.pos.z);
   r.active = true; r.t = rr(0.2, 0.6); r.losT = 0; r.hiddenT = 0; r.chk = 1; r.lastD = 1e9; r.detour = 0;
   r.tier = 2; r.pickNext();
   if (d.drv && d.v.driver === h) d.v.driver = null;
