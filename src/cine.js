@@ -299,11 +299,7 @@ function buildHeli() {
 }
 
 // ---------- line helper (subtitles + optional VO) ----------
-const LN = {
-  E_PRICE_01: ['PRICE', "This one's for Metal.", '这一枪，替 Metal 打。'],
-  E_NIKO_01: ['NIKOLAI', 'Price, I am over the station. Three bodies…', '普莱斯，我到雷达站上空了。三具遗体……', true],
-  E_NIKO_02: ['NIKOLAI', '…No. Wait. I have a signal. Faint.', '……不，等等。发现微弱信号。', true],
-};
+import { LINES as LN } from './speech-script.js';
 function line(id) {
   const L = LN[id]; const vo = playVO(id, !!L[3]);
   HUD.say(L[0], L[2], !!L[3]);

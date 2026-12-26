@@ -23,10 +23,11 @@ window.requestAnimationFrame=fn=>raf(t=>{
   }
   fn(t);
   if(!window.__bench||window.__frames!==frame+1)return;
-  const r=__G.renderer, info=r.info;
+  const r=__G.renderer, info=r.info, target=__G.sceneTarget||r.domElement;
   __times.push({n:frame,t:t0,raf:t,cpu:performance.now()-t0,ms:performance.now(),ts:__G.t,
     calls:info.render.calls,tris:info.render.triangles,geos:info.memory.geometries,
-    tex:info.memory.textures,programs:info.programs?.length,w:r.domElement.width,h:r.domElement.height,
+    tex:info.memory.textures,programs:info.programs?.length,w:target.width,h:target.height,
+    displayW:r.domElement.width,displayH:r.domElement.height,
     scale:window.__dyn?.s,phase:window.__G.north?.phase||window.__D?.phase,alive:__G.enemies.filter(e=>e.h.alive).length});
 });
 addEventListener('DOMContentLoaded',()=>{__mark('DOM');
@@ -64,6 +65,7 @@ def summarize(times):
         'cpuMs':avg('cpu'),'calls':avg('calls'),'tris':int(avg('tris')),
         'geos':times[-1]['geos'],'tex':times[-1]['tex'],'programs':times[-1]['programs'],
         'w':times[-1]['w'],'h':times[-1]['h'],'foes':avg('alive'),
+        'displayW':times[-1].get('displayW',times[-1]['w']),'displayH':times[-1].get('displayH',times[-1]['h']),
         'minW':min(f['w'] for f in times),'maxW':max(f['w'] for f in times)}
 
 def main():

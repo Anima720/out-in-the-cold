@@ -236,6 +236,63 @@ function wrapThumb(H,P,m,mirror,targets) {
   P[chain[3]].copy(P[chain[2]]).multiply(H.rel[chain[3]]);
 }
 
+// A moving grip has three samples. Only their positions and normals differ.
+// Interpolate joint-local rotations, never fingertip coordinates, for the
+// intermediate sample. All support grips end at one identical open pose so
+// the same visible mesh can change contact surface mid-reach without a cut.
+const WORK_GRIPS=new Set(['magHand','pkmCover','rocket','carry']);
+const LIVE_GRIPS=new Set([...WORK_GRIPS,'rifleL','rifleR','pistolL','pistolR','rpgL','rpgR','iglaL','iglaR','nade']);
+function bakeRelease(b,key,o,m,H,P,mirror,prims){
+  if(!LIVE_GRIPS.has(o.tag))return;
+  const release=o.tag==='nade', trigger=!mirror, first=b.parts.get(key), shell=first.slice(-2);
+  b.limb={tag:o.tag,frame:m,elbow:V(...o.elbow),target:WORK_GRIPS.has(o.tag)};
+  // Fingers close progressively toward the little finger. Keep a cupped
+  // palm while reaching, rather than spreading all four digits together.
+  const cup=[[.44,.61,.29],[.53,.74,.35],[.67,.83,.39],[.78,.93,.43]];
+  const end=P.slice();
+  for(let f=0;f<(trigger?1:4);f++){
+    const c=H.fingers[f],flex=trigger?[.045,.155,.085]:release?CURL.open[f]:cup[f];
+    const fan=trigger?.116:FAN[f]*(release?.78:-.33);
+    for(let i=1;i<=4;i++){
+      end[c[i]]=end[c[i-1]].clone().multiply(H.rel[c[i]]);
+      if(i<4)end[c[i]].multiply(jointR(flex[i-1],i===1?fan:0));
+    }
+  }
+  if(!trigger){
+    const c=H.thumb, B=H.bind[c[0]];
+    const axis=V(0,0,-1).transformDirection(B);
+    const to=release?V(-.93,-.32,-.48):V(-.84,-.51,-.29);
+    const q=new THREE.Quaternion().setFromUnitVectors(axis,to.normalize());
+    end[c[0]]=new THREE.Matrix4().makeRotationFromQuaternion(q)
+      .multiply(B.clone().setPosition(0,0,0)).setPosition(V().setFromMatrixPosition(B));
+    for(let i=1;i<=3;i++)end[c[i]]=end[c[i-1]].clone().multiply(H.rel[c[i]])
+      .multiply(jointR(i===3?0:release?.13:i===1?.49:.35));
+  }
+  const mid=P.slice(), rot=new THREE.Quaternion(),dst=rot.clone();
+  for(const chain of [...H.fingers,H.thumb]){
+    for(let k=0;k<chain.length;k++){
+      const j=chain[k], prev=chain[k-1];
+      if(P[j]===end[j])continue;
+      const src=k?P[prev].clone().invert().multiply(P[j]):P[j].clone();
+      const goal=k?end[prev].clone().invert().multiply(end[j]):end[j];
+      // Uncurl the outside fingers first on the narrow pistol magazine.
+      // With a uniform blend the padded middle and ring fingers cross.
+      const mix=o.compact?(chain===H.thumb?.55:[.39,.45,.56,.63][H.fingers.indexOf(chain)]):.5;
+      rot.setFromRotationMatrix(src).slerp(dst.setFromRotationMatrix(goal),mix);
+      const l=new THREE.Matrix4().makeRotationFromQuaternion(rot).setPosition(V().setFromMatrixPosition(src));
+      mid[j]=k?mid[prev].clone().multiply(l):l;
+    }
+  }
+  for(const pose of [mid,end]){
+    const target={parts:new Map()};
+    addGlove(target,true,m,mirror,key,H,pose.map((mat,i)=>mat.clone().multiply(H.inv[i])),trigger?prims:null,gripDist);
+    const shapes=target.parts.get(key);
+    for(let i=0;i<2;i++)for(const a of ['position','normal']){
+      (shell[i].morphAttributes[a]??=[]).push(shapes[i].attributes[a]);
+    }
+  }
+}
+
 /**
  * Gloved hand. o = { side:'R'|'L', wrist | palm (where the middle of the palm touches), fwd, up, curl:[[mcp,pip,dip]x4] | CURL key,
  *   spread:+-rad (fan the fingers), thumb:{ dir:[x,y,z] hand-local metacarpal direction, bend:[cmc,mcp,ip], solve }, aim:{ f, at }
@@ -364,6 +421,7 @@ export function hand(b, o) {
   // Bake the skin once. Surface trim shares the shell material and draw.
   const S = P.map((Mj, j) => Mj.clone().multiply(H.inv[j]));
   addGlove(b, null, m, mirror, k.v || 'gloveV', H, S, prims, gripDist);
+  bakeRelease(b,k.v||'gloveV',o,m,H,P,mirror,prims);
   if (LOG) {
     // Optional millimetre coordinates for the first-person pose review.
     const point = j => {
@@ -383,7 +441,7 @@ export function hand(b, o) {
   }
   const tips = H.fingers.map((c) => { const t = V().setFromMatrixPosition(P[c[4]]); if (mirror) t.x = -t.x; return t.applyMatrix4(m); });
   const thumbTip = V().setFromMatrixPosition(P[H.thumb[3]]); if (mirror) thumbTip.x = -thumbTip.x; thumbTip.applyMatrix4(m);
-  if (o.cuff !== false) forearm(b, o, wrist, m, k.g || 'glove');
+  if (o.cuff !== false && !WORK_GRIPS.has(o.tag)) forearm(b, o, wrist, m, k.g || 'glove');
   let contact;
   if(o.contact){
     contact=[];

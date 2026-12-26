@@ -182,8 +182,8 @@ const web = [
 ];
 export function forearm(b, o, wrist, hand, key) {
   const left = o.side === 'L';
-  // Work relative to the original wrist position to include palm push-out.
-  const y = o.elbow ? V3(...o.elbow).sub(V3(...o.wrist)) : V3().setFromMatrixColumn(hand, 2);
+  // Anchor both cuff and elbow to the wrist after the palm contact solve.
+  const y = o.elbow ? V3(...o.elbow).sub(wrist) : V3().setFromMatrixColumn(hand, 2);
   const length = y.length() * 1000; y.normalize();
   const x = V3().setFromMatrixColumn(hand, 0).projectOnPlane(y);
   if (x.lengthSq() < .001) x.setFromMatrixColumn(hand, 1).projectOnPlane(y);

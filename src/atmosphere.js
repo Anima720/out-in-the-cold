@@ -122,6 +122,7 @@ export function airShader(rt) {
   return new THREE.ShaderMaterial({
     uniforms: {
       t:{value:rt.texture}, zBuf:{value:rt.depthTexture},
+      scenePixels:{value:new THREE.Vector2()},
       projectionInv:{value:cam.projectionMatrixInverse}, cameraWorld:{value:cam.matrixWorld},
       dust:{value:0}, flicker:{value:1},
       pressure:{value:new THREE.Vector4()},refraction:{value:0},
@@ -133,6 +134,7 @@ export function airShader(rt) {
     `,
     fragmentShader:`
       uniform sampler2D t, zBuf;
+      uniform vec2 scenePixels;
       uniform mat4 projectionInv, cameraWorld;
       uniform float dust, flicker;
       uniform vec4 pressure;
@@ -147,16 +149,17 @@ export function airShader(rt) {
           vec2 delta=((vUv*2.-1.)*slope*(-pressure.z)-pressure.xy)/pressure.w;
           float d2=dot(delta,delta);
           if(d2>.37&&d2<1.78){
-            float z=texture2D(zBuf,vUv).x;
+            float z=texelFetch(zBuf,ivec2(gl_FragCoord.xy),0).x;
             float depth=1./(projectionInv[2][3]*(z*2.-1.)+projectionInv[3][3]);
             float visible=smoothstep(-.24,.32,depth+pressure.z);
             float phase=(sqrt(d2)-1.)*7.8;
             screenUv+=delta/slope*(refraction*visible*phase*exp(-phase*phase));
           }
         }
-        vec3 c=texture2D(t,screenUv).rgb;
+        vec2 uv=clamp(screenUv*scenePixels,vec2(.5),scenePixels-.5)/vec2(textureSize(t,0));
+        vec3 c=texture2D(t,uv).rgb;
         if(dust>0.){
-          float z=texture2D(zBuf,vUv).x;
+          float z=texelFetch(zBuf,ivec2(gl_FragCoord.xy),0).x;
           vec4 v=projectionInv*vec4(vUv*2.-1.,z*2.-1.,1.);
           vec3 delta=mat3(cameraWorld)*(v.xyz/v.w);
           vec3 origin=cameraWorld[3].xyz;

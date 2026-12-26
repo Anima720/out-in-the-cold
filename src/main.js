@@ -1,4 +1,4 @@
-import { initPacing, resetScale, frameTime, bufferRatio } from './pacing.js';
+import { initPacing, resetScale, frameTime, fitDisplay } from './pacing.js';
 import { stage, staged, invalidateStage, needsStage } from './preflight.js';
 import { updateOrder } from './command.js';
 import { G, THREE, clamp, rr } from './core.js';
@@ -242,8 +242,8 @@ function tick(rdt, render) {
 }
 function applyRes() {
   const r=G.renderer;
-  r.setDrawingBufferSize(innerWidth,innerHeight,bufferRatio(Q));
-  onResize(); resizePost(r);
+  resizePost(fitDisplay(r,Q));
+  onResize();
 }
 
 let last = performance.now();

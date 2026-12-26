@@ -12,49 +12,60 @@ export const finish={
 };
 const F=finish, tau=2*Math.PI;
 
+// Two layers of rolled finish. The substrate has a fine cutting direction.
+// Oil, chips and drag marks affect the colour, normal and roughness differently.
+// Each stroke wraps across the tile, including its antialiased edge.
 function machining() {
-  const size=512, rand=mulberry32(153207);
-  // Radial scuff, cold-rolled striation, handling marks and chipped phosphate.
-  const c=document.createElement('canvas');c.width=c.height=size;
-  const g=c.getContext('2d');
-  g.fillStyle='#bababa';g.fillRect(0,0,size,size);
-  for(let j=0;j<420;j++){
-    const x=rand()*size,y=rand()*size,r=4+rand()**2*57;
-    const light=rand()>.5?255:22;
-    for(const dx of [0,x<size/2?size:-size])for(const dy of [0,y<size/2?size:-size]){
-      const m=g.createRadialGradient(x+dx,y+dy,0,x+dx,y+dy,r);
-      m.addColorStop(0,'rgba('+[light,light,light,.085].join(',')+')');
-      m.addColorStop(1,'rgba('+[light,light,light,0].join(',')+')');
-      g.fillStyle=m;g.fillRect(x+dx-r,y+dy-r,r*2,r*2);
+  const size=512,mask=size-1,n=size*size,rand=mulberry32(153207);
+  const patina=new Float32Array(n),scuff=new Float32Array(n);
+  for(let j=0;j<550;j++){
+    const x=rand()*size|0,y=rand()*size|0,r=3+(rand()**2*44|0);
+    const amp=(rand()-.535)*60,rr=1/(r*r);
+    for(let b=-r;b<=r;b++){
+      const row=((y+b)&mask)*size;
+      for(let a=-r;a<=r;a++){
+        const t=1-(a*a+b*b)*rr;
+        if(t>0)patina[row+((x+a)&mask)]+=amp*t*t;
+      }
     }
   }
-  g.lineCap='round';
-  for(let j=0;j<2400;j++){
-    const x=rand()*size,y=rand()*size,l=rand()**6*96,dy=(rand()-.5)*l*.86;
-    g.beginPath();g.moveTo(x,y);g.lineTo(x+l,y+dy);
-    g.lineWidth=.45+rand()*.81;
-    g.strokeStyle=rand()<.28?'rgba(25,25,25,.2)':'rgba(255,255,255,'+(.16+rand()*.76)+')';g.stroke();
-  }
-  const a=g.getImageData(0,0,size,size).data;
-  const albedo=new Uint8ClampedArray(a.length),normals=new Uint8ClampedArray(a.length);
-  for(let y=0;y<size;y++){
-    const line=rand()*16-8;
-    for(let x=0;x<size;x++){
-      const i=(x+y*size)*4, base=a[i], pore=(rand()-.5)*29, scratch=Math.max(0,base-205);
-      const col=base+line+pore+scratch*1.9;
-      albedo[i]=col+3;albedo[i+1]=col;albedo[i+2]=col-3;albedo[i+3]=255;
-      normals[i]=128+pore+.5*(base-a[i?i-4:a.length-4]);
-      normals[i+1]=128+line*1.8+(rand()-.5)*19+.68*(base-a[(i+a.length-size*4)%a.length]);
-      normals[i+2]=253;normals[i+3]=255;
+  for(let i=0;i<2290;i++){
+    const x=rand()*size|0,y=rand()*size,len=2+(rand()**6*74|0);
+    const slope=(rand()-.5)*(i%3?.23:1.51),cut=(rand()<.21?-42:94)*(.29+.71*rand());
+    const split=rand()>.83;
+    for(let a=0;a<len;a++){
+      const u=(x+a)&mask,v=y+a*slope+size,b=v|0,k=v-b;
+      const wear=cut*Math.min(1,a*.32,(len-a)*.17)*(.51+.49*rand());
+      scuff[(b&mask)*size+u]+=wear*(1-k);
+      scuff[((b+1)&mask)*size+u]+=wear*k;
+      scuff[((b-1)&mask)*size+u]-=wear*.28;
+      if(split)scuff[((b+3)&mask)*size+u]+=wear*.32;
     }
   }
-  const texture=(array)=>{
-    const tex=new THREE.DataTexture(new Uint8Array(array.buffer),size,size,THREE.RGBAFormat);
+  const color=new Uint8ClampedArray(n*4),normal=new Uint8ClampedArray(n*4);
+  // MeshStandardMaterial reads G for roughness. An RG tile keeps that channel
+  // independent of colour with half the storage of another RGBA texture.
+  const rough=new Uint8ClampedArray(n*2);
+  for(let y=0,i=0;y<size;y++){
+    const line=rand()*12-6;
+    const row=y*size,prev=((y-1)&mask)*size;
+    for(let x=0;x<size;x++,i++){
+      const k=i*4,pore=rand()*32-16,chip=scuff[i],oil=patina[i];
+      const value=209+oil+line+pore+.88*chip;
+      color[k]=value+2-.14*oil;color[k+1]=value;color[k+2]=value-3+.06*oil;color[k+3]=255;
+      normal[k]=128+pore+.47*(chip-scuff[row+((x-1)&mask)]);
+      normal[k+1]=128+line*1.4+rand()*20-10+.76*(chip-scuff[prev+x]);
+      normal[k+2]=252;normal[k+3]=255;
+      rough[2*i+1]=Math.max(151,218+.8*oil-.6*chip+.76*pore+.72*line);
+    }
+  }
+  const texture=(data,format=THREE.RGBAFormat)=>{
+    const tex=new THREE.DataTexture(new Uint8Array(data.buffer),size,size,format);
     tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.magFilter=THREE.LinearFilter;
     tex.minFilter=THREE.LinearMipmapLinearFilter;tex.anisotropy=4;tex.generateMipmaps=true;tex.needsUpdate=true;
     return tex;
   };
-  return {map:texture(albedo),normalMap:texture(normals)};
+  return {map:texture(color),normalMap:texture(normal),roughnessMap:texture(rough,THREE.RGFormat)};
 }
 function stamps() {
   const strings=['NS   /   R–21','14   •   0267','5.56    ×    45','AUTO   •   SEMI','SAFE','+     −','A     3     1','N O R T H','UP   ▴   1/2','7.62    ×    39','ОГ    АВ    ОД','07     14','8    7    6    5','N    /    17','62   •   07','↟   FRONT'];
@@ -74,13 +85,13 @@ export function armoryMaterials() {
   const maps=machining();
   Object.assign(TILE,{anodized:.132,chrome:.108,grip:.081});
   const metal=(roughness,metalness,envMapIntensity,ns)=>new THREE.MeshStandardMaterial({
-    ...maps,roughnessMap:maps.map,vertexColors:true,roughness,metalness,envMapIntensity,
+    ...maps,vertexColors:true,roughness,metalness,envMapIntensity,
     normalScale:new THREE.Vector2(ns,ns)
   });
   const ink=new THREE.MeshStandardMaterial({map:stamps(),vertexColors:true,roughness:.82,
     metalness:.06,alphaTest:.31,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-  return {anodized:metal(.65,.57,1.18,.36),chrome:metal(.47,.76,1.34,.27),
-    grip:metal(.982,.046,.67,.76),ink};
+  return {anodized:metal(.755,.445,1.08,.30),chrome:metal(.56,.73,1.20,.26),
+    grip:metal(.971,.037,.68,.58),ink};
 }
 
 // A printed face is one quad on a common atlas. Default faces the eye, -Y turn
@@ -100,11 +111,16 @@ export function turned(b,profile,color=F.iron,key='anodized',matrix=null,segment
     const len=Math.hypot(z1-z0,r1-r0); if(len<1e-7)continue;
     const radial=(z1-z0)/len, nz=(r0-r1)/len, start=positions.length/3;
     const a=new THREE.Color(c0??color),d=new THREE.Color(c1??color);
+    const buff=key==='anodized' && len<.0032 && Math.abs(radial*nz)>.18;
     for(let i=0;i<=segments;i++){
       const angle=tau*i/segments, x=Math.cos(angle),y=Math.sin(angle);
       positions.push(x*r0,y*r0,z0,x*r1,y*r1,z1);
       normals.push(x*radial,y*radial,nz,x*radial,y*radial,nz);
-      tints.push(a.r,a.g,a.b,d.r,d.g,d.b);
+      if(buff){
+        const q=rub(x*r0,y*r0,z0)*.58;
+        tints.push(a.r+(.38-a.r)*q,a.g+(.36-a.g)*q,a.b+(.32-a.b)*q,
+          d.r+(.38-d.r)*q,d.g+(.36-d.g)*q,d.b+(.32-d.b)*q);
+      }else tints.push(a.r,a.g,a.b,d.r,d.g,d.b);
       uv.push(i/segments,z0*9+r0*11,i/segments,z1*9+r1*11);
       if(i){const n=start+2*i;indices.push(n-2,n,n+1,n-2,n+1,n-1);}
     }
@@ -124,7 +140,13 @@ export function band(b,z,len,ri,ro,color=F.iron,key='anodized',matrix=null,seg=3
 export function plate(b,xy,thickness,matrix,color=F.iron,key='anodized',edge=.00054,holes=[]) {
   const path=points=>points.map(([x,y])=>new THREE.Vector2(x,y));
   const shape=new THREE.Shape(path(xy));
-  for(const p of holes)shape.holes.push(new THREE.Path(path(p)));
+  // A clockwise outer path does not trigger the extruder's winding fix.
+  // Orient every cut-out explicitly so the inner wall faces the aperture.
+  for(const p of holes){
+    const ring=path(p);
+    if(THREE.ShapeUtils.isClockWise(ring))ring.reverse();
+    shape.holes.push(new THREE.Path(ring));
+  }
   const g=new THREE.ExtrudeGeometry(shape,{depth:thickness,bevelEnabled:edge>0,bevelSegments:1,
     bevelSize:edge,bevelThickness:edge,steps:1,curveSegments:3});
   g.translate(0,0,-thickness/2);
@@ -150,7 +172,44 @@ export function ribs(b,matrix,radial,width,len,n,colour=F.iron,key='anodized',de
     b.add(g,key,colour,m.premultiply(matrix));
   }
 }
+// Buff just the narrow chamfers. The contact pattern is fixed in part space,
+// so it survives weapon sway and changes in resolution without sparkling.
+function rub(x,y,z) {
+  const i=((x*247|0)*173+(y*383|0)*43+(z*317|0)*37)|0;
+  const h=Math.imul(i^(i>>>13),0x45d9f3b);
+  const t=((h^(h>>>16))&1023)/1023;
+  return .052+.66*t*t;
+}
+function burnish(parts,k){
+  if(!parts)return;
+  for(const geo of parts){
+    const wall=geo.type==='ExtrudeGeometry',box=geo.userData.milled;
+    if(!wall&&!box)continue;
+    const a=geo.attributes,p=a.position.array,n=a.normal.array,c=a.color.array;
+    for(let i=0;i<p.length;i+=9){
+      let bevel;
+      if(wall){
+        // The first triangle is a cap, so its normal is the extrusion axis.
+        const d=Math.abs(n[i]*n[0]+n[i+1]*n[1]+n[i+2]*n[2]);
+        bevel=d>.09&&d<.965;
+      }else{
+        const d=n[i]*(n[i+3]+n[i+6])+n[i+1]*(n[i+4]+n[i+7])+n[i+2]*(n[i+5]+n[i+8]);
+        bevel=d<1.72;
+      }
+      if(!bevel)continue;
+      for(let j=i;j<i+9;j+=3){
+        const v=k*rub(p[j],p[j+1],p[j+2])*(.79+.21*n[j+1]);
+        c[j]+=(.43-c[j])*v;
+        c[j+1]+=(.409-c[j+1])*v;
+        c[j+2]+=(.359-c[j+2])*v;
+      }
+    }
+  }
+}
 export function mergeInto(b,R,g){
+  burnish(b.parts.get('anodized'),1);
+  burnish(b.parts.get('chrome'),.69);
+  burnish(b.parts.get('grip'),.12);
   b.build(R,g,{cast:false});
   return g;
 }

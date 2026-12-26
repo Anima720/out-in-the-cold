@@ -417,9 +417,20 @@ function sideMount(R,g,o){
   b.cyl(-.037,.005,.047,.008,.008,.011,A,F.graphite,0,0,H,14);
   screw(b,-.043,.005,.047,.0054,-1,.16,false);
   for(const z of [.04,.086])screw(b,-.0358,y-.006,z,.0035,-1,.34);
-  box(b,-.011,y-.005,(rear+forward)/2,.046,.0098,rear-forward,F.receiver);
-  box(b,-.022,y-.002,(rear+forward)/2,.004,.005,rear-forward,F.iron);
-  for(const s of signs)box(b,.009*s,y-.004,(rear+forward)/2,.004,.01,rear-forward,F.parker,A,0,0,.13*s);
+  const mid=(rear+forward)/2,len=rear-forward;
+  if(o.svd){
+    box(b,-.011,y-.005,mid,.046,.0098,len,F.receiver);
+    box(b,-.022,y-.002,mid,.004,.005,len,F.iron);
+    for(const s of signs)box(b,.009*s,y-.004,mid,.004,.01,len,F.parker,A,0,0,.13*s);
+  }else{
+    box(b,-.016,y-.0086,mid,.0345,.007,len,F.receiver);
+    box(b,-.019,y-.0048,mid,.0038,.0024,len-.008,F.iron);
+    for(const z of [forward+.014,rear-.018]){
+      b.cyl(-.024,y-.0049,z,.0036,.0036,.0016,A,F.parker,0,0,0,14);
+      b.cyl(-.024,y-.004,z,.00186,.00186,.0003,A,F.black,0,0,0,6);
+    }
+    rail(b,forward,rear,y-.00024,.0117,0,1.07);
+  }
   mergeInto(b,R,mount);mount.visible=!!o.svd;g.add(mount);return mount;
 }
 

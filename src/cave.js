@@ -8,13 +8,15 @@ import { W } from './world.js';
 import { dressMine, dressHoist, laptop } from './industry.js';
 import { setIndoor, indoorScene, IN } from './indoor.js';
 import { treeMeshes } from './trees.js';
-import { J } from './humans.js';
+import { Human, J } from './humans.js';
+import { seated, darken, releaseRig } from './motor-kit.js';
+import { carrier, carrierHit, runCarrier, scar } from './carrier.js';
 import { Mate, TOK, shootAtPlayer } from './ai.js';
 import { explodeAt } from './vehicles.js';
 import { P, resetPlayer } from './player.js';
 import { play, loop, musicMode, A } from './audio.js';
 import { HUD } from './hud.js';
-import { D, LINES, say, after, afterReal, startCheckpoint } from './director.js';
+import { D, say, after, afterReal, startCheckpoint } from './director.js';
 import { T } from './train.js';
 import { WP, resetWeapons, giveWeapon } from './weapon.js';
 import { los, addBox, rayBoxes } from './physics.js';
@@ -22,26 +24,6 @@ import { Raider, mateCustom, goMate, placeMate, prep } from './raider.js';
 import { clear5 } from './part5.js';
 import { hideStation } from './station.js';
 
-Object.assign(LINES, {
-  P1_TRUCK_00: ['TRUCK', 'Boss. Boss! You with us?', '头儿。头儿！还清醒吗？'],
-  P1_GRIN_01: ['GRINCH', "Whole mountain came down. Price got the President out — bird's long gone.", '整座山都塌了。普莱斯把总统带出去了——直升机早飞了。'],
-  P1_SAND_02: ['SANDMAN', 'Then we walk out. Truck, take point.', '那就自己走出去。特拉克，打头。'],
-  P1_TRUCK_01: ['TRUCK', 'Lights ahead. Not ours.', '前面有灯光。不是我们的人。'],
-  P1_SAND_03: ['SANDMAN', "Makarov's men. Weapons free.", '马卡洛夫的人。自由开火。'],
-  P1_GRIN_02: ['GRINCH', 'Office on the right. They were hauling something out of here in a hurry.', '右边有间办公室。他们急着把什么东西运出去。'],
-  P1_GRIN_03: ['GRINCH', 'Flight manifests, wire transfers… all pointing at one word. "Oasis."', '航班清单、转账记录……全指向同一个词：「绿洲」。'],
-  P1_SAND_04: ['SANDMAN', "That's where Makarov's running. Price needs this.", '马卡洛夫就是往那儿跑的。得让普莱斯知道。'],
-  P1_TRUCK_02: ['TRUCK', 'Cage elevator, north end. Still got power.', '北头有罐笼，还通着电。'],
-  P1_SAND_05: ['SANDMAN', "Everybody in. We're going up.", '全员进笼。我们上去。'],
-  P2_GRIN_01: ['GRINCH', 'Anybody else think elevator music would help?', '有人觉得这时候放点电梯音乐会好点吗？'],
-  P2_TRUCK_03: ['TRUCK', 'Radios are fried. No comms, no extraction.', '电台全烧了。联系不上，也没人来接。'],
-  P2_SAND_01: ['SANDMAN', 'Ore train in the rail yard runs north, past the old radar station. That dish can reach Price.', '货场那列运矿车往北开，会经过旧雷达站。那口天线能联系上普莱斯。'],
-  P2_TRUCK_01: ['TRUCK', "Top's hot. Get ready.", '上面有人。准备好。'],
-  P2_TRUCK_02: ['TRUCK', 'BTR! Get off the road!', 'BTR！离开路面！'],
-  P2_GRIN_02: ['GRINCH', 'Chief — RPGs in the hoist house! Kill that thing!', '队长——提升机房里有 RPG！干掉那铁家伙！'],
-  P2_GRIN_03: ['GRINCH', 'Scratch one BTR!', 'BTR 报销了！'],
-  P2_SAND_03: ['SANDMAN', 'Rail yard. Move, move!', '去货场。快，快！'],
-});
 
 const CV = { root: {}, lights: [], look: null, flash: null, cover: [], cols: [], lvl: 0 };
 const _v = new THREE.Vector3(), _e = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -530,24 +512,31 @@ const _inv = new THREE.Matrix4(), _lo = new THREE.Vector3(), _ld = new THREE.Vec
 class BTR {
   constructor(path) {
     this.isSled = true; this.kind = 'btr'; this.path = path.map(([x, z]) => new THREE.Vector3(x, surfGround(x, z), z)); this.i = 1; this.dir = 1;
-    this.pos = this.path[0].clone(); this.yaw = Math.PI; this.v = 0; this.hp = 1900; this.dead = false; this.driver = null; this.gunner = null;
-    const g = new THREE.Group(), b = new Builder();
-    b.boxC(0, 1.25, 0, 2.7, 1.1, 7.4, 'paint', 0x5d6a4a, 0, 0, 0, 0.12);
-    b.boxC(0, 1.15, -3.85, 2.4, 0.8, 0.6, 'paint', 0x5d6a4a, -0.5, 0, 0, 0.06);
-    b.boxC(0, 2.0, 0.2, 2.3, 0.5, 6.0, 'paint', 0x5d6a4a, 0, 0, 0, 0.1);
-    b.boxC(0, 2.28, 0.2, 2.1, 0.06, 5.6, 'snow', 0xffffff);
-    for (const z of [-2.6, -1.0, 1.0, 2.6]) for (const sx of [-1, 1]) b.cyl(sx * 1.32, 0.55, z, 0.55, 0.55, 0.4, 'dark', 0x1c1c1c, 0, 0, Math.PI / 2, 14);
-    b.build(M, g);
-    const tur = new THREE.Group(); tur.position.set(0, 2.3, -0.8); g.add(tur);
-    const tb = new Builder(); tb.cyl(0, 0.3, 0, 0.75, 0.85, 0.6, 'paint', 0x56633f, 0, 0, 0, 16); tb.cyl(0, 0.35, -1.2, 0.07, 0.07, 1.8, 'dark', 0x222222, Math.PI / 2, 0, 0, 10); tb.build(M, tur);
-    this.tur = tur; this.group = g; G.scene.add(g);
+    this.pos = this.path[0].clone(); this.yaw = Math.PI; this.v = 0; this.dead = false;
+    this.hp = 3000; this.impacts = 0; this.smokeT = 0; this.driver = this.gunner = null;
+    this.rig = carrier(); this.group = this.rig.group; this.tur = this.rig.turret;
+    G.scene.add(this.group);
+    // The driver is protected by the hull. Keep him out of the enemy cap
+    // and AI target selection, and retire him with his vehicle.
+    const h = this.cabDriver = new Human('ru', { invuln: true });
+    h.noWeapon = h.noCrowd = true; h.rayTest = () => null; h.sit = seated(true);
+    runCarrier(this, 0, surfGround, 0, G.t);
     this.snd = loop('train', { pos: this.pos, vol: 0.55, ref: 10, rate: 0.6 });
     this.fireT = 3; this.burst = 0;
     G.sleds.push(this);
   }
   update(dt) {
     const g = this.group;
-    if (this.dead) { if (Math.random() < 0.5) G.fx.smoke(_e.set(0, 2.4, 0).applyMatrix4(g.matrixWorld), { size: 1.6, grow: 4, life: 4, color: 0x141312, alpha: 0.55, vy: 2.2, wind: 1 }); if (Math.random() < 0.5) { _e.set(rr(-1, 1), 2, rr(-2, 2)).applyMatrix4(g.matrixWorld); G.fx.add.spawn(_e.x, _e.y, _e.z, 0, 2, 0, { life: 0.35, size: 1.1, c: [1, 0.5, 0.15], alpha: 1 }); } return; }
+    if (this.impacts && (this.smokeT -= dt) <= 0) {
+      this.smokeT = this.dead ? .049 : .087;
+      const at = _e.set(rr(.37,.65), 2.297, rr(2.35,2.86)).applyMatrix4(g.matrixWorld);
+      if (this.dead) {
+        G.fx.smoke(at, { size: 1.6, grow: 4, life: 4, color: 0x141312, alpha: .55, vy: 2.2, wind: 1 });
+        _e.set(rr(-1, 1), 2, rr(-2, 2)).applyMatrix4(g.matrixWorld);
+        G.fx.add.spawn(_e.x, _e.y, _e.z, 0, 2, 0, { life: .35, size: 1.1, c: [1,.5,.15], alpha: 1 });
+      } else G.fx.smoke(at, { size: .64, grow: 1.87, life: 2.25, color: 0x292823, alpha: .55, vy: 1.45, wind: .55 });
+    }
+    if (this.dead) return;
     // patrol back and forth along the yard road
     const tgt = this.path[this.i];
     _d.subVectors(tgt, this.pos).setY(0); const dist = _d.length();
@@ -555,45 +544,69 @@ class BTR {
     this.pause = (this.pause || 0) - dt;
     const ty = Math.atan2(-_d.x, -_d.z);
     this.yaw += clamp(angDiff(this.yaw, ty), -0.9 * dt, 0.9 * dt);
-    this.v = damp(this.v, this.pause > 0 ? 0 : 4.5 * clamp(1 - Math.abs(angDiff(this.yaw, ty)), 0.2, 1), 1.5, dt);
+    this.v = damp(this.v, this.pause > 0 ? 0 : (this.impacts ? 3.3 : 4.5) * clamp(1 - Math.abs(angDiff(this.yaw, ty)), .2, 1), 1.5, dt);
     this.pos.x += -Math.sin(this.yaw) * this.v * dt; this.pos.z += -Math.cos(this.yaw) * this.v * dt; this.pos.y = surfGround(this.pos.x, this.pos.z);
-    g.position.copy(this.pos); g.rotation.set(0, this.yaw, 0); g.updateMatrixWorld(true);
+    runCarrier(this, dt, surfGround, angDiff(this.yaw, ty), G.t);
     this.snd.setPos(this.pos);
     // turret tracks the player; heavy MG bursts when it can see you
-    const mz = _v.set(0, 2.65, -3.2).applyMatrix4(g.matrixWorld);
-    _e.subVectors(P.eye, mz); const pd = _e.length();
-    const want = Math.atan2(-_e.x, -_e.z) - this.yaw;
+    const barrel = this.rig.barrel;
+    _v.set(0, .347, 0).applyMatrix4(this.tur.matrixWorld);
+    _e.subVectors(P.eye, _v); const pd = _e.length();
+    _e.transformDirection(_inv.copy(g.matrixWorld).invert());
+    const want = Math.atan2(-_e.x, -_e.z);
     this.tur.rotation.y += clamp(angDiff(this.tur.rotation.y, want), -1.1 * dt, 1.1 * dt);
+    barrel.rotation.x = damp(barrel.rotation.x, clamp(Math.asin(_e.y), -.24, .52), 7, dt);
+    barrel.position.z = damp(barrel.position.z, -.636, 24, dt);
+    this.tur.updateMatrixWorld(true);
     this.fireT -= dt;
     const aimed = Math.abs(angDiff(this.tur.rotation.y, want)) < 0.12;
     if (this.fireT <= 0 && P.alive && pd < 110) {
-      const tmz = _d.set(0, 0.35, -2.1).applyMatrix4(this.tur.matrixWorld);
+      const tmz = _d.set(0, 0, -1.523).applyMatrix4(barrel.matrixWorld);
       if (this.burst <= 0) { if (aimed && los(tmz, P.eye)) { this.burst = 7; this.fireT = 0.6; } else this.fireT = 0.5; }
-      else { this.burst--; this.fireT = this.burst > 0 ? 0.13 : rr(1.6, 2.6); shootAtPlayer(tmz.clone(), { dmg: 17, acc: 0.75, snd: 'dshk_far', vol: 1.2, flash: 2.6, width: 0.06, tracer: 0.8 }); }
+      else { this.burst--; barrel.position.z += .049; this.fireT = this.burst > 0 ? 0.13 : rr(1.6, 2.6); shootAtPlayer(tmz.clone(), { dmg: 17, acc: 0.75, snd: 'dshk_far', vol: 1.2, flash: 2.6, width: 0.06, tracer: 0.8 }); }
     }
     if (P.alive && this.v > 1 && Math.hypot(P.pos.x - this.pos.x, P.pos.z - this.pos.z) < 2.6) { P.damage(60, this.pos); P.addShake(0.8); }
   }
-  hurt(dmg, dir) { if (this.dead) return false; if (dmg < 300) { if (Math.random() < 0.3) play('metal', { pos: this.pos, vol: 0.8, ref: 6 }); return false; } this.hp -= dmg; if (this.hp <= 0) { this.wreck(); return true; } play('metal', { pos: this.pos, vol: 1.2, ref: 10 }); return false; }
+  hurt(dmg, dir, part, joint, opts = {}) {
+    // RPG direct hits deliver 1500. Their radial blast also calls hurt(500),
+    // and bullet hits (including heavy MG fire) must not spend an armour stage.
+    if (this.dead || !Number.isFinite(dmg) || dmg < 1000) return false;
+    if (opts.projectile && this.firstRocket === opts.projectile) return false;
+    this.hp = 1500 * (2 - ++this.impacts);
+    if (this.impacts === 2) { this.wreck(); return true; }
+    this.firstRocket = opts.projectile;
+    scar(this.rig, opts.point);
+    play('metal', { pos: this.pos, vol: 1.2, ref: 10 });
+    HUD.objective('BTR 已受损，再命中一次 · 1/2');
+    return false;
+  }
+  removeCrew() {
+    if (this.cabDriver && !this.cabDriver.removed) this.cabDriver.remove();
+    this.cabDriver = this.firstRocket = null;
+  }
   wreck() {
-    this.dead = true; this.snd.stop();
+    if (this.dead) return;
+    this.dead = true; this.v = 0; this.snd.stop(); this.removeCrew();
     explodeAt(this.pos.clone().setY(this.pos.y + 1.8), 2.8, 10, 90);
-    this.group.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.25); } });
-    this.tur.rotation.z = 0.4; this.tur.position.y += 0.2;
+    darken(this.rig);
+    this.tur.rotation.z = .37; this.tur.position.y += .18;
+    this.rig.barrel.rotation.x = -.38; this.rig.door.rotation.y = -1.18;
+    this.group.rotation.z -= .052; this.group.position.y -= .085;
+    this.group.updateMatrixWorld(true);
     CV.cols.push([this.pos.x - 1.6, this.pos.y - 0.12, this.pos.z - 1.6, this.pos.x + 1.6, this.pos.y + 2.4, this.pos.z + 1.6]);
     const c = CV.cols[CV.cols.length - 1]; addBox(c[0], c[1], c[2], c[3], c[4], c[5], 'metal');
+    HUD.objective('已摧毁 BTR · 2/2');
     if (G.p2BtrDown) G.p2BtrDown();
   }
   rayTest(o, d, max) {
     _inv.copy(this.group.matrixWorld).invert(); _lo.copy(o).applyMatrix4(_inv); _ld.copy(d).transformDirection(_inv);
-    let t0 = 0, t1 = max;
-    for (const [oo, dd, lo, hi] of [[_lo.x, _ld.x, -1.4, 1.4], [_lo.y, _ld.y, 0.4, 2.7], [_lo.z, _ld.z, -4.2, 3.7]]) {
-      if (Math.abs(dd) < 1e-9) { if (oo < lo || oo > hi) return null; continue; }
-      let a = (lo - oo) / dd, b = (hi - oo) / dd; if (a > b) { const t = a; a = b; b = t; }
-      t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) return null;
-    }
-    return { t: t0, mat: 'metal', normal: d.clone().negate() };
+    const t = carrierHit(_lo, _ld, max);
+    return Number.isFinite(t) ? { t, mat: 'metal', normal: d.clone().negate() } : null;
   }
-  remove() { G.scene.remove(this.group); this.snd.stop(); }
+  remove() {
+    G.scene.remove(this.group); this.snd.stop(); this.removeCrew();
+    releaseRig(this.rig);
+  }
 }
 
 // ---------- the cage ride: looks, moving colliders, ropes ----------
@@ -856,7 +869,11 @@ function updateSurface(dt) {
   if (C.ph === 'top' && C.t - C.topT > 14 && !C.btr) {
     C.btr = new BTR([[2, -130], [0, -90], [3, -55], [0, -28]]); C.btrT = C.t; C.reinf = 0;
     say('P2_TRUCK_02', 2.0); say('P2_GRIN_02', 0.4);
-    after(4, () => { if (D.cv === C && G.lvl === 3 && !C.btrDown) { HUD.objective('用 RPG 摧毁 BTR'); if (WP.launch !== 'rpg') HUD.setMarker(CV.rpgPos.clone().setY(1.2), 'RPG'); } });
+    after(4, () => {
+      if (D.cv !== C || G.lvl !== 3 || C.btrDown) return;
+      if (!C.btr.impacts) HUD.objective('用 RPG 摧毁 BTR · 0/2');
+      if (WP.launch !== 'rpg') HUD.setMarker(CV.rpgPos.clone().setY(1.2), 'RPG');
+    });
   }
   // reinforcements arrive from the flanks while the BTR is still alive (staggered, capped)
   if (C.btr && !C.btr.dead && C.reinf < 3 && C.t - C.btrT > 7 + C.reinf * 11 && alive() < 9) {
@@ -864,9 +881,20 @@ function updateSurface(dt) {
     [[side * 34, z0], [side * 37, z0 - 5], [side * 33, z0 + 6]].forEach(([x, z], i) => after(i * 1.3, () => { if (G.lvl === 3) new Raider(x, z, { cover: CV.coverS, maxTier: 1 }); }));
     C.reinf++;
   }
-  if (C.btr && !C.btr.dead && WP.launch !== 'rpg' && Math.hypot(P.pos.x - CV.rpgPos.x, P.pos.z - CV.rpgPos.z) < 1.3) {
-    prompt = '按 <kbd>F</kbd> 拿取 РПГ-7';
-    if (hit('KeyF')) { giveWeapon('rpg', 1, 4); play('magin', { vol: 0.6, rev: 0 }); HUD.setMarker(null); HUD.toast('按 3 切换 RPG，直接瞄准 BTR 发射'); }
+  if (C.btr && !C.btr.dead) {
+    const empty = WP.launch === 'rpg' && WP.st.rpg.ammo + WP.st.rpg.reserve === 0;
+    if (empty && !C.refill) {
+      C.refill = true;
+      HUD.setMarker(CV.rpgPos.clone().setY(1.2), 'RPG');
+    }
+    if ((WP.launch !== 'rpg' || empty) && Math.hypot(P.pos.x - CV.rpgPos.x, P.pos.z - CV.rpgPos.z) < 1.3) {
+      prompt = empty ? '按 <kbd>F</kbd> 补充火箭弹' : '按 <kbd>F</kbd> 拿取 РПГ-7';
+      if (hit('KeyF')) {
+        giveWeapon('rpg', 1, 4); C.refill = false;
+        play('magin', { vol: .6, rev: 0 }); HUD.setMarker(null);
+        HUD.toast(C.btr.impacts ? '再命中一次即可摧毁 BTR' : '瞄准装甲车，直接命中两次可将其摧毁');
+      }
+    }
   }
   if (C.btrDown && !C.wave2) { C.wave2 = true; squad([[-14, -112], [12, -120], [-2, -128]], CV.coverS, 1); after(4, () => { if (G.lvl === 3) squad([[-30, -128], [28, -132]], CV.coverS, 1); }); }
   if (C.btrDown && !C.yardGo && C.t - C.btrDownT > 3) {

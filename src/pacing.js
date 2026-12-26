@@ -36,11 +36,18 @@ export function setAdaptive(on) {
 export function resetScale() {
   DYN.s=1; DYN.cool=0; clearSamples();
 }
-export function bufferRatio(q) {
-  const dpr = Math.min(devicePixelRatio||1,q.dpr);
-  if (!DYN.enabled) return dpr;
+// Resizing the browser's drawing buffer can block on the compositor. Keep the
+// display surface stable during adaptive changes and scale only the HDR passes.
+export function fitDisplay(renderer,q) {
+  const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight);
+  const dpr=Math.min(devicePixelRatio||1,q.dpr);
   const pixels=q.name==='high'?5e6:q.name==='medium'?2.65e6:1.4e6;
-  return Math.min(Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight)),dpr)*DYN.s;
+  const display=DYN.enabled ? Math.min(Math.sqrt(pixels/(w*h)),dpr) : dpr;
+  const c=renderer.domElement;
+  if(renderer.getPixelRatio()!==display || c.width!==Math.floor(w*display) || c.height!==Math.floor(h*display)){
+    renderer.setDrawingBufferSize(w,h,display);
+  }
+  return display*(DYN.enabled?DYN.s:1);
 }
 export function frameTime(raw) {
   const play=G.state==='play'||G.state==='cine';
@@ -54,7 +61,7 @@ export function frameTime(raw) {
     elapsed+=ms; samples++;
     if(elapsed>=500) {
       const data=ring.slice(0,count).sort(), p=data[Math.floor((count-1)*.95)];
-      const c=G.renderer.domElement;
+      const c=G.sceneTarget||G.renderer.domElement;
       gauge.textContent=`${Math.round(samples*1000/elapsed)} FPS   P95 ${p.toFixed(1)} ms   ${c.width}×${c.height}`;
       elapsed=samples=0;
     }

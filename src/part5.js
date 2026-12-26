@@ -11,7 +11,7 @@ import { clearNades, throwNade, lobAt, NADES } from './grenade.js';
 import { P, resetPlayer, dismount } from './player.js';
 import { play, loop, musicMode, muffle, stopAllLoops, A } from './audio.js';
 import { HUD } from './hud.js';
-import { D, LINES, say, after, afterReal } from './director.js';
+import { D, say, after, afterReal, clearDialogue } from './director.js';
 import { S, buildStation, stationColliders, setPower, updateStation, ground5, hideStation, setDoor, setUplink } from './station.js';
 import { T, GUN_PIVOT } from './train.js';
 import { supportAt } from './physics.js';
@@ -29,35 +29,6 @@ import { assaultEvents, sendJuggernauts, JUGG_COUNT, updateAssault, clearAssault
 import { startFinale, startWake, updateFinale, finaleCleanup } from './finale.js';
 import { WP, giveIgla, resetWeapons, giveWeapon, WDEF } from './weapon.js';
 
-Object.assign(LINES, {
-  P5_TRUCK_08: ['TRUCK', "Two Hips, north! They're fast-roping in!", '北面，两架运输直升机！他们要索降！'],
-  P5_SAND_10: ['SANDMAN', "Rifles won't touch those birds — get on the DShK! RPG off the rack!", '步枪打不动那俩大家伙——上 DShK！架子上有 RPG！'],
-  P5_GRIN_16: ['GRINCH', "Scratch one Hip!", '打下一架！'],
-  P5_GRIN_01: ['GRINCH', "Tell me that's the radar station. Tell me it's not another train.", '告诉我那是雷达站。别又是一列火车。'],
-  P5_TRUCK_00: ['TRUCK', 'Old Soviet early-warning site. Dish on the roof looks intact.', '苏联时期的预警站。楼顶那口天线看着还完整。'],
-  P5_SAND_02: ['SANDMAN', 'If it still talks, Price gets his intel. Move.', '只要它还能用，情报就能送到普莱斯手上。走。'],
-  P5_TRUCK_06: ['TRUCK', "Generator's on the west wall, boss. Somebody's gotta wake it up.", '发电机在西墙外，头儿。得有人去把它弄醒。'],
-  P5_TRUCK_01: ['TRUCK', 'Contacts on the ridge! They followed our tracks!', '山脊上有敌人！他们顺着脚印追来了！'],
-  P5_SAND_03: ['SANDMAN', 'Grinch, get that uplink running. Truck, on the sandbags. We hold this building!', '格林奇，把上行链路弄起来。特拉克，守沙袋。守住这栋楼！'],
-  P5_GRIN_02: ['GRINCH', "Uplink's live. Upload's slow — this thing's older than my dad.", '链路通了。上传很慢——这玩意儿比我爸岁数还大。'],
-  P5_KRAS_01: ['克拉辛', 'Американцы. Вам некуда идти. Верните то, что взяли, — и умрёте быстро.', '美国人，你们无路可走了。把拿走的东西交出来——可以让你们死得痛快点。', true],
-  P5_GRIN_03: ['GRINCH', 'Twenty-five percent!', '百分之二十五！'],
-  P5_GRIN_04: ['GRINCH', "Fifty percent! Keep 'em off me!", '百分之五十！别让他们靠近我！'],
-  P5_GRIN_05: ['GRINCH', 'The dish took a hit! We lost the signal!', '天线被打中了！信号断了！'],
-  P5_TRUCK_07: ['TRUCK', "Boss, roof! Somebody's gotta realign that dish!", '队长，上楼顶！得有人把天线重新对准！'],
-  P5_SAND_09: ['SANDMAN', 'Dish is aligned. Try it now!', '天线对好了，再试试！'],
-  P5_GRIN_06: ['GRINCH', "Signal's back! Seventy-five… come on, come on…", '信号回来了！百分之七十五……快点，快点……'],
-  P5_TRUCK_02: ['TRUCK', 'Juggernauts! Three of them, coming through the gate!', '重装兵！三个，正从大门冲进来！'],
-  P5_SAND_05: ['SANDMAN', 'Focus fire! One at a time — hit them with everything!', '集中火力！一个一个来——所有家伙都往他们身上招呼！'],
-  P5_GRIN_07: ['GRINCH', "Last one's down! Big boys are down!", '最后一个也倒了！大块头全趴下了！'],
-  P5_GRIN_07A: ['GRINCH', "One down! Keep hitting 'em!", '倒了一个！接着打！'],
-  P5_TRUCK_03: ['TRUCK', "That Hind's back!", '那架雌鹿又回来了！'],
-  P5_GRIN_10: ['GRINCH', 'Truck! TRUCK!', '特拉克！特拉克！'],
-  P5_SAND_07: ['SANDMAN', "…He's gone. Stay on that uplink, Grinch.", '……他走了。盯住上行链路，格林奇。'],
-  P5_GRIN_11: ['GRINCH', 'Igla in the armory, boss! Kill that son of a bitch!', '军械库里有针式导弹，头儿！把那狗娘养的打下来！'],
-  P5_GRIN_08: ['GRINCH', "It's down! It's down!", '打下来了！打下来了！'],
-  P5_GRIN_12: ['GRINCH', 'Ninety… ninety-five… almost there!', '九十……九十五……就差一点了！'],
-});
 
 const _o = new THREE.Vector3(), _t = new THREE.Vector3(), _e = new THREE.Vector3(), _d = new THREE.Vector3();
 const Q = { up: 0, rate: 0, stall: false, missiles: [], hold: 0, lockT: 0, lockBeep: 0 };
@@ -259,7 +230,7 @@ export function clear5() {
   if (P.mounted) { P.mounted = false; WP.hidden = false; if (T.dshk) T.dshk.gloves.visible = false; }
   G.enemies.length = 0; G.mates.length = 0; TOK.n = 0;
   G.boxes.length = 0; G.rockets && (G.rockets.length = 0);
-  D.q.length = 0; D.cur = null; D.timers.length = 0; D.f = {}; D.slow = null;
+  clearDialogue(); D.timers.length = 0; D.f = {}; D.slow = null;
   G.timeScale = 1; HUD.setSlowmo(false); HUD.say(null); HUD.setPrompt(null); HUD.setMarker(null); HUD.setUpload(null); HUD.setHold(null); HUD.setLock(null); HUD.hideBig();
   muffle(20000, 0.05);
   if (A.genLoop) { A.genLoop.stop(); A.genLoop = null; }
@@ -283,7 +254,10 @@ function enterLevel5() {
 const STATION_IN = [[-7.85, 0.0, -4.85, 7.85, 4.15, 4.85], [-22.08, -0.1, 7.92, -15.92, 2.92, 13.08]];
 const STATION_WIN = [[-4.6, 1.58, -4.85, 1.7], [0, 1.58, -4.85, 1.7], [4.6, 1.58, -4.85, 1.7], [-4.6, 1.58, 4.85, 1.7], [4.6, 1.58, 4.85, 1.7], [0, 1.2, 4.85, 1.9],
   [-7.85, 1.58, 0, 1.7], [7.85, 1.58, 0, 1.7], [-19.3, 1.5, 13.07, 1.3], [-15.92, 1.1, 10.55, 1.6]];
-G.p5HeloDown = () => say('P5_GRIN_16', 0.8);
+G.p5HeloDown = () => {
+  const p=D.p5;
+  if(p?.ph==='defend'&&p.heloIn&&!p.hindIn&&!p.fin) say('P5_GRIN_HIP',.32);
+};
 G.leavePart5 = () => {
   if (G.lvl !== 5) return;
   setIndoor([]); IN.u.uSnowCov.value = 0;
@@ -481,6 +455,7 @@ G.p5TruckHit = () => {
   const P5 = D.p5, tr = D.truck;
   if (!tr || !P5 || P5.truckHit) return;
   P5.truckHit = P5.truckDead = true;
+  clearDialogue();
   killTruck(tr, false);
   musicMode('p5loss');
   say('P5_GRIN_10', 0.5); say('P5_SAND_07', 0.8); say('P5_GRIN_11', 0.5);
@@ -557,6 +532,7 @@ G.updatePart5 = (dt, rdt) => {
   updateClaymores(dt);
   updateAssault(dt, P5);
   updateHelos(dt);
+  if(P5.heloIn)P5.heloActive=helosBusy();
   if (Q.wreck) {
     Q.wreck.t += dt;
     if (Math.random() < 0.5) G.fx.smoke(Q.wreck.pos, { size: 2, grow: 5, life: 5, color: 0x1a1918, alpha: 0.55, vy: 2.5, wind: 1 });
@@ -679,7 +655,7 @@ G.updatePart5 = (dt, rdt) => {
     if (P5.clayTip && D.t - P5.clayTip < 6) prompt = prompt || '按 <kbd>4</kbd> 在脚下布设阔剑地雷（敌人靠近自动引爆）';
     if (near(S.iglaPos, 1.8) && P5.ph !== 'igla' && (WP.clay || 0) < 3) { prompt = prompt || '按 <kbd>F</kbd> 拿取阔剑地雷'; if (hit('KeyF')) { WP.clay = 3; play('magin', { vol: 0.5, rev: 0 }); } }
     // the upload climbs to 99% and stalls -> finale (RPG at the player)
-    if (P5.hindDown && !P5.l90 && P5.up >= 92) { P5.l90 = true; say('P5_GRIN_12'); }
+    if (P5.hindDown && !P5.l90 && P5.up >= 95 && P5.up < 98) { P5.l90 = true; say('P5_GRIN_12'); }
     if (P5.hindDown && P5.up >= 99 && !P5.fin) {
       P5.fin = true;
       if (P.mounted) dismount();

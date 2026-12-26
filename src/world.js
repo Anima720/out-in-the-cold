@@ -1,4 +1,4 @@
-import { bufferRatio } from './pacing.js';
+import { fitDisplay } from './pacing.js';
 import { makePost14, SPAN_DISTANCE, triples } from './track14.js';
 import { G, THREE, mulberry32, clamp, smooth, damp } from './core.js';
 import { Builder, mat4, gable, labelTex } from './geom.js';
@@ -19,7 +19,7 @@ export const QUALITY = {
 
 export function createRenderer(canvas, Q) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
-  renderer.setDrawingBufferSize(innerWidth,innerHeight,bufferRatio(Q));
+  fitDisplay(renderer,Q);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.98;
@@ -201,7 +201,7 @@ function makeSnow(count) {
   geo.setAttribute('aRnd', new THREE.BufferAttribute(rnd, 1));
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false,
-    uniforms: { uOffset: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uBox: { value: box }, uSize: { value: 0.09 }, uPx: { value: innerHeight * (G.renderer ? G.renderer.getPixelRatio() : 1) }, uAlpha: { value: 0.9 }, ...IN.u },
+    uniforms: { uOffset: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uBox: { value: box }, uSize: { value: 0.09 }, uPx: { value: G.renderer?.domElement?.height ?? innerHeight }, uAlpha: { value: 0.9 }, ...IN.u },
     vertexShader: `
       uniform vec3 uOffset; uniform vec3 uCam; uniform vec3 uBox; uniform float uSize; uniform float uPx;
       attribute float aRnd; varying float vA;${IN_GLSL}
@@ -718,5 +718,5 @@ export function updateWorld(dt) {
 export function onResize() {
   const r = G.renderer; if (!r) return;
   G.camera.aspect = innerWidth / innerHeight; G.camera.updateProjectionMatrix();
-  if (W.snow) W.snow.material.uniforms.uPx.value = innerHeight * r.getPixelRatio(); // gl_PointSize is in buffer pixels
+  if (W.snow) W.snow.material.uniforms.uPx.value = G.sceneTarget?.height ?? r.domElement.height; // gl_PointSize is in buffer pixels
 }

@@ -1,0 +1,51 @@
+// Run with node tools/check_script.mjs. Check the source cues as well as their lifetime.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {LINES,CALL} from '../src/speech-script.js';
+import {eligible,queueLine,nextLine} from '../src/dialogue-cues.js';
+const sources='cave director part5 finale cine combat ai raider'.split(' ').map(
+  name=>readFileSync(new URL('../src/'+name+'.js',import.meta.url),'utf8')).join('\n');
+const literal=/['"]((?:P[125]_)?(?:SAND|TRUCK|GRIN|KRAS|E_NIKO|E_PRICE|E_SAND|MC)_[A-Z0-9_]+)['"]/g;
+const used=new Set([...sources.matchAll(literal)].map(m=>m[1]));
+for(const id of used)assert.ok(id in LINES || id in CALL,'Missing '+id);
+for(const [id,row] of Object.entries(LINES)){
+  const key=id.startsWith('MC_')?id.replace(/_(TRUCK|GRINCH)$/,''):id;
+  assert.ok(used.has(key),'Orphan cue '+id);
+  assert.ok(row.length>=3 && row.slice(0,3).every(x=>x.trim().length),'Incomplete '+id);
+  assert.match(row[2],/\p{Script=Han}/u,id);
+  assert.equal(/\p{Script=Cyrillic}/u.test(row[1]),row[0]==='克拉辛',id);
+}
+const d={q:[],rt:0,phase:'p5',p5:{ph:'defend',up:56,dishDone:true,heloIn:true}};
+const can=id=>eligible(d,{id,until:Infinity,scene:d.phase});
+assert.throws(()=>queueLine(d,'P5_GRIN_16'),/Unknown/);
+assert.equal(can('P5_GRIN_HIP'),true);
+assert.equal(can('P5_GRIN_REFUSE'),false);
+assert.equal(can('P5_GRIN_06'),true);
+assert.doesNotMatch(LINES.P5_GRIN_06[1],/seventy|75/i);
+queueLine(d,'P5_GRIN_HIP'); queueLine(d,'P5_GRIN_HIP');
+assert.equal(d.q.length,1);
+d.rt=3;
+assert.equal(nextLine(d),undefined);
+d.p5.heloActive=false;
+assert.equal(can('P5_SAND_10'),false);
+Object.assign(d.p5,{juggSpawned:true,juggDone:true,hindIn:true,hindDown:true,truckDead:true,up:92});
+assert.equal(can('P5_GRIN_HIP'),false);
+assert.equal(can('P5_GRIN_11'),false);
+assert.equal(can('P5_GRIN_12'),false);
+assert.equal(can('MC_RELOAD_TRUCK'),false);
+d.p5.up=95; assert.ok(can('P5_GRIN_12'));
+queueLine(d,'P5_GRIN_12');queueLine(d,'MC_DOWN_GRINCH');
+d.p5.ph='finale';d.p5.up=99;
+queueLine(d,'P5_GRIN_15',2);queueLine(d,'P5_KRAS_02');queueLine(d,'P5_GRIN_REFUSE');
+assert.equal(nextLine(d),undefined);
+d.rt=6;
+assert.equal(nextLine(d).id,'P5_GRIN_15');
+assert.equal(nextLine(d).id,'P5_KRAS_02');
+assert.equal(nextLine(d).id,'P5_GRIN_REFUSE');
+d.grinch={h:{alive:false}};
+assert.equal(can('P5_GRIN_REFUSE'),false);
+d.phase='bridge';
+assert.equal(can('MC_CONTACT_TRUCK'),false);
+assert.equal(can('TRUCK_08'),false);
+assert.equal(can('SAND_06'),true);
+console.log('PASS',Object.keys(LINES).length,'dialogue IDs, speaker, timing, interruptions and story gates');

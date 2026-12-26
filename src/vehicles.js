@@ -65,17 +65,23 @@ export function updateRockets(dt) {
       if (L < (r.hitR || 3.5)) { explodeAt(r.pos, 2.2, 10, 40, { noPlayerDmg: true, wind: 0.5 }); G.rockets.splice(i, 1); if (G.onBridgeHit) G.onBridgeHit(); continue; }
     }
     const step = r.vel.length() * dt; _d.copy(r.vel).normalize();
-    let hit = null;
+    let hit = null, vehicle = null, impact = 0;
     if (!r.home) {
       const hb = rayBoxes(r.pos, _d, step, true), hg = rayGround(r.pos, _d, step);
       hit = hb && (!hg || hb.t < hg.t) ? hb : hg;
       if (!hit && r.owner !== 'player' && r.pos.distanceTo(P.eye) < 1.4) hit = { t: 0 };
-      if (r.owner === 'player') for (const s of G.sleds) { if (s.dead || !s.rayTest) continue; const h = s.rayTest(r.pos, _d, step); if (h && (!hit || h.t < hit.t)) { hit = h; s.hurt(1500, _d, 'body', 0, { heavy: true }); } }
-      if (r.owner === 'player' && G.helos) for (const s of G.helos) { if (s.dead) continue; const h = s.rayTest(r.pos, _d, step); if (h && (!hit || h.t < hit.t)) { hit = h; s.hurt(1700, _d, 'body', 0, { heavy: true }); } }
+      if (r.owner === 'player') for (const s of G.sleds) { if (s.dead || !s.rayTest) continue; const h = s.rayTest(r.pos, _d, step); if (h && (!hit || h.t < hit.t)) { hit = h; vehicle = s; impact = 1500; } }
+      if (r.owner === 'player' && G.helos) for (const s of G.helos) { if (s.dead) continue; const h = s.rayTest(r.pos, _d, step); if (h && (!hit || h.t < hit.t)) { hit = h; vehicle = s; impact = 1700; } }
       if (r.owner === 'player' && !hit && G.humans) for (const h of G.humans) { if (!h.alive || h.faction === 'us') continue; if (h.j[J.P].distanceTo(r.pos) < 1.0) { hit = { t: 0 }; break; } }
     }
     if (hit || r.life > (r.home ? 12 : 6)) {
-      if (hit) { r.pos.addScaledVector(_d, hit.t); explodeAt(r.pos, 1.3, 7.5, r.owner === 'player' ? 60 : 75); }
+      if (hit) {
+        // Resolve only the nearest surface. A vehicle can be behind another
+        // one within a single step, and hurt() may itself trigger a blast.
+        r.pos.addScaledVector(_d,hit.t);
+        vehicle?.hurt(impact,_d,'body',0,{heavy:true,projectile:r,point:r.pos});
+        explodeAt(r.pos,1.3,7.5,r.owner==='player'?60:75);
+      }
       G.rockets.splice(i, 1); continue;
     }
     r.pos.addScaledVector(r.vel, dt);

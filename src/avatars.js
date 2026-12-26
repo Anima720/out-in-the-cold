@@ -325,16 +325,39 @@ function hitReact(st, h, dt, sit) {
   st.kneeV += -81 * st.knee * sub; st.kneeV *= Math.max(0, 1 - 2 * 0.6 * 9 * sub); st.knee += st.kneeV * sub;
   if (st.hA.lengthSq() > 0.49) st.hA.setLength(0.7);
 }
+// A vehicle supplies world-space ankle and palm contacts. Keep the hips
+// aligned with the seat as a passenger twists to engage a target.
+function footrests(st, m, seat) {
+  const { forward, up } = seat;
+  _right.crossVectors(forward, up);
+  for (let side = 0; side < 2; ++side) {
+    const T = side ? B.RT : B.LT, K = T + 1, A = T + 2;
+    const hip = st.P[T], target = side ? seat.footR : seat.footL;
+    _pole.copy(forward).addScaledVector(_right, (side ? 1 : -1) * (seat.kneeOut ?? .13));
+    _pole.addScaledVector(up, .32);
+    ik2(hip, target, side ? m.len.thR : m.len.thL, side ? m.len.shR : m.len.shL, _pole, _jE, _jH);
+    _axis.subVectors(_jH, hip).normalize();
+    _pole.addScaledVector(_axis, -_axis.dot(_pole)).normalize();
+    segBone(st, m, T, hip, _jE, _pole);
+    segBone(st, m, K, _jE, _jH, _pole);
+    // The boot sole is flat in bind space. Keep its original toe-out angle.
+    _M.makeBasis(_right, up, forward).scale(_sc.set(-1, 1, 1)).multiply(m.bind[A]);
+    st.P[A].copy(_jH); st.Q[A].setFromRotationMatrix(_M);
+  }
+}
+
 function solve(av, h, dt, st) {
   const m = av.model, j = h.j, P = st.P, Qw = st.Q, A = st.acc;
   // ---- what he is doing
   const sit = !!h.sit, sp = sit ? 0 : h.spd || 0, c = sit ? 0 : h.crouch || 0;
   const mw = smooth((sp - 0.12) / 0.45);
   const chestYaw = yawOf(h.bodyFwd);
+  const seat = h.sit?.footL && h.sit, bars = seat?.driver;
   let legT = h.yaw, back = false;
   if (mw > 0.01 && h.mvS) { const mv = yawOf(h.mvS), rel = angDiff(h.yaw, mv); if (Math.abs(rel) > 1.95) { back = true; legT = mv + Math.PI; } else legT = h.yaw + clamp(rel, -1.45, 1.45); }
   if (st.first) { st.legYaw = legT; st.first = false; }
   st.legYaw += angDiff(st.legYaw, legT) * (1 - Math.exp(-(mw > 0.3 ? 7 : 3.5) * dt));
+  if (seat) st.legYaw = yawOf(seat.forward);
   // ---- clip weights and times
   A.fill(0); st.root.set(0, 0, 0);
   st.ti += dt;
@@ -354,6 +377,7 @@ function solve(av, h, dt, st) {
   // ---- forward kinematics: model faces +Z; turned to the legs' yaw, standing on h.pos
   const th = st.legYaw + Math.PI;
   _qy.setFromAxisAngle(UP, th);
+  if (seat) _qy.premultiply(_q.setFromUnitVectors(UP, seat.up));
   st.crouchMv += ((sit ? 0 : c * mw) - st.crouchMv) * (1 - Math.exp(-8 * dt));
   hitReact(st, h, dt, sit);
   const drop = 0.34 * st.crouchMv + 0.3 * Math.max(0, st.knee);
@@ -364,7 +388,7 @@ function solve(av, h, dt, st) {
   // footing. During the ladder climb the scripted hand contacts take priority.
   const tired = av.crew && !av.operator ? (h.grips ? .24 : 1) : 0;
   const labour = tired * (.185 + .038 * Math.sin(st.ti * 3.7) + mw * .054 * Math.sin(TAU * st.ph));
-  const leanT = (h.aimT || 0) * (0.1 - aimP * 0.45) + 0.28 * st.crouchMv - (h.flinch || 0) * 0.15 - (h.recoil || 0) * 0.06 + labour;
+  const leanT = (h.aimT || 0) * (0.1 - aimP * 0.45) + 0.28 * st.crouchMv - (h.flinch || 0) * 0.15 - (h.recoil || 0) * 0.06 + labour + (seat?.lean || 0);
   st.lean += (leanT - st.lean) * (1 - Math.exp(-10 * dt));
   const cy = st.legYaw + twist; rightYaw(cy, _cr); fwdYaw(cy, _cf);
   for (let i = 0; i < NB; i++) {
@@ -392,9 +416,11 @@ function solve(av, h, dt, st) {
   // seated: the pelvis joint goes onto the seat
   if (sit) { _v3.copy(m.off.P).applyQuaternion(Qw[B.P]).add(P[B.P]); _v3.subVectors(h.sit.seat, _v3); for (let i = 0; i < NB; i++) P[i].add(_v3); }
   else plantFeet(st, m, h, dt, drop, _cf, ik2);
+  if (seat) footrests(st, m, seat);
   // ---- arms onto the grips (the gun rides on the mocap shoulder: grips and gun moved by the shoulder's offset)
   const holds = !!(h.grips || (h.sit && h.sit.driver) || !h.noWeapon || h.handL || h.sidearm);
   st.arms += ((holds ? 1 : 0) - st.arms) * (1 - Math.exp(-10 * dt));
+  if (bars) st.arms = 1;
   if (st.arms > 0.02) {
     const fixed = !!(h.grips || (h.sit && h.sit.driver));
     const armed = !fixed && !h.sit && !h.noWeapon && !h.handL;
@@ -430,16 +456,25 @@ function solve(av, h, dt, st) {
       }
     }
     j[J.W0].add(_dR); j[J.W1].add(_dR);
+    if (bars && seat.sling) {
+      const across = _right.subVectors(P[B.RU], P[B.LU]).normalize();
+      const up = _axis.subVectors(P[B.N], seat.seat).normalize();
+      const forward = _palm.crossVectors(up, across).normalize();
+      j[J.W0].copy(P[B.LU]).addScaledVector(up, .064).addScaledVector(forward, .165);
+      j[J.W1].copy(j[J.W0]).addScaledVector(across, .535).addScaledVector(up, -.66);
+      h.weaponUp.copy(up);
+    }
     for (const sd of [0, 1]) {
       const S = sd ? B.RU : B.LU, Ei = sd ? B.RF : B.LF, Hi = sd ? B.RH : B.LH, l1 = sd ? m.len.uaR : m.len.uaL, l2 = sd ? m.len.faR : m.len.faL;
       const gripping = armed && (sd || h.sidearm !== 1);
       _jT.copy(gripping ? (sd ? h.heldR : h.heldL) : j[sd ? J.HR : J.HL]);
+      if (bars) _jT.copy(sd ? seat.barR : seat.barL);
       if (!(sd === 0 && h.handL)) _jT.add(_dR);
-      if (gripping) {
+      if (bars || gripping) {
         // The game supplies a point inside the glove. Solve to the wrist, then
         // refine once using the hand's actual rotation and bind-space centre.
-        _jT.addScaledVector(_right, sd ? .012 : -.008);
-        if (!sd && !h.sidearm) _jT.addScaledVector(h.weaponUp, h.gunKind === 'rpg' ? -.026 : .016);
+        if (!bars) _jT.addScaledVector(_right, sd ? .012 : -.008);
+        if (!bars && !sd && !h.sidearm) _jT.addScaledVector(h.weaponUp, h.gunKind === 'rpg' ? -.026 : .016);
         _contact.copy(_jT);
         _jT.addScaledVector(_v2.subVectors(_contact, P[S]).normalize(), -.053);
       }
@@ -453,7 +488,7 @@ function solve(av, h, dt, st) {
       if (st.arms < 0.98) _jT.lerpVectors(P[Hi], _jT, st.arms);
       if (sd) _pole.set(0, -0.8, 0).addScaledVector(_cr, 0.75).addScaledVector(_cf, -0.2);
       else _pole.set(0, -1, 0).addScaledVector(_cr, -0.4).addScaledVector(_cf, -0.1);
-      const passes = gripping && st.arms > .98 ? 2 : 0;
+      const passes = bars ? 3 : gripping && st.arms > .98 ? 2 : 0;
       for (let pass = passes; pass >= 0; pass--) {
         ik2(P[S], _jT, l1, l2, _pole, _jE, _jH);
         const e = _v3.subVectors(_jE, P[S]).normalize(), f = _v.subVectors(_jH, _jE).normalize();

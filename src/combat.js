@@ -390,26 +390,14 @@ export function mateYield(m, dt, moveFn) {
 }
 
 // ---------- callouts (subtitles through the director's dialogue queue; only when no story line is playing or queued)
-const CALL = {
-  MC_CONTACT: ["Contact! Twelve o'clock!", '接敌！正前方！'],
-  MC_DOWN: ['Tango down.', '干掉一个。'],
-  MC_DOWN2: ['Got him.', '解决了。'],
-  MC_RELOAD: ['Reloading!', '换弹！'],
-  MC_NADE: ['Grenade! Get clear!', '手雷！快躲开！'],
-  MC_FLANK: ["They're flanking us!", '有人从侧面包抄！'],
-  MC_FINISH: ["That one's still moving!", '那个还在动！'],
-  MC_RETREAT: ["They're falling back!", '他们在后撤！'],
-  MC_MG: ['Machine gunner! Stay down!', '机枪手！压低身子！'],
-  MC_SNIPER: ['Sniper! Watch for the glint!', '狙击手！注意镜头反光！'],
-  MC_SHOTGUN: ['Shotgunner closing in!', '霰弹枪手冲过来了！'],
-  MC_MELEE: ['Get off me!', '滚开！'],
-};
+import { CALL } from './speech-script.js';
+import { cineFree } from './dialogue-cues.js';
 export function callout(m, id, urgent) {
   if (!m || !m.h || !m.h.alive || m.h.hidden || G.state !== 'play' || !CALL[id] || !m.name) return false;
-  if (D.cur || D.q.length) return false;
+  if (D.cur || D.q.length || !cineFree(D)) return false;
   if (G.t - AI.callT < (urgent ? 5 : 11) || G.t - (AI.callIds[id] ?? -99) < 28) return false;
   const key = `${id}_${m.name}`;
-  if (!LINES[key]) LINES[key] = [m.name, CALL[id][0], CALL[id][1]];
+  if (!LINES[key]) return false;
   AI.callT = G.t; AI.callIds[id] = G.t; say(key, 0); AI.stats.calls = (AI.stats.calls || 0) + 1;
   return true;
 }

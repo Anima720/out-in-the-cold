@@ -14,41 +14,25 @@ import { play, playVO, playBark, musicMode, muffle, A, loop, stopAllLoops } from
 import { HUD } from './hud.js';
 
 // ---- dialogue (ids match the voice-over file names)
-export const LINES = {
-  SAND_01: ['SANDMAN', "Train's pulling out! Move, move, move!", '列车要开了！快，快，快！'],
-  GRIN_01: ['GRINCH', 'You want us to catch a train? In this?', '你要我们追火车？就这天气？'],
-  TRUCK_01: ['TRUCK', "I'm on! Boss, come on!", '我上来了！头儿，快！'],
-  SAND_02: ['SANDMAN', 'Clear these cars. Push to the engine.', '清掉这些车厢，推进到车头。'],
-  GRIN_02: ['GRINCH', 'Snowmobiles, left side!', '左侧，雪地摩托！'],
-  TRUCK_02: ['TRUCK', "More on the right! They're trying to board!", '右边还有！他们想爬上车！'],
-  SAND_03: ['SANDMAN', 'Grinch, take the engine. Truck, with me.', '格林奇，去控制车头。特拉克，跟我来。'],
-  GRIN_03: ['GRINCH', "Engine's mine. Anybody know how to drive a Russian train?", '车头拿下了。谁会开俄国火车？', true],
-  GRIN_05: ['GRINCH', 'Big lever, all the way forward. How hard can it be?', '大操纵杆，推到底。能有多难？', true],
-  TRUCK_05: ['TRUCK', 'Boss, get on that DShK!', '队长，上那挺 DShK！'],
-  TRUCK_03: ['TRUCK', "Hind! Twelve o'clock high!", '雌鹿直升机！正前方高空！'],
-  SAND_05: ['SANDMAN', 'Light it up! Keep it off the engine!', '打它！别让它靠近车头！'],
-  GRIN_04: ['GRINCH', 'Uh, guys? Bridge coming up.', '呃，各位？前面是桥。', true],
-  TRUCK_04: ['TRUCK', "It's lining up on the bridge—", '它对准桥了——'],
-  SAND_06: ['SANDMAN', 'Everybody — JUMP!', '所有人——跳！'],
-  TRUCK_06: ['TRUCK', 'Boss… Boss! On your feet.', '头儿……头儿！站起来。'],
-  KRAS_01: ['克拉辛', 'Американцы на поезде. Остановить состав. Любой ценой.', '美国人在火车上。把车拦下来，不惜一切代价。', true],
-  TRUCK_07: ['TRUCK', 'More sleds — both sides!', '又来一批雪地摩托——两边都有！'],
-  GRIN_06: ['GRINCH', 'Got sleds coming up the left!', '左边又上来几辆雪地摩托！', true],
-  TRUCK_08: ['TRUCK', 'Right side! Swing it around!', '右边！把枪转过去！'],
-  GRIN_07: ['GRINCH', "Bridge is gone! I'm on the brakes — she won't stop!", '桥没了！我在刹车——停不下来了！', true],
-  TRUCK_09: ['TRUCK', 'Get to the side! Get ready to jump!', '到车边上去！准备跳车！'],
-};
+import { LINES } from './speech-script.js';
+import { queueLine, nextLine } from './dialogue-cues.js';
+export { LINES };
 
 export const D = { phase: '', t: 0, rt: 0, ck: 0, q: [], cur: null, f: {}, timers: [], slow: null };
 
-export function say(id, delay = 0) { D.q.push({ id, at: D.rt + delay }); }
+export function say(id, delay = 0) { queueLine(D,id,delay); }
+export function clearDialogue(){
+  D.q.length=0; D.cur=null; HUD.say(null);
+  A.stopVoice?.();
+}
 export function after(sec, fn) { D.timers.push({ at: D.t + sec, fn }); }
 export function afterReal(sec, fn) { D.timers.push({ atR: D.rt + sec, fn }); }
 
 function updateDialogue() {
   if (D.cur && D.rt > D.cur.end) { D.cur = null; HUD.say(null); }
   if (!D.cur && D.q.length && D.rt >= D.q[0].at) {
-    const { id } = D.q.shift();
+    const cue=nextLine(D); if(!cue)return;
+    const { id } = cue;
     const L = LINES[id];
     const words = L[1].split(/\s+/).length;
     const vo = playVO(id, !!L[3]);
@@ -61,6 +45,7 @@ function updateDialogue() {
 
 let barkT = -9;
 G.bark = (id, pos, force) => {
+  if (D.phase==='north'||D.phase==='p5'&&D.p5?.ph==='finale')return;
   if (!force && D.rt - barkT < 1.6) return;
   barkT = D.rt; playBark(id, pos);
 };
@@ -79,7 +64,7 @@ function clearAll() {
   if (W.gorgeGroup) { W.root.remove(W.gorgeGroup); W.gorgeGroup = null; }
   W.fogTarget = W.fogDensity = 0.0115;
   G.s = 0; rebuildChunks();
-  D.q.length = 0; D.cur = null; D.timers.length = 0; D.f = {}; D.slow = null;
+  clearDialogue(); D.timers.length = 0; D.f = {}; D.slow = null;
   G.timeScale = 1; HUD.setSlowmo(false); HUD.say(null); HUD.setPrompt(null); HUD.setMarker(null);
   muffle(20000, 0.05);
   G.lastShotT = -9;
@@ -496,7 +481,7 @@ export function updateDirector(dt, rdt) {
     }
     // the engine reaches the lip: slow motion, JUMP (the player is still aboard and sees it tip over)
     if (!D.f.jumpOpen && !D.f.jumped && gorge.broken && dLoco < 6) {
-      D.f.jumpOpen = true; D.q.length = 0; D.cur = null; say('SAND_06'); HUD.objective('跳车！'); HUD.setMarker(null);
+      D.f.jumpOpen = true; clearDialogue(); say('SAND_06'); HUD.objective('跳车！'); HUD.setMarker(null);
       D.slow = { t: 0, hold: 3.4, out: 1.1, k: 0.3 }; HUD.setSlowmo(true); play('slowmo', { vol: 1, noSlow: true, rev: 0.2 });
       if (D.f.lookSalvo) { P.autoLook = null; D.f.lookSalvo = false; }
       mateJump(D.truck, 0.25); mateJump(D.grinch, 0.55);

@@ -123,7 +123,7 @@ export class Streaks {
     this.geo.instanceCount=n;
     if(n===0) return;
     const uniforms=this.mesh.material.uniforms;
-    uniforms.pixel.value=2/G.renderer.domElement.height;
+    uniforms.pixel.value=2/(G.sceneTarget?.height ?? G.renderer.domElement.height);
     uniforms.mist.value=G.scene.fog?.density??0;
     for(const attr of [this.tail,this.head,this.light]){
       attr.clearUpdateRanges();

@@ -1,5 +1,6 @@
-import { THREE } from './core.js';
-import { Builder, mat4 } from './geom.js';
+import { G, THREE, clamp } from './core.js';
+import { IN } from './indoor.js';
+import { mat4 } from './geom.js';
 import { finish as F, H, assembly, turned, band, screw, side, plate, mark, ribs, mergeInto } from './armory.js';
 
 // Laminated sight glass. The edge of the coating catches a little of the sky at
@@ -7,7 +8,7 @@ import { finish as F, H, assembly, turned, band, screw, side, plate, mark, ribs,
 export function coated(g,shape,x,y,z,round){
   const material=new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,
-    uniforms:{roundLens:{value:round?1:0}},
+    uniforms:{roundLens:{value:round?1:0},daylight:{value:1}},
     vertexShader:`varying vec2 v;
       varying vec3 ray;
       void main(){
@@ -17,7 +18,7 @@ export function coated(g,shape,x,y,z,round){
       }`,
     fragmentShader:`varying vec2 v;
       varying vec3 ray;
-      uniform float roundLens;
+      uniform float roundLens,daylight;
       float hash(vec2 p){
         vec3 u=fract(p.xyx*vec3(.102,.138,.123));
         u+=dot(u,u.yzx+33.55);
@@ -29,20 +30,26 @@ export function coated(g,shape,x,y,z,round){
         float border=smoothstep(.57,1.,r);
         vec2 p=v+ray.xy*.68;
         float f=dot(p,vec2(.22,.86));
-        float ridge=abs(f-.11-.048*sin(p.x*8.)-.024*sin(p.x*18.));
-        vec3 low=vec3(.011,.04,.067),high=vec3(.087,.247,.299);
+        float ridge=abs(f-.13-daylight*.052*sin(p.x*8.));
+        vec3 low=vec3(.009,.026,.04);
+        vec3 high=mix(vec3(.096,.046,.019),vec3(.082,.235,.288),daylight);
         vec3 c=mix(low,high,smoothstep(-.12,.45,f));
-        c+=vec3(.088,.128,.127)*exp(-ridge*11.)*angle;
+        c+=mix(vec3(.135,.062,.022),vec3(.082,.124,.125),daylight)*exp(-ridge*12.)*angle;
         c+=vec3(.26,.122,.036)*smoothstep(.34,.99,r)*(.5+.5*cos(f*5.+angle*2.));
         c+=vec3(.52,.52,.39)*exp(-90.*abs(length(p+vec2(.14,-.21))-.97))*angle;
         float dust=smoothstep(.977,1.,hash(floor(v*73.)))*(.1+.45*border);
-        float a=min(.78,.029+.23*border+.38*angle+.16*dust);
+        float a=min(.72,.025+.214*border+(.24+.124*daylight)*angle+.145*dust);
         gl_FragColor=vec4(c+vec3(.64,.53,.35)*dust,a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
   });
-  const m=new THREE.Mesh(shape,material);m.position.set(x,y,z);m.renderOrder=10;g.add(m);
+  const m=new THREE.Mesh(shape,material);m.position.set(x,y,z);m.renderOrder=10;
+  // Match the eye's light adaptation in the mine and inside the train.
+  m.onBeforeRender=()=>{
+    material.uniforms.daylight.value=clamp((G.sunI??1.6)*.625,0,1)*(1-.88*(IN.cam||0));
+  };
+  g.add(m);
 }
 function glass(g,r,z){
   coated(g,new THREE.CircleGeometry(r,56),0,0,z,true);
@@ -63,13 +70,23 @@ function bridge(g,R,w,len){
     b.boxC(s*(left-.0019),.0109,end*.39,.002,.002,.011,'chrome',F.parker);
   }
   b.boxC(0,-.0099,0,w+.002,.004, len,'anodized',F.graphite,0,0,0,.0006);
-  b.boxC(0,.0133,0,w+.003,.006,len-.003,'anodized',F.receiver,0,0,0,.00076);
+  // Bevel the saddle ends and keep the gap under the tube open.
+  const t=left+.0015;
+  plate(b,[[-t,.0118],[-t+.0012,.0104],[t-.0012,.0104],[t,.0118],
+    [t,.0146],[t-.0015,.016],[-t+.0015,.016],[-t,.0146]],
+    len-.0036,mat4(0,0,0),F.receiver,'anodized',.00032);
   b.boxC(0,.0094,0,w-.001,.002,len-.008,'grip',F.black);
   for(const k of [-1,1]){
     b.cyl(0,-.012,k*end*.61,.0023,.0023,w+.004,'anodized',F.dark,0,0,H,12);
     screw(b,k*w*.285,.0131,end-.0012,.00165,0,-.3,false);
   }
-  b.boxC(-left-.0045,-.0106,.001,.004,.004,len*.73,'chrome',F.parker,.067,0,0,.00065);
+  // Cam lever and spring catch nested into the outboard clamp.
+  side(b,[[-end*.76,-.0119],[-end*.61,-.0159],[-end*.39,-.0161],
+    [-end*.18,-.0134],[end*.72,-.0118],[end*.77,-.0096],[-end*.35,-.0087]],
+    .0029,-left-.00468,F.iron,'anodized',.00046);
+  screw(b,-left-.0066,-.0122,-end*.54,.00286,-1,.67);
+  for(let i=0;i<4;i++)b.boxC(-left-.00677,-.0109,end*(.14+i*.113),
+    .0006,.00243,.00065,'chrome',F.parker,-.28,0,0,0);
   mergeInto(b,R,holder);
   holder.scale.y=1/h;unit.add(holder);g.add(unit);g.userData.riser=unit;
 }
@@ -79,7 +96,13 @@ function dial(b,x,y,z,r,length,axis,material=F.iron){
   turned(b,[[0,r*.85],[.0007,r],[length*.28,r],[length*.31,r*.83],
     [length*.41,r*.83],[length*.46,r*.965],[length-.001,r*.965],[length,r*.887,F.grey],
     [length,r*.78,material],[length-.00048,r*.7],[length-.00048,.0001]],material,'anodized',M,30);
-  ribs(b,M.clone().multiply(mat4(0,0,length*.707)),r*.968,r*.128,length*.37,24,F.grey,'anodized',.00061);
+  // One scalloped collar gives the knob a rolled edge and a continuous rim.
+  const outline=[];
+  for(let i=0;i<16;i++)for(const [a,q] of [[0,.947],[.18,1.015],[.62,1.015],[.80,.947]]){
+    const t=(i+a)*Math.PI/8;
+    outline.push([q*r*Math.cos(t),q*r*Math.sin(t)]);
+  }
+  plate(b,outline,length*.335,M.clone().multiply(mat4(0,0,length*.705)),F.parker,'anodized',.00017);
   b.add(new THREE.BoxGeometry(.97*r,r*.163,.0003).translate(0,0,length-.000285),'grip',F.black,M.clone().multiply(mat4(0,0,0,0,0,.57)));
   for(let i=-3;i<=3;i++){
     const a=i*.51;
@@ -110,7 +133,11 @@ export function microSight(R,ret,L){
       'anodized',a===1.57?F.copper:0xb2afa0,0,0,-a,0);
   }
   b.boxC(0,-.0148,-.001,.022,.007,.042,'anodized',F.iron,0,0,0,.00139);
-  b.boxC(0,-.011,.019,.019,.006,.011,'anodized',F.iron,.34,0,0,.00105);
+  // The recessed emitter stays below the aiming window.
+  plate(b,[[-.0094,-.0153],[-.0081,-.0127],[-.0046,-.0106],
+    [.0046,-.0106],[.0081,-.0127],[.0094,-.0153]],
+    .0091,mat4(0,0,.0185),F.shadow,'grip',.00028);
+  b.boxC(0,-.01157,.0234,.0047,.00073,.00032,'anodized',F.parker,0,0,0,0);
   // Offset rheostat, locking cap and windage knob.
   dial(b,.0146,0,-.004,.0083,.0103,1);
   dial(b,0,.0155,-.005,.0079,.0094,0);
@@ -124,28 +151,54 @@ export function microSight(R,ret,L){
   return {g,ret};
 }
 
+// A hard guard and an elastomer lens carrier sit on separate shoulders. The
+// aperture, lower sill and sight axis stay clear of the reticle at full ADS.
 export function windowSight(R,ret,L){
   const [g,b]=assembly(),e=L/2;
-  const hood=[[-.023,-.016],[-.023,.009],[-.018,.018],[-.013,.0205],[.013,.0205],
-    [.018,.018],[.023,.009],[.023,-.016]];
-  const cut=[[-.019,-.013],[-.019,.008],[-.0155,.0145],[-.011,.0164],[.011,.0164],[.0155,.0145],[.019,.008],[.019,-.013]];
+  const hood=[[-.023,-.016],[-.023,.008],[-.0219,.0118],[-.0173,.0186],[-.014,.0205],
+    [.014,.0205],[.0173,.0186],[.0219,.0118],[.023,.008],[.023,-.016]];
+  const cut=[[-.019,-.013],[-.019,.008],[-.0155,.0145],[-.011,.0164],
+    [.011,.0164],[.0155,.0145],[.019,.008],[.019,-.013]];
+  const glassWindow=[[-.0164,-.011],[-.0164,.008],[-.012,.0136],[.012,.0136],
+    [.0164,.008],[.0164,-.011]];
   plate(b,hood,.036,mat4(0,0,.001),F.parker,'anodized',.00073,[cut]);
-  plate(b,cut,.007,mat4(0,0,-.006),F.dark,'grip',.00046,
-    [[[-.0164,-.011],[-.0164,.008],[-.012,.0136],[.012,.0136],[.0164,.008],[.0164,-.011]]]);
+  plate(b,cut,.007,mat4(0,0,-.006),F.dark,'grip',.00046,[glassWindow]);
+  // Recessed wiper seal and narrow wear line on the eyepiece.
+  const seal=cut.map(([x,y])=>[x*1.042,y*1.058]);
+  plate(b,seal,.00056,mat4(0,0,.01966),F.dark,'grip',.00013,[cut]);
+  for(const s of [-1,1]){
+    screw(b,s*.02147,-.009,.01975,.00156,0,-.54*s);
+    screw(b,s*.01476,.01719,.01975,.00115,0,.41*s);
+    b.boxC(.019*s,.0125,.01978,.00069,.0032,.00018,'anodized',F.worn,0,0,s*.59,0);
+  }
   b.boxC(0,-.022,0,.042,.018,L,'grip',F.graphite,0,0,0,.0042);
   b.boxC(0,-.031,0,.037,.005,L-.01,'anodized',F.iron,0,0,0,.0012);
-  b.boxC(0,-.022,e,.036,.015,.004,'grip',F.black,0,0,0,.0016);
+  const key=(x,y,z,w,h,ch,d,c,mat)=>{
+    const outline=[[-w,-h+ch],[-w,h-ch],[-w+ch,h],[w-ch,h],[w,h-ch],[w,-h+ch],
+      [w-ch,-h],[-w+ch,-h]];
+    plate(b,outline,d,mat4(x,y,z),c,mat,.00021);
+  };
+  key(0,-.022,e-.00024,.0188,.0078,.0023,.0032,F.iron,'anodized');
+  key(0,-.022,e+.0012,.0179,.007,.0018,.0015,F.black,'grip');
   for(const s of [-1,1]){
-    const x=.008*s;
-    b.boxC(x,-.022,e+.002,.013,.0105,.003,'grip',F.receiver,0,0,0,.0016);
-    for(let j=-1;j<=1;j++)
-      b.boxC(x+j*.00163,-.021,e+.0037,.00076,.0044,.00075,'grip',0x9b9c96,0,0,-j*s*.78,0);
+    const x=s*.00755;
+    key(x,-.022,e+.00224,.0068,.00555,.0014,.0016,F.graphite,'grip');
+    key(x,-.022,e+.00314,.0059,.00456,.001,.00077,F.receiver,'grip');
+    for(const j of [-1,1]){
+      b.boxC(x+j*.00148,-.022,e+.0038,.00091,.00485,.00031,'grip',0xbdb8a8,0,0,-j*s*.8,0);
+      b.boxC(x+.00445*j,-.022,e+.00372,.00038,.00455,.00039,'grip',F.parker,0,0,0,0);
+    }
+    screw(b,.01614*s,-.022,e+.00204,.00134,0,.58*s);
     screw(b,s*.0228,-.007,.009,.0029,s,.28);
     screw(b,s*.0228,-.01,-.013,.00231,s,.67);
+    b.cyl(s*.009,-.02,-.029,.009,.009,.026,'anodized',F.dark,H,0,0,22);
+    band(b,-.041,.0032,.00865,.0094,F.iron,'anodized',mat4(s*.009,-.02,0),20);
   }
+  // Windage control and engraved index at the front corner of the hood.
   dial(b,-.022,-.003,-.006,.0076,.0082,-1);
   mark(b,0,-.02386,.006,.004,.027,.0055);
-  for(let s of [-1,1])b.cyl(s*.009,-.02,-.029,.009,.009,.026,'anodized',F.dark,H,0,0,22);
+  mark(b,5,-.0239,-.0017,.0107,.011,.0045);
+  b.boxC(-.02386,-.003,.0033,.00044,.00077,.00268,'anodized',F.copper,0,0,0,0);
   mergeInto(b,R,g);bridge(g,R,.031,.049);
   coated(g,new THREE.PlaneGeometry(.033,.025),0,.001,-.006,false);
   g.add(ret);return {g,ret};

@@ -11,6 +11,7 @@ import { machineGun } from './model-pkm.js';
 import { workshop } from './model-kit.js';
 import { airDefenceTube, grenadeTube, rocketBody } from './model-launcher.js';
 import { armoryMaterials } from './armory.js';
+import { driveHands, rigArm, loosen } from './hand-motion.js';
 import { hand, gloveMats } from './hands.js';
 import { IN } from './indoor.js';
 import { W as WLD } from './world.js';
@@ -46,22 +47,19 @@ function rifleHands(b, fy = 0, lb = b, rb = b, hz = -.25, trig = [.001,-.049,.07
     curl:[[.55,.75,.35],[1.6,1.75,.9],[1.6,1.75,.9],[1.6,1.75,.9]],spread:-.4,
     thumb:{path:[[-.009,-.049,.175],[-.032,-.051,.143],[-.03,-.055,.125]]},elbow:RE_RIFLE});
   const z=hz+(carbine?.005:0),r=support.radius??.030;
-  const L=hand(lb,{side:'L',tag:'rifleL',grip:b.prims,
+  hand(lb,{side:'L',tag:'rifleL',grip:b.prims,
     palm:[-.013,-.031-fy,z],fwd:[.84,-.19,-.52],up:[-.35,-.94,-.13],
     curl:[[1.4,1.5,.8],[1.45,1.55,.8],[1.45,1.55,.8],[1.45,1.5,.8]],spread:-.3,
     thumb:{path:[[-r-.021,.004,z-.043],[-r-.009,.024,z-.066],[-r+.002,.035,z-.076]]},
     elbow:LE_RIFLE});
-  R.lw = new THREE.Vector3().setFromMatrixPosition(L.m).toArray();          // where the support wrist ended up (reload swings start here)
   return R;
 }
-let RW_RIFLE = [0.03, -0.036, 0.186];
-function leftHand(g, lb, z = 0) { const lh = new THREE.Group(), la = new THREE.Group(); lb.build(VM, la, { cast: false }); lh.add(la); lh.userData.anim = la; lh.position.z = z; g.add(lh); return lh; }
-const LW_RIFLE = [-0.06, -0.056, -0.245];                                // left wrist on the handguard (rifleHands)
+function viewArm(g, lb, z = 0) { const lh = new THREE.Group(), la = new THREE.Group(); rigArm(lb, VM, la); lh.add(la); lh.userData.anim = la; lh.position.z = z; g.add(lh); return lh; }
 
-// ---- magazine change: a second left hand, closed round a copy of the magazine, does the swap.
-// The copy sits exactly on the seated magazine when the hands trade, so the hand-off is invisible.
+// Reload targets only. The one support hand travels to and from these frames.
+// The magazine copy matches the seated magazine exactly when transferred.
 // `opts.mag` overrides the carried magazine (pistol: the full body, not just the base plate that shows under the grip).
-function reloadRig(m, lw, opts = {}) {
+function reloadRig(m, opts = {}) {
   if (opts.none) return m;
   m.g.updateMatrixWorld(true);
   const src = opts.mag || m.mag, box = new THREE.Box3().setFromObject(src), c = box.getCenter(new THREE.Vector3());
@@ -83,18 +81,16 @@ function reloadRig(m, lw, opts = {}) {
     bd = d; PZ = q.box[0][2]; rear = PZ + q.box[1][2]; right = q.box[0][0] + q.box[1][0];
   } }
   const PC = [box.min.x - 0.0015, PY, PZ + 0.004];
-  hand(b, { side: 'L', tag: 'magHand', grip: mp, palm: PC, fwd: f.toArray(), up: u.toArray(),
+  hand(b, { side: 'L', tag: 'magHand', grip: mp, palm: PC, fwd: f.toArray(), up: u.toArray(), compact:opts.bolt==='pistol',
     curl: [[1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9]], spread: -0.4,
     thumb:{path:[[-.013,PY+.028,rear+.020],[.017,PY+.016,rear+.010],[right+.016,PY+.009,rear-.008]]},
     // The PKM box has a flat side and an overhanging lid. Keep the thumb below the lid.
     ...(opts.bolt==='belt'?{palm:[-.003,-.129,-.036],fwd:[.20,-.02,-1],up:[-1,-.11,-.2],
       thumb:{path:[[-.012,-.077,-.013],[-.007,-.050,-.043],[-.003,-.061,-.060]]}}:{}),
     elbow:[W.x-.157,W.y-.16,W.z+.394] });
-  b.build(VM, inner, { cast: false });
+  rigArm(b, VM, inner);
   outer.visible = false; m.g.add(outer);
-  const lwv = new THREE.Vector3(...lw), la0 = lwv.clone().sub(m.lh ? m.lh.position : new THREE.Vector3());
-  m.rl = { outer, c, top: box.max.y, W, clone, lw: lwv, law: la0, le: new THREE.Vector3(...(opts.le || LE_RIFLE)),
-    drop: new THREE.Vector3(...(opts.drop || [-0.05, -0.24, 0.06])), rock: opts.rock || 0, bolt: opts.bolt || 'm4', base: opts.base };
+  m.rl={outer,inner,c,top:box.max.y,clone,rock:opts.rock||0,bolt:opts.bolt||'m4'};
   return m;
 }
 // Reload pose, solved per weapon: cant the gun (left side to the eye, muzzle up) and move it so the magazine sits in the
@@ -116,12 +112,11 @@ function buildAK(o = {}) {
   const g=new THREE.Group(),lb=new Builder(),rb=new Builder();
   const {boltG,knob,mag,rs,bracket,handZ,grip,sightY,rearZ,mount}=kalashnikov(VM,g,o);
   const HS=rifleHands({prims:grip},o.scope?-.002:0,lb,rb,handZ,undefined,{radius:o.scope?.027:.03});
-  if(!o.smg)RW_RIFLE=new THREE.Vector3().setFromMatrixPosition(HS.m).toArray();
-  return reloadRig({g,mag,lh:leftHand(g,lb),rh:leftHand(g,rb),boltG,knob,mount,bracket,rs,
+  return reloadRig({g,mag,lh:viewArm(g,lb),rh:viewArm(g,rb),rw:new THREE.Vector3().setFromMatrixPosition(HS.m),boltG,knob,mount,bracket,rs,
     ubm:o.ub?{y:-.03,z:-.3}:null,ak:true,magY0:mag.position.y,sightY,rearZ,
     muzzle:new THREE.Vector3(0,.004,o.smg?-.445:-.69-(o.ext||0)),eject:new THREE.Vector3(.03,.02,.04),
     hip:o.smg?[.12,-.13,-.29]:[.12,-.135,-.3],adsZ:o.scope?-.06:-.2,sprint:[.07,-.19,o.smg?-.27:-.28]},
-    HS.lw,{rock:o.mag==='box'?.12:.38,bolt:'ak'});
+    {rock:o.mag==='box'?.12:.38,bolt:'ak'});
 }
 
 // PKM general-purpose machine gun: stamped receiver with a feed cover hinged at its front (rear sight just ahead of the
@@ -134,14 +129,14 @@ function buildPKM() {
   const g=new THREE.Group(),lb=new Builder(),rb=new Builder(),SY=.066,CV=[0,.036,-.02],CL=.15;
   const {grip,cover,chG,mag,belt,bel}=machineGun(VM,g,CV,CL,SY);
   const HS=rifleHands({prims:grip},.008,lb,rb,-.33,undefined,{radius:.023});
-  const lh = leftHand(g, lb), rh = leftHand(g, rb);
+  const lh = viewArm(g, lb), rh = viewArm(g, rb);
   // the hand that works the feed cover: palm down on the cover's rear, fingers forward, forearm from the left
   const coverHand = new THREE.Group(), chh = new Builder();
   hand(chh, { side: 'L', tag: 'pkmCover', palm: [-0.004, CV[1] + 0.031, CV[2] + CL - 0.028], fwd:[.72,.027,-.69], up:[.05,1,-.12], curl: 'relax', spread: 0.1, grip: false,
     elbow:[-.392,-.04,.328] });
-  chh.build(VM, coverHand, { cast: false }); coverHand.visible = false; g.add(coverHand);
+  rigArm(chh, VM, coverHand); coverHand.visible = false; g.add(coverHand);
   const m = reloadRig({ g, mag, lh, rh, sightY: SY, rearZ: -0.085, muzzle: new THREE.Vector3(0, 0.004, -0.75), eject: new THREE.Vector3(-0.03, 0.012, 0.11), ejectL: true, mount: null,
-    hip: [0.12, -0.13, -0.3], adsZ: -.242, sprint: [0.07, -0.19, -0.28], magY0: 0 }, HS.lw, { bolt: 'belt', gy: 0.45 });
+    hip: [0.12, -0.13, -0.3], adsZ: -.242, sprint: [0.07, -0.19, -0.28], magY0: 0 }, { bolt: 'belt', gy: 0.45 });
   m.pk = { cover, coverHand, chG, belt, bel, CV, CL, knob: new THREE.Vector3(0.04, -0.012, -0.075), rw: new THREE.Vector3().setFromMatrixPosition(HS.m) };
   return m;
 }
@@ -152,11 +147,11 @@ function buildPKM() {
 function buildM4() {
   const g=new THREE.Group(), lb=new Builder(), rb=new Builder();
   const {rs,mag,boltG,grip}=carbine(VM,g);
-  const hands=rifleHands({prims:grip},-.001,lb,rb,-.224,[.001,-.063,.0655],{carbine:true});
-  return reloadRig({g,mag,rs,boltG,lh:leftHand(g,lb),rh:leftHand(g,rb),
+  rifleHands({prims:grip},-.001,lb,rb,-.224,[.001,-.063,.0655],{carbine:true});
+  return reloadRig({g,mag,rs,boltG,lh:viewArm(g,lb),rh:viewArm(g,rb),
     mount:{y:.0325,cy:.084,z:-.012},ubm:{y:-.03,z:-.245},magY0:0,
     sightY:.072,rearZ:.085,muzzle:new THREE.Vector3(0,0,-.575),eject:new THREE.Vector3(.026,.006,0),
-    hip:[.121,-.139,-.272],adsZ:-.2,sprint:[.07,-.19,-.28]},hands.lw,{bolt:'m4'});
+    hip:[.121,-.139,-.272],adsZ:-.2,sprint:[.07,-.19,-.28]},{bolt:'m4'});
 }
 
 function buildSMG() {
@@ -175,30 +170,29 @@ function buildPistol() {
   // Fit the supporting fingers over the actual firing fingers and leave
   // the index clear. Both thumbs lie along the same side of the frame.
   const le=[-.152,-.212,.47];
-  const PL=hand(lb,{side:'L',tag:'pistolL',grip:[...solid,...PR.contact],
+  hand(lb,{side:'L',tag:'pistolL',grip:[...solid,...PR.contact],
     palm:[-.024,-.073,.027],fwd:[-.15,.052,-.98],up:[-1,.02,.22],
     curl:[[1.5,1.6,.8],[1.5,1.6,.8],[1.5,1.6,.8],[1.5,1.6,.8]],spread:-.48,
     thumb:{path:[[-.036,-.017,.026],[-.025,-.012,-.012],[-.022,-.012,-.033]]},elbow:le});
-  b.build(VM, g, { cast: false });
-  const lh = leftHand(g, lb);
-  return reloadRig({ g, mag, lh, slide, sightY: SY, rearZ: 0.052, muzzle: new THREE.Vector3(0, .0212, -.14), eject: new THREE.Vector3(0.02, 0.03, -0.02),
-    hip: [0.065, -0.085, -0.47], adsZ: -0.34, sprint: [0.06, -0.2, -0.36] }, new THREE.Vector3().setFromMatrixPosition(PL.m).toArray(), { mag: pm, bolt: 'pistol', gy: 0.8, le, drop: [-0.08, -0.22, 0.03] });
+  const lh=viewArm(g,lb),rh=viewArm(g,b);
+  return reloadRig({ g, mag, lh, rh, slide, sightY: SY, rearZ: 0.052, muzzle: new THREE.Vector3(0, .0212, -.14), eject: new THREE.Vector3(0.02, 0.03, -0.02),
+    hip: [0.065, -0.085, -0.47], adsZ: -0.34, sprint: [0.06, -0.2, -0.36] }, { mag: pm, bolt: 'pistol', gy: 0.8 });
 }
 
 // 9K38 Igla MANPADS on the right shoulder; the iron-sight frame sits at x=0 so ADS centres it
 function buildIgla() {
-  const g=new THREE.Group(),b=new Builder(),TX0=.13,SY=.04;
+  const g=new THREE.Group(),b=new Builder(),lb=new Builder(),TX0=.13,SY=.04;
   const grip=airDefenceTube(VM,g,TX0,SY);
   // hands: right round the gripstock (raked 0.2 rad), left under the tube
   hand(b, { side: 'R', tag: 'iglaR', grip, palm:[TX0+.018,-.092,.081], fwd:[.13,.045,-.99], up:[1,.06,.27],
     curl: [[0.5, 0.8, 0.45], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9]], spread: -0.4,
     thumb:{path:[[.128,-.067,.111],[.095,-.064,.081],[.097,-.061,.065]]}, elbow:[.278,-.248,.56] });
-  hand(b, { side: 'L', tag: 'iglaL', grip, palm:[TX0-.014,-.052,-.4],fwd:[.82,.065,-.56],up:[-.2,-.95,-.12],
+  hand(lb, { side: 'L', tag: 'iglaL', grip, palm:[TX0-.014,-.052,-.4],fwd:[.82,.065,-.56],up:[-.2,-.95,-.12],
     curl: [[1.4, 1.5, 0.8], [1.45, 1.55, 0.8], [1.45, 1.55, 0.8], [1.45, 1.5, 0.8]], spread: -0.3,
     thumb:{path:[[.069,-.026,-.43],[.066,.002,-.455],[.071,.016,-.461]]},elbow:[-.229,-.257,.023] });
-  b.build(VM,g,{cast:false});
+  const lh=viewArm(g,lb),rh=viewArm(g,b);
   const mag = new THREE.Group(); g.add(mag);
-  return { g, mag, sightY: SY, rearZ: -0.02, muzzle: new THREE.Vector3(TX0, 0, -1.15), eject: new THREE.Vector3(0, 0, 0),
+  return { g, mag, lh, rh, sightY: SY, rearZ: -0.02, muzzle: new THREE.Vector3(TX0, 0, -1.15), eject: new THREE.Vector3(0, 0, 0),
     hip: [0.03, -0.075, -0.2], adsZ: -0.13, sprint: [0.08, -0.2, -0.15] };
 }
 
@@ -215,11 +209,10 @@ function buildRPG() {
     curl: [[0.5, 0.8, 0.45], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9]], spread: -0.4,
     thumb:{path:[[.058,-.061,.078],[.03,-.059,.051],[.032,-.058,.033]]},elbow:[X+.139,-.227,.503] });
   const LF = [-.19,.03,-.98];
-  const RL0 = hand(lb, { side: 'L', tag: 'rpgL', grip, palm: [X - 0.0175, -0.075, -0.19], fwd: LF, up: [-1, 0.02, 0.1],
+  hand(lb, { side: 'L', tag: 'rpgL', grip, palm: [X - 0.0175, -0.075, -0.19], fwd: LF, up: [-1, 0.02, 0.1],
     curl: [[1.6, 1.75, 0.9], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9]], spread: -0.4,
     thumb:{path:[[.062,-.052,-.144],[.09,-.05,-.17],[.089,-.052,-.189]]},elbow:[X-.232,-.236,.262] });
-  b.build(VM, g, { cast: false });
-  const lh = leftHand(g, lb);
+  const lh = viewArm(g,lb), triggerHand=viewArm(g,b);
   const mag = new THREE.Group(), mb = new Builder(); rocketBody(mb,X,RPG_MZ,false); mb.build(R, mag, { cast: false }); g.add(mag);
   // reload rig: a whole round with the left hand cradling the warhead from below
   const outer = new THREE.Group(), rb = new Builder(), hb = new Builder(); rocketBody(rb,X,RPG_MZ,true);
@@ -227,9 +220,9 @@ function buildRPG() {
   hand(hb, { side: 'L', tag: 'rocket', grip: rb.prims, palm: [X - 0.012, -0.0445, WZ + 0.02], fwd: [0.85, 0.35, -0.38], up: [0.25, -0.95, 0.05],
     curl: [[1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9]], spread: -0.3,
     thumb: { dir: [-0.3, -0.55, -0.78], bend: [0.0, 0.25, 0.2] }, elbow: [X - 0.44, -0.3, WZ + 0.26] });
-  const rocket = new THREE.Group(), rh = new THREE.Group(); rb.build(R, rocket, { cast: false }); hb.build(VM, rh, { cast: false });
+  const rocket = new THREE.Group(), rh = new THREE.Group(); rb.build(R, rocket, { cast: false }); rigArm(hb, VM, rh);
   outer.add(rocket, rh); outer.visible = false; g.add(outer);
-  return { g, mag, lh, rk: { outer, rocket, le:new THREE.Vector3(X-.232,-.236,.262), lw: new THREE.Vector3().setFromMatrixPosition(RL0.m), mz: new THREE.Vector3(X, 0, RPG_MZ) },
+  return { g, mag, lh, rh:triggerHand, rk: { outer, hand:rh, rocket, mz: new THREE.Vector3(X, 0, RPG_MZ) },
     sightY: SY, rearZ: -0.06, muzzle: new THREE.Vector3(X, 0, RPG_MZ - 0.38), eject: new THREE.Vector3(0, 0, 0),
     hip: [0.115, -0.105, -0.3], adsZ: -0.22, sprint: [0.07, -0.2, -0.2] };
 }
@@ -243,7 +236,7 @@ function carryRig(parent, make, cx, cy, cz, rad) {
   hand(hb, { side: 'L', tag: 'carry', grip: ib.prims, palm: [cx - rad * 0.3, cy - rad - 0.002, cz + 0.012], fwd: [0.85, 0.35, -0.38], up: [0.25, -0.95, 0.05],
     curl: [[1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9]], spread: -0.4,
     thumb: { dir: [-0.3, -0.55, -0.78], bend: [0.0, 0.25, 0.2] }, elbow: [w[0] - 0.36, w[1] - 0.24, w[2] + 0.2] });
-  hb.build(VM, hg, { cast: false });
+  rigArm(hb, VM, hg);
   outer.add(item, hg); outer.visible = false; parent.add(outer);
   return { outer, item, hand: hg };
 }
@@ -271,7 +264,8 @@ function buildThrowArm() {
     curl: [[1.5, 1.6, 0.8], [1.5, 1.6, 0.8], [1.5, 1.6, 0.8], [1.5, 1.6, 0.8]], spread: 0.2,
     thumb: { dir: [-0.7, -0.6, -0.4], bend: [0.1, 0.3, 0.25] }, elbow: [0.012, -0.01, -0.24] });
   upperArm(b, [0.012, -0.01, -0.24], [0, 0, 0.02]);
-  b.build(VM, pivot, { cast: false });
+  const glove=b.build(VM,pivot,{cast:false}).find(m=>m.material===VM.gloveV);
+  glove.geometry.userData.gripTag='nade';
   const nade = new THREE.Group(), nb = new Builder();
   nb.sphere(0, 0, 0, 0.031, 'pOlive', 0xffffff, 1, 1.15, 1, 14);
   nb.cyl(0, 0.042, 0, 0.009, 0.009, 0.022, 'gunW', 0xffffff, 0, 0, 0, 10);
@@ -279,7 +273,7 @@ function buildThrowArm() {
   nb.build(M, nade, { cast: false });
   nade.position.set(0.04, 0.05, -0.55); pivot.add(nade);
   pivot.position.set(-0.2, -0.3, 0.12);
-  return { pivot, nade };
+  return { pivot, nade, glove };
 }
 // sleeve-only upper arm between two points (elbow ball + tapered tube)
 function upperArm(b, A, B) {
@@ -314,7 +308,7 @@ function keys(k, t) {
   return k[k.length - 1][1];
 }
 
-const _sh = new THREE.Vector3(), _hd = new THREE.Vector3(), _aq = new THREE.Quaternion(), _aq2 = new THREE.Quaternion(), _ae = new THREE.Euler(), _av1 = new THREE.Vector3(), _av2 = new THREE.Vector3(), _ZA = new THREE.Vector3(0, 0, 1), _XA = new THREE.Vector3(1, 0, 0);
+const _sh = new THREE.Vector3(), _hd = new THREE.Vector3(), _aq = new THREE.Quaternion(), _av1 = new THREE.Vector3(), _av2 = new THREE.Vector3(), _XA = new THREE.Vector3(1, 0, 0);
 // Swing an arm (group whose geometry has its wrist at `wr` and elbow at `el`, group-local) about the elbow so the wrist
 // lands on `to`; the elbow slides along the arm by the length difference. A translated arm drags its whole sleeve toward
 // the camera; a swung one keeps the shoulder end where it was (off screen).
@@ -330,9 +324,11 @@ function aimArm(pivot, sh, hand, roll, len) {
   _sh.fromArray(sh); _hd.fromArray(hand).sub(_sh);
   const d = _hd.length();
   pivot.rotation.order = 'YXZ';
-  pivot.position.copy(_sh);
+  // Translate the shoulder along the reach. Never squash the hand, watch,
+  // grenade or knife just to make an animated endpoint easier to hit.
+  pivot.position.copy(_sh).addScaledVector(_hd,1-len/Math.max(.001,d));
   pivot.rotation.set(Math.atan2(_hd.y, Math.hypot(_hd.x, _hd.z)), Math.atan2(-_hd.x, -_hd.z), roll);
-  pivot.scale.set(1, 1, clamp(d / len, 0.6, 1.4));
+
 }
 
 // snd = gun sound class (audio.js GUNS), far = name enemies pass to play() for that weapon at a distance
@@ -689,7 +685,8 @@ export function updateViewmodel(dt, p) {
       keysV([[0, [-0.18, -0.62, -0.3]], [0.12, [-0.15, -0.2, -0.42]], [0.2, [-0.17, -0.17, -0.41]], [0.32, [-0.26, -0.02, -0.33]],
         [0.4, [-0.05, 0.03, -0.56]], [0.52, [0.05, -0.3, -0.45]], [0.66, [0.0, -0.66, -0.3]]], t),
       keys([[0, 0.2], [0.2, 0.35], [0.32, 0.6], [0.42, -0.15], [0.6, -0.3]], t), 0.5);
-    TA.nade.visible = !W.thrown && (W.tbK === 1 || t > 0.06);
+    loosen(TA.glove, smooth((t-.345)/.073)*(1-.45*smooth((t-.46)/.165)));
+    TA.nade.visible = t<.37 && !W.thrown && (W.tbK === 1 || t > 0.06);
     if (!W.thrown && t >= 0.37) {
       W.thrown = true;
       if (W.tb) { const n = W.tb; W.tb = null; if (n.held && G.onThrowBack) G.onThrowBack(n); }
@@ -721,9 +718,10 @@ export function updateViewmodel(dt, p) {
     if (t >= 0.62) W.meleeT = -1;
   }
   // reload animation
-  let magY = 0, magVis = true;
+  let magY = 0, magVis = true, reloadPhase=-1;
   const RL = mdl.rl, LA = mdl.lh && mdl.lh.userData.anim;
   if (RL) RL.outer.visible = false;
+  if (mdl.rk) mdl.rk.outer.visible = false;
   if (mdl.pk) { const K = mdl.pk; K.cover.rotation.x = 0; K.coverHand.visible = false; K.chG.position.z = 0; K.belt.visible = true; K.belt.position.set(0, 0, 0); }
   if (LA) { LA.position.set(0, 0, 0); LA.quaternion.identity(); LA.visible = true; }
   const RA0 = mdl.rh && mdl.rh.userData.anim; if (RA0) { RA0.position.set(0, 0, 0); RA0.quaternion.identity(); }
@@ -732,11 +730,10 @@ export function updateViewmodel(dt, p) {
   if (W.reloadT >= 0) {
     W.reloadT += dt;
     const t = W.reloadT, D = W.reloadDur, k = D / 2.3, u = Math.min(1, t / D), E = W.reloadEmpty;
+    reloadPhase=u;
     if (W.ubOn && W.cur === W.prim && mdl.ub && mdl.ub.rig) {
-      // Underbarrels. M203: the support hand thumbs the latch and slides the barrel forward, drops away; the other hand
-      // brings a 40 mm round up behind the open breech and pushes it home; the support hand comes back and closes the
-      // barrel. GP-25: the round goes in at the muzzle, nose last. Masterkey: shells are thumbed one by one into the
-      // loading port under the receiver.
+      // Keep a support grip through the first barrel travel. The same hand
+      // then fetches a round and closes the breech.
       const U = mdl.ub, K = U.kind, rig = U.rig, Pu = U.g.position;
       if (U.dpFor !== mdl) {
         const anc = K === 'gl' ? new THREE.Vector3(0, Pu.y + U.Y, Pu.z + U.Z + U.L / 2 - 0.03) : K === 'gp' ? new THREE.Vector3(0, Pu.y + U.Y, Pu.z + U.Z - U.L / 2) : new THREE.Vector3(0, Pu.y - 0.05, Pu.z + 0.07);
@@ -748,10 +745,9 @@ export function updateViewmodel(dt, p) {
       }
       const r = keys([[0, 0], [0.12, 1], [0.84, 1], [0.97, 0]], u);
       rx += r * U.rot[0]; ry += r * U.rot[1]; rz += r * U.rot[2]; x += r * U.dp.x; y += r * U.dp.y; z += r * U.dp.z;
-      let away = 0, bz = 0, d = null, itemOn = false, outerOn = false;
+      let bz = 0, d = null, itemOn = false, outerOn = false;
       if (K === 'gl') {
         bz = keys([[0.12, 0], [0.22, -0.1], [0.74, -0.1], [0.82, 0]], u);
-        away = keys([[0.24, 0], [0.34, 1], [0.6, 1], [0.7, 0]], u);
         d = keysV([[0.3, [-0.06, -0.26, 0.08]], [0.44, [0, -0.035, -0.03]], [0.48, [0, 0, -0.03]], [0.57, [0, 0, -0.1]], [0.66, [-0.06, -0.26, 0.0]]], u);
         outerOn = u > 0.3 && u < 0.66; itemOn = u < 0.57;
         U.chambered.visible = u >= 0.57 && u < 0.82;
@@ -759,7 +755,6 @@ export function updateViewmodel(dt, p) {
         if (W.rsnd === 1 && u > 0.56) { W.rsnd = 2; play('magin', { vol: 0.55, rate: 0.75, rev: 0.1 }); }
         if (W.rsnd === 2 && u > 0.8) { W.rsnd = 3; play('bolt', { vol: 0.7, rate: 0.85, rev: 0.1 }); rx -= 0.04; }
       } else if (K === 'gp') {
-        away = keys([[0.1, 0], [0.22, 1], [0.66, 1], [0.78, 0]], u);
         d = keysV([[0.22, [-0.08, -0.26, -0.18]], [0.42, [0, -0.02, -0.14]], [0.46, [0, 0, -0.13]], [0.62, [0, 0, 0]], [0.7, [-0.08, -0.26, -0.06]]], u);
         outerOn = u > 0.22 && u < 0.7; itemOn = u < 0.62;
         if (W.rsnd === 0 && u > 0.47) { W.rsnd = 1; play('metal', { vol: 0.18, rate: 1.7, rev: 0.1 }); }
@@ -767,22 +762,21 @@ export function updateViewmodel(dt, p) {
       } else {
         if (W.rsnd === 0) W.ubNeed = clamp(curDef().mag - W.ammo, 1, 4);
         const n = W.ubNeed || 1, t0 = 0.2, t1 = 0.76, c = (u - t0) / ((t1 - t0) / n), i = Math.floor(c), f = c - i;
-        away = keys([[0.08, 0], [0.18, 1], [0.78, 1], [0.9, 0]], u);
         if (u > t0 && u < t1) {
-          d = keysV([[0, [-0.05, -0.2, 0.05]], [0.45, [0, -0.03, 0.03]], [0.6, [0, 0, 0.03]], [0.8, [0, 0, -0.02]], [1, [-0.04, -0.17, 0.04]]], f);
+          d = keysV([[0, [-0.05, -0.2, 0.05]], [0.45, [0, -0.03, 0.03]], [0.6, [0, 0, 0.03]], [0.8, [0, 0, -0.02]], [1, [-0.05, -0.2, 0.05]]], f);
           outerOn = true; itemOn = f < 0.8;
           if (W.rsnd <= i && f > 0.76) { W.rsnd = i + 1; play('magin', { vol: 0.45, rate: 1.35, rev: 0.1 }); }
         }
       }
       if (U.barrel) U.barrel.position.z = bz;
-      if (LA) { armTo(LA, RL ? RL.le : _rv3.set(-0.4, -0.37, 0.22), RL ? RL.law : _rv1.fromArray(LW_RIFLE), _rv2.copy(RL ? RL.law : _rv1).add(_rv3.set(0, 0, bz)).addScaledVector(RL ? RL.drop : _rv3.set(-0.05, -0.24, 0.06), away)); LA.visible = away < 0.97; }
-      rig.outer.visible = outerOn; rig.item.visible = itemOn;
-      if (outerOn && d) rig.outer.position.set(d[0], d[1], d[2]);
+      if(LA)LA.position.z=bz;
+      rig.outer.visible=outerOn && itemOn;
+      const rest=K==='gl'?[-.06,-.26,.08]:K==='gp'?[-.08,-.26,-.18]:[-.05,-.2,.05];
+      rig.outer.position.fromArray(d||rest);
+      rig.item.visible=itemOn;
     } else if (RL && mdl.pk) {
-      // PKM belt change. The gun comes up rolled so the top and the right side face the eye; a left hand comes in, lifts
-      // the feed cover by its rear latch and lets go; the other takes the empty box off, comes back with a full one, hangs
-      // it and lays the belt's first rounds across the tray; the first hand slaps the cover shut. Empty: the right hand
-      // leaves the grip, pulls the charging handle and goes back. The support hand returns to the bipod legs.
+      // The left hand lifts the feed cover, replaces the box and guides
+      // the belt onto the tray, then closes the cover.
       const K = mdl.pk, jolt = (tj, kk) => Math.max(0, 1 - Math.abs(u - tj) / 0.03) * kk;
       if (!K.dp) {
         // rolled well over (top of the receiver toward the eye), muzzle only a little up and left, the feed tray held
@@ -796,37 +790,24 @@ export function updateViewmodel(dt, p) {
       // feed cover
       const ca = keys([[0.13, 0], [0.24, 1], [0.704, 1], [0.775, 0]], u) * 1.3;
       K.cover.rotation.x = -ca; rx -= jolt(0.78, 0.05) + jolt(0.25, 0.015);
-      // the hand on the cover: carried with the latch as it swings, approaching and leaving from the upper left
-      const CHv = (u >= 0.074 && u < 0.278) || (u >= 0.662 && u < 0.84);
-      K.coverHand.visible = CHv;
-      if (CHv) {
-        const off = u < 0.5 ? keysV([[0.074, [-0.13, -0.24, 0.12]], [0.12, [0, 0, 0]], [0.234, [0, 0, 0]], [0.278, [-0.16, -0.42, 0.16]]], u)
-          : keysV([[0.662, [-0.16, -0.42, 0.16]], [0.704, [0, 0, 0]], [0.788, [0, 0, 0]], [0.84, [-0.1, -0.24, 0.12]]], u);   // in and out from below
+      // Move the contact frame along with the latch even between contacts.
+      {
         const L0 = _rv1.set(K.CV[0], K.CV[1] + 0.012, K.CV[2] + K.CL - 0.004);
         _aq.setFromAxisAngle(_XA, -ca); const La = _rv2.set(0, 0.012, K.CL - 0.004).applyQuaternion(_aq).add(_rv3.fromArray(K.CV));
         _aq.setFromAxisAngle(_XA, -ca * 0.45);
         K.coverHand.quaternion.copy(_aq);
-        K.coverHand.position.copy(La).add(_rv3.set(off[0], off[1], off[2])).sub(L0.applyQuaternion(_aq));
-      }
-      // support hand off the bipod legs and back
-      if (LA) {
-        const away = smooth(clamp(u / 0.074, 0, 1)) * (1 - smooth(clamp((u - (E ? 0.88 : 0.84)) / 0.084, 0, 1)));
-        armTo(LA, RL.le, RL.law, _rv2.copy(RL.law).addScaledVector(RL.drop, away));
-        LA.visible = away < 0.97;
+        K.coverHand.position.copy(La).sub(L0.applyQuaternion(_aq));
       }
       // the box hand: off the old box, back with a full one, then lays the belt on the tray
-      const D0 = [-0.06, -0.3, 0.12], T1 = 0.32, T6 = 0.555;
-      const d = keysV([[0.278, D0], [T1, [0, 0, 0]], [0.33, [0, -0.006, 0]], [0.43, [-0.08, -0.42, 0.14]], [0.47, [-0.08, -0.42, 0.14]], [0.53, [0.004, -0.05, 0.004]], [T6, [0, 0, 0]],
-        [0.575, [0, 0, 0]], [0.61, [-0.012, 0.115, 0.05]], [0.635, [-0.016, 0.118, 0.05]], [0.662, [-0.1, -0.33, 0.12]]], u);
-      const q = keysV([[T1, [0, 0, 0]], [0.36, [-0.2, 0, 0.1]], [0.5, [0.15, 0, -0.05]], [T6, [0, 0, 0]], [0.575, [0, 0, 0]], [0.61, [0.1, -0.2, -0.55]], [0.635, [0.1, -0.2, -0.55]], [0.662, [0, 0, 0]]], u);
-      const showOuter = u >= 0.278 && u < 0.662;
-      RL.outer.visible = showOuter;
-      if (showOuter) {
-        RL.clone.visible = u >= T1 && u < T6;
-        _ae.set(q[0], q[1], q[2]); RL.outer.quaternion.setFromEuler(_ae);
-        RL.outer.position.set(RL.c.x + d[0], RL.c.y + d[1], RL.c.z + d[2]);
-      }
-      magVis = !(u > T1 + 0.005 && u < T6);
+      const T1 = 0.32, T6 = 0.555;
+      const d = keysV([[T1, [0, 0, 0]], [0.33, [0, -0.006, 0]], [0.43, [-0.08, -0.42, 0.14]], [0.47, [-0.08, -0.42, 0.14]], [0.53, [0.004, -0.05, 0.004]], [T6, [0, 0, 0]],
+        [0.575, [0, 0, 0]], [0.61, [-0.012, 0.115, 0.05]], [0.635, [-0.016, 0.118, 0.05]]], u);
+      const q = keysV([[T1, [0, 0, 0]], [0.36, [-0.2, 0, 0.1]], [0.5, [0.15, 0, -0.05]], [T6, [0, 0, 0]], [0.575, [0, 0, 0]], [0.61, [0.1, -0.2, -0.55]], [0.635, [0.1, -0.2, -0.55]]], u);
+      RL.outer.visible=u>=T1&&u<T6;
+      RL.clone.visible=true;
+      RL.outer.rotation.fromArray(q);
+      RL.outer.position.copy(RL.c).add(_rv1.fromArray(d));
+      magVis=!RL.outer.visible;
       rx -= jolt(T6, 0.04); y += jolt(T6, 0.005);
       // the belt goes with the old box, and is drawn up onto the tray by the box hand
       K.belt.visible = !(u > 0.335 && u < 0.585);
@@ -852,11 +833,9 @@ export function updateViewmodel(dt, p) {
       if (W.rsnd === 4 && u > 0.772) { W.rsnd = 5; play('bolt', { vol: 0.7, rate: 0.9, rev: 0.1 }); }
       if (W.rsnd === 5 && E && u > 0.865) { W.rsnd = 6; play(A.b?.rack_ak ? 'rack_ak' : 'bolt', { vol: 0.75, rev: 0.1 }); }
     } else if (RL) {
-      // Magazine change. The support hand swings down out of frame (about its elbow); a second left hand comes up from
-      // below, takes the magazine, strips it, stows it off screen, brings a fresh one (AK-type mags rock in front-first)
-      // and seats it with a jolt. Empty: M4 - the same hand slaps the bolt catch; AK family - it goes over the top and
-      // racks the carrier; pistol - the old magazine drops free, the slide release sends the slide home. Then that hand
-      // drops away and the support hand swings back up onto the gun.
+      // Keep the hand on the old magazine until it clears the well. The
+      // fresh magazine follows a separate arc up from the belt. The hand
+      // then stays seated for the action and releases onto the handguard.
       const PI = RL.bolt === 'pistol', AKB = RL.bolt === 'ak';
       const T1 = PI ? 0.0 : 0.15, T2 = PI ? 0.08 : 0.21, T3 = 0.33, T4 = 0.45, T5 = E ? 0.56 : 0.62, T6 = E ? 0.63 : 0.7;
       const TB = E ? T6 + (PI ? 0.09 : AKB ? 0.22 : 0.14) : T6 + 0.06, TO = Math.min(0.96, TB + 0.1);
@@ -865,47 +844,30 @@ export function updateViewmodel(dt, p) {
       rz += r * RL.rot[2]; rx += r * RL.rot[0]; ry += r * RL.rot[1]; x += r * RL.dp.x; y += r * RL.dp.y; z += r * RL.dp.z;
       const jolt = (tj, k) => Math.max(0, 1 - Math.abs(u - tj) / 0.03) * k;
       rx -= jolt(T6, 0.05); y += jolt(T6, 0.006);
-      // support hand
-      if (LA) {
-        const away = smooth(clamp(u / 0.11, 0, 1)) * (1 - smooth(clamp((u - TB) / (TO - TB + 0.03), 0, 1)));
-        armTo(LA, RL.le, RL.law, _rv2.copy(RL.law).addScaledVector(RL.drop, away));
-        LA.visible = away < 0.97;
-      }
-      // the working hand (with the magazine copy while it carries one)
+      RL.returnAt=TB;
+      RL.homeAt=Math.min(.994,TO+.045);
       const D0 = PI ? [-0.07, -0.24, 0.05] : [-0.05, -0.26, 0.1];
-      let d, q, ang = 0;
+      let d, q;
       if (PI) {
-        d = keysV([[0, D0], [T4, D0], [T5, [0, -0.085, 0.02]], [T6, [0, 0, 0]], [TB, [0, 0, 0]], [TO, D0]], u);
+        d = keysV([[0, D0], [T4, D0], [T5, [0, -0.085, 0.02]], [T6, [0, 0, 0]], [TB, [0, 0, 0]]], u);
         q = keysV([[T4, [-0.4, 0.3, 0.5]], [T5, [0, 0, 0]]], u);
       } else {
-        d = keysV([[0.03, D0], [T1, [0, 0, 0]], [T2, [0, -0.008, 0]], [T3, [0, -0.17, 0.012]], [T4, [-0.1, -0.45, 0.14]], [T5, [-0.008, -0.1, 0.006]], [T6, [0, 0, 0]]], u);
+        d = keysV([[T1, [0, 0, 0]], [T2, [0, -0.008, 0]], [T3, [0, -0.17, 0.012]], [T4, [-0.1, -0.45, 0.14]], [T5, [-0.008, -0.1, 0.006]], [T6, [0, 0, 0]]], u);
         q = keysV([[T2, [0, 0, 0]], [T3, [-0.1, 0, 0.06]], [T4, [-0.5, 0.4, 0.6]], [T5, [-RL.rock, 0, 0]], [T6 - 0.02, [-RL.rock * 0.3, 0, 0]], [T6, [0, 0, 0]]], u);
         if (u > T6) {
-          const cy = RL.c.y, cz = RL.c.z;
-          if (E && AKB) d = keysV([[TB, [0, 0, 0]], [TO, D0]], u); // the left hand holds the gun at the magazine while the right racks
-          else if (E && !PI) { // M4: palm up onto the bolt catch
-            d = keysV([[T6, [0, 0, 0]], [T6 + 0.06, [0.002, 0.044, 0.03]], [T6 + 0.08, [0.002, 0.036, 0.03]], [TB, [0.0, 0.03, 0.025]], [TO, D0]], u);
-            q = keysV([[T6, [0, 0, 0]], [T6 + 0.06, [0.25, 0, 0]], [TB, [0.2, 0, 0]], [TO, [0, 0, 0]]], u);
-          } else d = keysV([[TB, [0, 0, 0]], [TO, D0]], u);
+          if(E&&!AKB){ // lift the palm to the catch
+            d=keysV([[T6,[0,0,0]],[T6+.053,[-.006,.038,.018]],[T6+.069,[-.006,.028,.018]],[TB,[-.012,.020,.02]]],u);
+            q=keysV([[T6,[0,0,0]],[T6+.052,[.16,0,.03]],[TB,[.11,0,.03]]],u);
+          }
         }
       }
-      const showOuter = PI ? u < TO : u > 0.03 && u < TO;
-      RL.outer.visible = showOuter;
-      if (showOuter) {
-        RL.clone.visible = PI ? u < T6 : u >= T1 && u < T6;
-        _ae.set(q[0], q[1], q[2]); _aq2.setFromEuler(_ae);
-        const P0 = _rv1.set(RL.c.x + d[0], RL.c.y + d[1], RL.c.z + d[2]);
-        if (ang) { // swing about the receiver's long axis (left side -> over the top)
-          _aq.setFromAxisAngle(_ZA, ang);
-          const piv = _rv2.set(0, 0.004, P0.z);
-          P0.sub(piv).applyQuaternion(_aq).add(piv);
-          _aq2.premultiply(_aq);
-        }
-        RL.outer.position.copy(P0); RL.outer.quaternion.copy(_aq2);
-      }
+      RL.outer.visible=(PI?u>=T4:u>=T1)&&u<T6;
+      RL.clone.visible=true;
+      RL.outer.rotation.fromArray(q);
+      RL.outer.position.copy(RL.c).add(_rv1.fromArray(d));
       // the gun's own magazine: hidden while the hand carries one; the pistol's empty one drops free first
       if (PI) { if (u > T2 && u < T6) { const f = (u - T2) * D; magY = -4.9 * f * f; magVis = u < T3; } }
-      else magVis = !(u > T1 + 0.005 && u < T6);
+      else magVis = !RL.outer.visible;
       // bolt / slide. AK family, empty: roll the gun right side up, the right hand leaves the grip, hooks the knob,
       // racks the carrier, lets it fly home and goes back to the grip.
       if (AKB && E && mdl.boltG) {
@@ -917,8 +879,8 @@ export function updateViewmodel(dt, p) {
           const k = mdl.knob, at = _rv2.set(k.x + 0.034, k.y - 0.03, k.z + 0.065);
           const reach = keys([[t0, 0], [t1, 1], [t3, 1], [t4, 0]], u), pull = keys([[t1, 0], [t2, 0.085], [t3, 0.085], [t4, 0.03]], u);
           at.z += pull;
-          _rv1.fromArray(RW_RIFLE).lerp(at, reach);
-          armTo(RA, _rv3.fromArray(RE_RIFLE), _rv2.fromArray(RW_RIFLE), _rv1);
+          _rv1.copy(mdl.rw).lerp(at, reach);
+          armTo(RA, _rv3.fromArray(RE_RIFLE), mdl.rw, _rv1);
         }
       }
       if (PI && E) { W.slideLock = u < T6 + 0.05; rx -= jolt(T6 + 0.06, 0.05); }
@@ -940,14 +902,9 @@ export function updateViewmodel(dt, p) {
       const r = keys([[0, 0], [0.15, 1], [0.82, 1], [0.97, 0]], u);
       rx += r * 0.5; ry += r * 0.5; rz += r * 0.18; x += r * K.dp.x; y += r * K.dp.y; z += r * K.dp.z;
       rx -= Math.max(0, 1 - Math.abs(u - 0.7) / 0.03) * 0.05;
-      if (LA) {
-        const away = smooth(clamp(u / 0.12, 0, 1)) * (1 - smooth(clamp((u - 0.78) / 0.14, 0, 1)));
-        armTo(LA, K.le, K.lw, _rv2.copy(K.lw).add(_rv3.set(-0.06, -0.26, 0.06).multiplyScalar(away)));
-        LA.visible = away < 0.97;
-      }
-      const d = keysV([[0.1, [-0.16, -0.36, -0.6]], [0.36, [-0.025, 0.035, -0.37]], [0.44, [0, 0, -0.33]], [0.6, [0, 0, -0.08]], [0.68, [0, 0, -0.012]], [0.7, [0, 0, 0]], [0.74, [0, 0, 0]], [0.84, [-0.12, -0.3, 0.06]]], u);
+      const d = keysV([[0.1, [-0.16, -0.36, -0.6]], [0.36, [-0.025, 0.035, -0.37]], [0.44, [0, 0, -0.33]], [0.6, [0, 0, -0.08]], [0.68, [0, 0, -0.012]], [0.7, [0, 0, 0]], [0.74, [0, 0, 0]]], u);
       const q = keysV([[0.1, [0.5, 0.3, 0.6]], [0.36, [0.04, 0.03, 0]], [0.44, [0, 0, 0]]], u);
-      K.outer.visible = u > 0.1 && u < 0.84; K.rocket.visible = u < 0.7;
+      K.outer.visible = u > 0.1 && u < 0.7; K.rocket.visible = true;
       K.outer.position.set(d[0], d[1], d[2]); K.outer.rotation.set(q[0], q[1], q[2]);
       magVis = u >= 0.7;
       if (W.rsnd === 0 && u > 0.12) { W.rsnd = 1; play('rustle', { vol: 0.4, rev: 0.05 }); }
@@ -1015,6 +972,7 @@ export function updateViewmodel(dt, p) {
   const kz = W.cur === 'pistol' ? 0.045 : 0.035, kr = W.cur === 'pistol' ? 0.09 : 0.045;
   mdl.g.position.set(x + W.swayX + bx, y + W.swayY + by + breathe, z + W.kick * kz);
   mdl.g.rotation.set(rx + W.kick * kr + W.swayY * 0.6, ry + W.swayX * 0.8, rz + W.swayX * 0.5);
+  driveHands(W,mdl,reloadPhase);
   W.root.visible = !W.hidden;
   updateDischarge(W,dt);
 }

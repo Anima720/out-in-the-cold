@@ -49,10 +49,15 @@ async def main():
                 __input.pressed.add('KeyR');
                 for(let j=0;j<315;j++){
                   __sim(1/60);const g=W.m;
-                  const tray=g.pk.coverHand.visible, box=g.rl.outer.visible;
-                  if(tray) trays++;
-                  if(box) boxes++;
-                  if(Number(tray)+Number(box)+Number(g.lh.userData.anim.visible)>1)overlap++;
+                  const arm=g.lh.userData.anim;
+                  let left=0;
+                  g.g.traverseVisible(m=>{
+                    if(m.geometry?.userData?.gripTag?.match(/^(rifleL|pkmCover|magHand)$/))left++;
+                  });
+                  if(g.pk.cover.rotation.x<-.1) trays++;
+                  if(g.rl.outer.visible&&g.rl.clone.visible) boxes++;
+                  if(!arm.visible||g.pk.coverHand.visible||left!==1||
+                     (g.rl.outer.visible&&g.mag.visible))overlap++;
                 }
               }
               return {inspect,sight,shot,reload,overlap,trays,boxes};

@@ -245,7 +245,7 @@ function dust(g) {
       void main(){ gl_FragColor=vec4(1.,.81,.52,fade*(1.-smoothstep(.05,.5,length(gl_PointCoord-.5)))); }`,
   });
   const p=new THREE.Points(geo,m);
-  p.onBeforeRender=()=>{m.uniforms.t.value=G.t; m.uniforms.px.value=G.renderer.domElement.height;};
+  p.onBeforeRender=()=>{m.uniforms.t.value=G.t; m.uniforms.px.value=G.sceneTarget?.height ?? G.renderer.domElement.height;};
   g.add(p);
 }
 

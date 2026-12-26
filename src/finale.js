@@ -6,9 +6,9 @@ import { G, THREE, rr, clamp, lerp, smooth, yawOf, angDiff } from './core.js';
 import { Human, J } from './humans.js';
 import { P, resetPlayer } from './player.js';
 import { WP, startReload } from './weapon.js';
-import { play, musicMode, muffle, A } from './audio.js';
+import { play, playVO, musicMode, muffle, A } from './audio.js';
 import { HUD } from './hud.js';
-import { D, LINES, say } from './director.js';
+import { D, say, clearDialogue, LINES } from './director.js';
 import { S, setDoor, blowDoor, setUplink, ground5 } from './station.js';
 import { key } from './input.js';
 import { los } from './physics.js';
@@ -17,14 +17,7 @@ import { hand, gloveMats } from './hands.js';
 import { forearm, upperSleeve } from './sleeves.js';
 import { indoor } from './indoor.js';
 
-Object.assign(LINES, {
-  P5_GRIN_13: ['GRINCH', 'Chief! CHIEF! Stay with me!', '队长！队长！撑住！'],
-  P5_GRIN_14: ['GRINCH', "I got you. I got you, boss. Don't you quit on me.", '我拖着你呢。我拖着你，头儿。别给我放弃。'],
-  P5_GRIN_15: ['GRINCH', 'Ninety-nine percent. It needs a manual send. Boss… they\'re at the door.', '百分之九十九。得手动确认发送。头儿……他们到门口了。'],
-  P5_GRIN_16: ['GRINCH', 'Not a chance, you son of a bitch!', '你休想！'],
-  P5_KRAS_02: ['克拉辛', 'Где данные?', '数据在哪？'],
-});
-const MONO = ['普莱斯……剩下的，交给你了。', 'Metal 0-1……完毕。'];
+const MONO = ['E_SAND_01','E_SAND_02'];
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const _a = V(), _b = V(), _c = V(), _drag = V();
@@ -220,6 +213,7 @@ function shot(h, tgt, o = {}) { // scripted shot: muzzle flash, tracer, impact, 
 
 // ---------- 99%: the RPG ----------
 export function startFinale(P5, ctx) {
+  clearDialogue();
   P5.ph = 'finale';
   Object.assign(F, { on: true, ph: 'rpg', t: 0, actors: [], inside: ctx.IN_BLDG(P.pos.x, P.pos.z) && P.pos.y < 3, hitPos: P.pos.clone(), clearBattle: ctx.clearBattle, hb: 0.3 });
   P.shield = true; P.noCrowd = true; G.otherPrompt = true;
@@ -279,7 +273,7 @@ export function updateFinale(dt, rdt, P5) {
         ov('w', 0); ov('k', 1);
         F.clearBattle();
         P.downed = { eye: 0.3, sens: 0, sway: 0.5 }; WP.hidden = true;
-        HUD.show(false); HUD.setUpload(null); HUD.say(null); D.q.length = 0; D.cur = null;
+        HUD.show(false); HUD.setUpload(null); HUD.say(null); clearDialogue();
         musicMode('silence');
         say('P5_GRIN_13', 0.9);
         F.ph = 'black'; F.t = 0; F.bat = 0.4;
@@ -446,9 +440,9 @@ function updateRoom(dt, rdt, P5) {
     }
     if (F.deaf !== undefined && (F.deaf -= rdt) <= 0) { F.deaf = undefined; muffle(1800, 0.6); } // hearing comes back to the wounded level
     if (g.alive) { g.yaw += clamp(angDiff(g.yaw, yawOf(g.aim)), -4 * dt, 4 * dt); }
-    if (t > 4.5 && !F.g16 && g.alive) { F.g16 = true; say('P5_GRIN_16', 0); } // Grinch, before he fires back
+    if (t > 4.5 && !F.g16 && g.alive) { F.g16 = true; say('P5_GRIN_REFUSE', 0); } // Grinch, before he fires back
     if (t > 2.4 && t < 4.6) P.autoLook = { target: K.h.j[J.Hc], rate: 1.6 };
-    if (t > 3.0 && !F.k2) { F.k2 = true; say('P5_KRAS_02', 0); }
+    if (t > 2.82 && !F.k2) { F.k2 = true; say('P5_KRAS_02', 0); }
     if (t > 4.9 && !F.draw) { F.draw = true; g.noWeapon = false; g.sidearm = 2; g.aimTarget = 1; P.autoLook = { target: g.j[J.Hc], rate: 2.4 }; }
     if (F.draw && g.alive) g.aim.subVectors(A1.h.j[J.Ne], g.j[J.Hc]).normalize();
     if (t > 5.45 && !F.gs1) { F.gs1 = true; shot(g, A1.h.j[J.Ne].clone(), { pistol: true }); }
@@ -508,7 +502,11 @@ function updateRoom(dt, rdt, P5) {
     look(lerp(0, 1.6, smooth((t - 1.4) / 3.5)), lerp(0.76, 0.4, sag)); ov('v', lerp(0.5, 0.95, sag)); heart(rdt, lerp(1.0, 1.7, sag), lerp(0.75, 0.4, sag));
     const line = (t0) => clamp(Math.min((t - t0) / 1.2, (t0 + 5 - t) / 1.0), 0, 1);
     const a1 = line(1.6), a2 = line(7.2);
-    mono(t < 6.9 ? MONO[0] : MONO[1]); ov('m', t < 6.9 ? a1 : a2);
+    if(F.lastWords < MONO.length && t > (F.lastWords===0 ? 1.82 : 7.48)){
+      const id=MONO[F.lastWords++];
+      playVO(id,false); G.onLine?.(id);
+    }
+    mono(LINES[MONO[t < 6.9 ? 0 : 1]][2]); ov('m', t < 6.9 ? a1 : a2);
     if (t > 1.4 && !F.hudOff) { F.hudOff = true; HUD.show(false); HUD.objective(null); }
     ov('k', smooth((t - 9.5) / 3) * 0.6);
     if (t > 12.6) { // hard cut: black and near silence
@@ -546,7 +544,7 @@ function startCrawl() {
   musicMode('p5loss');
 }
 function sent() {
-  F.ph = 'mono'; F.t = 0;
+  clearDialogue(); F.ph = 'mono'; F.t = 0; F.lastWords = 0;
   if (P.autoLook === F.sendAim) P.autoLook = null;
   sendCoordinates();
   setUplink('done', 100); HUD.setUpload(100, false, '100% · 已发送');

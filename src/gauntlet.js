@@ -293,4 +293,13 @@ export function addGlove(b, base, frame, mirror, key, H, S, prims, gripDist) {
   // are already cut. Keep indexed triangles all the way into the one draw.
   if (!b.parts.has(key)) b.parts.set(key, []);
   b.parts.get(key).push(g.applyMatrix4(frame), armor.applyMatrix4(frame));
+  // Browser geometry checks use the final, indexed surface before it is
+  // batched. Exclude live geometry and functions from exported pose JSON.
+  const entry=globalThis.__handLog?.at(-1);
+  if(entry && !base) {
+    const local=frame.clone().invert();
+    if(mirror)local.premultiply(new THREE.Matrix4().makeScale(-1,1,1));
+    Object.defineProperty(entry,'shell',{ value:{g,armor,local,
+      distance:prims ? p=>gripDist(p,prims) : null} });
+  }
 }

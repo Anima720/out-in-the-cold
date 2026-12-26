@@ -22,7 +22,17 @@ class ScenePass extends Pass {
     this.resolve = airShader(this.rt);
     this.fsq = new FullScreenQuad(this.resolve);
   }
-  setSize(w, h) { this.rt.setSize(w, h); }
+  get width(){return this.rt.viewport.z;}
+  get height(){return this.rt.viewport.w;}
+  setSize(w,h) {
+    // Keep the multisample colour and depth allocation stable across
+    // adaptive changes. Limit rasterization to the active viewport; leave
+    // clear and resolve unscissored for native whole-surface MSAA resolves.
+    const c=G.renderer.domElement,rt=this.rt;
+    rt.setSize(c.width,c.height);
+    rt.viewport.set(0,0,w,h);
+    this.resolve.uniforms.scenePixels.value.set(w,h);
+  }
   render(r, writeBuffer) {
     this.resolve.uniforms.dust.value = G.lvl === 1 && G.quality !== 'low' ? 1 : 0;
     this.resolve.uniforms.flicker.value = G.workLamp ?? 1;
@@ -118,11 +128,13 @@ const FILM = {
 };
 
 export function initPost(renderer, Q, getVM) {
-  const pr = PP.ratio = renderer.getPixelRatio();
-  const w = innerWidth, h = innerHeight;
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType }));
-  composer.setPixelRatio(pr); composer.setSize(w, h);
+  // Composer dimensions are physical scene pixels. Only the final film pass
+  // targets the display, using the HDR image's texel pitch for reconstruction.
+  const {width:w,height:h}=renderer.domElement;
+  const composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(w,h,{type:THREE.HalfFloatType}));
+  composer.setPixelRatio(1);
   PP.scene = new ScenePass(Q.msaa || 0);
+  G.sceneTarget=PP.scene;
   // The gas scene needs the no-light, linear-HDR variant even in chapters
   // where no smoke is visible at load. Compile while the target is still 4×4.
   const target=renderer.getRenderTarget();
@@ -132,7 +144,7 @@ export function initPost(renderer, Q, getVM) {
   } finally { renderer.setRenderTarget(target); }
   composer.addPass(PP.scene);
   PP.gtao = new GTAOPass(G.scene, G.camera, w, h);
-  { const ss = PP.gtao.setSize.bind(PP.gtao); PP.gtao.setSize = (a, b) => ss(Math.ceil(a * 0.5), Math.ceil(b * 0.5)); PP.gtao.setSize(w * pr, h * pr); }
+  { const ss = PP.gtao.setSize.bind(PP.gtao); PP.gtao.setSize = (a, b) => ss(Math.ceil(a * 0.5), Math.ceil(b * 0.5)); PP.gtao.setSize(w, h); }
   PP.gtao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1.4, scale: 1.1, samples: 8, distanceFallOff: 1, screenSpaceRadius: false });
   PP.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1.5, rings: 2, samples: 12 });
   PP.gtao.blendIntensity = 0.9;
@@ -183,18 +195,16 @@ export function applyPost(Q) {
   if (PP.scene.rt.samples !== (Q.msaa || 0)) { PP.scene.rt.dispose(); PP.scene.rt.samples = Q.msaa || 0; }
 }
 
-export function resizePost(renderer) {
+export function resizePost(scale) {
   if (!PP.composer) return;
-  const w=renderer.domElement.width, h=renderer.domElement.height;
-  if (PP.scene.rt.width===w && PP.scene.rt.height===h) return;
-  // Three resizes all passes when changing its pixel ratio. Use the exact
-  // backing dimensions here to prevent two consecutive reallocations.
-  PP.composer.setSize(w/PP.ratio,h/PP.ratio);
+  const w=Math.max(1,Math.floor(innerWidth*scale)),h=Math.max(1,Math.floor(innerHeight*scale));
+  const c=G.renderer.domElement,rt=PP.scene.rt;
+  if (PP.scene.width!==w || PP.scene.height!==h || rt.width!==c.width || rt.height!==c.height) PP.composer.setSize(w,h);
 }
 
 export function renderPost(dt, low, slow) {
   const u = PP.film.uniforms;
-  u.uPixel.value.set(1/PP.scene.rt.width, 1/PP.scene.rt.height);
+  u.uPixel.value.set(1/PP.scene.width, 1/PP.scene.height);
   u.uT.value += dt; u.uLow.value = low; u.uSlow.value = slow;
   PP.output.uniforms.toneMappingExposure.value=G.renderer.toneMappingExposure;
   PP.composer.render(dt);
