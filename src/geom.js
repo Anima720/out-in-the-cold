@@ -43,7 +43,9 @@ export function triUV(geo, scale = 1) {
   const p = geo.attributes.position, n = geo.attributes.normal;
   const uv = new Float32Array(p.count * 2);
   for (let i = 0; i < p.count; i++) {
-    const nx = Math.abs(n.getX(i)), ny = Math.abs(n.getY(i)), nz = Math.abs(n.getZ(i));
+    // Use a single projection across each bevel triangle to avoid stretched diagonal seams.
+    const j = geo.userData.milled ? i-i%3 : i;
+    const nx = Math.abs(n.getX(j)), ny = Math.abs(n.getY(j)), nz = Math.abs(n.getZ(j));
     let u, v;
     if (nx >= ny && nx >= nz) { u = p.getZ(i); v = p.getY(i); }
     else if (ny >= nx && ny >= nz) { u = p.getX(i); v = p.getZ(i); }
@@ -59,12 +61,51 @@ export function mat4(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1
   return new THREE.Matrix4().compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz));
 }
 
-// bevelled box: edges catch highlights instead of looking CG-flat
+// A milled edge needs one strip and a triangular cap, not a subdivided cube.
+// Generate its 44 triangles once in a unit octant basis. Face normals meet on
+// the fillets and interpolate to give a smooth highlight at grazing angles.
+function edgeLayout() {
+  const out = [];
+  function facet(...v) {
+    const [a,b,c] = v.map(([x,y,z,n]) => new THREE.Vector3(x,y,z).multiplyScalar(.75).addScaledVector(n,.25));
+    if (b.sub(a).cross(c.sub(a)).dot(a) < 0) v.reverse();
+    out.push(v[0],v[1],v[2]);
+    if (v.length === 4) out.push(v[2],v[3],v[0]);
+  }
+  const sign = [-1,1];
+  const corner = (s,i) => [...s, new THREE.Vector3().setComponent(i, s[i])];
+  for (let i=0; i<3; i++) {
+    const j=(i+1)%3, k=(i+2)%3;
+    const at=(a,b,c,n=i)=>{const s=[];s[i]=a;s[j]=b;s[k]=c;return corner(s,n);};
+    for (const a of sign) {
+      facet(at(a,-1,-1), at(a,1,-1), at(a,1,1), at(a,-1,1));
+      for (const b of sign)
+        facet(at(a,b,-1), at(a,b,1), at(a,b,1,j), at(a,b,-1,j));
+    }
+  }
+  for (const x of sign) for (const y of sign) for (const z of sign)
+    facet(...[0,1,2].map(i => corner([x,y,z],i)));
+  return out;
+}
+const chamfer = edgeLayout();
 export function rbox(w, h, d, r) {
   const m = Math.min(w, h, d);
   r = r ?? Math.min(0.03, m * 0.22);
   if (r < 0.0015 || m < 0.006) return new THREE.BoxGeometry(w, h, d);
-  return new RoundedBoxGeometry(w, h, d, 2, Math.min(r, m * 0.49));
+  r = Math.min(r, m * .49);
+  if (r > .035 || r > m*.28) return new RoundedBoxGeometry(w,h,d,2,r);
+  const p = new Float32Array(chamfer.length*3), n = new Float32Array(p.length);
+  const hx=w*.5-r,hy=h*.5-r,hz=d*.5-r;
+  for(let i=0,j=0;i<chamfer.length;i++,j+=3){
+    const c=chamfer[i], v=c[3];
+    p[j]=c[0]*hx+r*v.x; p[j+1]=c[1]*hy+r*v.y; p[j+2]=c[2]*hz+r*v.z;
+    n[j]=v.x; n[j+1]=v.y; n[j+2]=v.z;
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(p,3));
+  g.setAttribute('normal',new THREE.BufferAttribute(n,3));
+  g.userData.milled=true;
+  return g;
 }
 
 // Collects geometry per material key, merges into few meshes with vertex colors.
@@ -75,7 +116,7 @@ export class Builder {
     [key, color] = resolve(key, keep ? 0xffffff : color);
     if (uvScale === null) uvScale = TILE[key] ? 1 / TILE[key] : 0.5;
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
-    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    if (!uvScale && !g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     if (matrix) g.applyMatrix4(matrix);
     if (uvScale) triUV(g, uvScale);
     if (!keep) colorize(g, color);
@@ -139,76 +180,9 @@ export function canvasTex(w, h, draw, { repeat = true, srgb = true, seed = 7 } =
   return t;
 }
 
-function speckle(g, w, h, r, n, cols, smin, smax, alpha) {
-  for (let i = 0; i < n; i++) {
-    g.globalAlpha = alpha * (0.4 + r() * 0.6);
-    g.fillStyle = cols[(r() * cols.length) | 0];
-    const s = smin + r() * (smax - smin);
-    g.beginPath(); g.ellipse(r() * w, r() * h, s, s * (0.5 + r()), r() * 3, 0, 7); g.fill();
-  }
-  g.globalAlpha = 1;
-}
-
+// Only the sprite atlas is still procedural here. World surfaces come from mats.js.
 export const TEX = {};
 export function makeTextures() {
-  TEX.grime = canvasTex(256, 256, (g, w, h, r) => {
-    g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, r, 260, ['#b8b2aa', '#c9c4bd', '#d8d4ce'], 2, 14, 0.5);
-    for (let i = 0; i < 40; i++) { // rust streaks
-      g.globalAlpha = 0.12 + r() * 0.18; g.fillStyle = r() < 0.5 ? '#8a5a3a' : '#6e5a4a';
-      const x = r() * w, y = r() * h; g.fillRect(x, y, 1 + r() * 3, 20 + r() * 90);
-    }
-    speckle(g, w, h, r, 500, ['#7a6a5a', '#9a8a7a'], 0.5, 1.6, 0.6);
-    g.globalAlpha = 1;
-  });
-  TEX.snow = canvasTex(256, 256, (g, w, h, r) => {
-    g.fillStyle = '#f2f5f8'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, r, 180, ['#dfe6ee', '#e9eef4', '#d6dee8'], 6, 30, 0.45);
-    speckle(g, w, h, r, 600, ['#ffffff', '#cfd8e2'], 0.4, 1.2, 0.8);
-  }, { seed: 3 });
-  TEX.wood = canvasTex(256, 256, (g, w, h, r) => {
-    g.fillStyle = '#c9b08a'; g.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 32) {
-      g.fillStyle = r() < 0.5 ? '#bfa47c' : '#cfb592'; g.fillRect(0, y, w, 30);
-      g.fillStyle = '#6d5a42'; g.fillRect(0, y + 30, w, 2);
-      for (let i = 0; i < 12; i++) { g.globalAlpha = 0.25; g.fillStyle = '#9c8260'; g.fillRect(0, y + r() * 30, w, 1); }
-      g.globalAlpha = 1;
-    }
-    speckle(g, w, h, r, 80, ['#5d4a36'], 1, 3, 0.5);
-  }, { seed: 5 });
-  TEX.rock = canvasTex(256, 256, (g, w, h, r) => {
-    g.fillStyle = '#8c8e90'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, r, 300, ['#6d6f72', '#a4a6a8', '#7d7a76', '#5a5c5f'], 3, 22, 0.55);
-    g.strokeStyle = '#3f4144'; g.globalAlpha = 0.5;
-    for (let i = 0; i < 25; i++) { g.beginPath(); let x = r() * w, y = r() * h; g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (r() - 0.5) * 40; y += r() * 30; g.lineTo(x, y); } g.lineWidth = 1 + r() * 2; g.stroke(); }
-    g.globalAlpha = 1;
-  }, { seed: 9 });
-  TEX.ore = canvasTex(256, 256, (g, w, h, r) => {
-    g.fillStyle = '#4a4744'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, r, 500, ['#2e2c2a', '#5e5a55', '#6b5b4b', '#3a3836'], 3, 11, 0.85);
-    speckle(g, w, h, r, 120, ['#e8edf2'], 2, 7, 0.5);
-  }, { seed: 11 });
-  TEX.ice = canvasTex(512, 512, (g, w, h, r) => {
-    g.fillStyle = '#c8dbe6'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, r, 120, ['#b2cad8', '#dce9f1', '#eef5f9'], 10, 60, 0.4);
-    g.strokeStyle = '#ffffff'; g.globalAlpha = 0.55;
-    for (let i = 0; i < 40; i++) { g.beginPath(); let x = r() * w, y = r() * h; g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (r() - 0.5) * 80; y += (r() - 0.5) * 80; g.lineTo(x, y); } g.lineWidth = 0.6 + r() * 1.4; g.stroke(); }
-    g.globalAlpha = 1;
-  }, { seed: 13 });
-  TEX.camoRU = canvasTex(256, 256, (g, w, h, r) => {
-    g.fillStyle = '#eef0f2'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, r, 70, ['#b9c0c8', '#cfd5db', '#a8b0b8'], 8, 26, 0.75);
-    speckle(g, w, h, r, 200, ['#8e969e'], 1, 4, 0.5);
-  }, { seed: 17 });
-  TEX.camoUS = canvasTex(256, 256, (g, w, h, r) => {
-    g.fillStyle = '#c9b993'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, r, 60, ['#8f8a5e', '#a99a72', '#6f6a4a', '#b5a986'], 8, 24, 0.75);
-    speckle(g, w, h, r, 120, ['#5e4f3a', '#e0d6bb'], 1, 5, 0.6);
-  }, { seed: 19 });
-  TEX.cloth = canvasTex(128, 128, (g, w, h, r) => {
-    g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, r, 300, ['#c4c4c4', '#e6e6e6'], 0.5, 2.5, 0.6);
-  }, { seed: 23 });
   // soft round sprite, smoke sprite, flash star
   TEX.soft = canvasTex(64, 64, (g, w) => {
     const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);

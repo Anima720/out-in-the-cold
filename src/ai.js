@@ -259,13 +259,18 @@ export class Mate {
   }
   // best visible target: exposed shooters first, then the nearest; downed men last (finish them when nothing else is up)
   pickTarget(fromEye) {
-    if (!fromEye) { // cached for a few frames (line-of-sight tests are the expensive part)
+    if (!fromEye && !G.order) { // cached for a few frames (line-of-sight tests are the expensive part)
       this.ptT = (this.ptT || 0) - (G.dt || 0.016);
       if (this.ptT > 0 && (!this.tgtE || this.tgtE.h.alive)) return this.ptC;
       this.ptT = 0.2;
     }
     const eye = fromEye || this.h.j[J.Hc];
     let best = null, bd = 60, be = null;
+    const focus=G.order?.visible && G.order.enemy;
+    if(focus?.active && focus.h.alive && !focus.downed && focus.h.j[J.Ne].distanceToSquared(eye)<3600 && los(eye,focus.h.j[J.Ne])) {
+      // A marked target can outrank an exposed vehicle, but never bypass a teammate's sight test.
+      best=focus.h.j[J.Ne]; be=focus; bd=-100;
+    }
     for (const e of G.enemies) {
       if (!e.h.alive || !e.active) continue;
       const d = e.h.j[J.P].distanceTo(eye) + (e.downed ? 14 : 0) - (e.state === 'fire' || e.state === 'aim' || e.state === 'supp' ? 6 : 0) - (e === this.tgtE ? 8 : 0); // stay on one man until he drops

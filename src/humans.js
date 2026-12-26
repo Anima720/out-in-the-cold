@@ -982,6 +982,14 @@ export function updateHumans(dt) {
     h.update(dt);
   }
   for (const h of G.humans) h.render();
+  // Zero-scale slots reserve an actor's index for hit tests and equipment swaps,
+  // but submitting them still runs the vertex shader, including both shadow passes.
+  for (const f of Object.values(HR.f)) for (const im of f.list) {
+    const a=im.instanceMatrix.array;
+    let end=im.count*16;
+    for (let j=0;j<end;j+=16) if (a[j] || a[j+1] || a[j+2]) { end=-1; break; }
+    im.visible = end===-1;
+  }
 }
 
 export function clearHumans() {

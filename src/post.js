@@ -2,9 +2,8 @@
 // Pipeline layout follows wquguru/fable52-fps-repro (MIT).
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { Glow } from './glow.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { IN } from './indoor.js';
@@ -71,7 +70,7 @@ const FILM = {
 };
 
 export function initPost(renderer, Q, getVM) {
-  const pr = renderer.getPixelRatio();
+  const pr = PP.ratio = renderer.getPixelRatio();
   const w = innerWidth, h = innerHeight;
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType }));
   composer.setPixelRatio(pr); composer.setSize(w, h);
@@ -94,9 +93,9 @@ export function initPost(renderer, Q, getVM) {
   };
   composer.addPass(PP.gtao);
   PP.vm = new ViewmodelPass(getVM); composer.addPass(PP.vm);
-  PP.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.6, 1.0);
+  PP.bloom = new Glow();
   composer.addPass(PP.bloom);
-  composer.addPass(new OutputPass());
+  PP.output = new ShaderPass(PP.bloom.output); composer.addPass(PP.output);
   PP.film = new ShaderPass(FILM); composer.addPass(PP.film);
   PP.composer = composer;
   applyPost(Q);
@@ -106,7 +105,7 @@ export function initPost(renderer, Q, getVM) {
 export function applyPost(Q) {
   if (!PP.composer) return;
   PP.gtao.enabled = !!Q.ao;
-  PP.bloom.enabled = !!Q.bloom;
+  PP.bloom.quality(Q.name);
   G.quality = Q.name;
   PP.film.uniforms.uGrain.value = Q.name === 'low' ? 0.01 : 0.017;
   PP.film.uniforms.uSharp.value = Q.name === 'low' ? 0 : Q.name === 'medium' ? 0.17 : 0.23;
@@ -115,13 +114,17 @@ export function applyPost(Q) {
 
 export function resizePost(renderer) {
   if (!PP.composer) return;
-  PP.composer.setPixelRatio(renderer.getPixelRatio());
-  PP.composer.setSize(innerWidth, innerHeight);
+  const w=renderer.domElement.width, h=renderer.domElement.height;
+  if (PP.scene.rt.width===w && PP.scene.rt.height===h) return;
+  // Three resizes all passes when changing its pixel ratio. Use the exact
+  // backing dimensions here to prevent two consecutive reallocations.
+  PP.composer.setSize(w/PP.ratio,h/PP.ratio);
 }
 
 export function renderPost(dt, low, slow) {
   const u = PP.film.uniforms;
   u.uPixel.value.set(1/PP.scene.rt.width, 1/PP.scene.rt.height);
   u.uT.value += dt; u.uLow.value = low; u.uSlow.value = slow;
+  PP.output.uniforms.toneMappingExposure.value=G.renderer.toneMappingExposure;
   PP.composer.render(dt);
 }

@@ -1,18 +1,21 @@
+import { initPacing, resetScale, frameTime, bufferRatio } from './pacing.js';
+import { stage, staged, invalidateStage, needsStage } from './preflight.js';
+import { updateOrder } from './command.js';
 import { G, THREE, clamp, rr } from './core.js';
 import { mixScene } from './fieldmix.js';
 import { read, save, CHECKPOINT } from './preferences.js';
 import { input, initInput, requestLock, endFrame, clearInput } from './input.js';
 import { makeTextures } from './geom.js';
 import { gorge } from './physics.js';
-import { initWorld, updateWorld, QUALITY, onResize, W, createRenderer, bakeEnv } from './world.js';
+import { initWorld, updateWorld, QUALITY, onResize, W, createRenderer } from './world.js';
 import { makePBR, M } from "./mats.js";
 import { PP, initPost, applyPost, resizePost, renderPost } from './post.js';
 import { FX } from './fx.js';
 import { updateNades, NADES } from './grenade.js';
-import { buildTrain, buildDShK, updateTrain, T } from './train.js';
+import { buildDShK, updateTrain, T } from './train.js';
 import { initHumans, updateHumans } from './humans.js';
 import { initFX, updateFX } from './fx.js';
-import { initAudio, resumeAudio, suspendAudio, stopAllLoops, updateListener, loop, A, play, musicMode, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
+import { prepareAudio, initAudio, resumeAudio, suspendAudio, stopAllLoops, updateListener, loop, A, play, musicMode, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
 import { updateSignal } from './signals.js';
 import { initWeapon, renderViewmodel, WP, WDEF } from './weapon.js';
 import { P, updatePlayer } from './player.js';
@@ -37,16 +40,18 @@ async function boot() {
   Q = Object.hasOwn(QUALITY, qName) ? QUALITY[qName] : QUALITY.medium;
   applyPrefs();
   const bootMsg = document.getElementById('boot-msg');
+  initPacing(params, applyRes);
+  prepareAudio();
   const renderer = createRenderer(canvas, Q);
   await makePBR(renderer, async (name, k) => { bootMsg.textContent = `正在生成材质 ${Math.round(k * 100)}%`; await new Promise((r) => setTimeout(r, 0)); }, { texMax: Q.name === 'low' ? 512 : 1024 });
-  bootMsg.textContent = '正在搭建列车……'; await new Promise((r) => setTimeout(r, 0));
+  bootMsg.textContent = '正在装配武器与装备……'; await new Promise((r) => setTimeout(r, 0));
   makeTextures();
   initWorld(canvas, Q);
   initInput(canvas);
   initFX(); initHumans(); initWeapon();
-  buildTrain(); buildDShK();
+  buildDShK();
   initHUD();
-  addEventListener('resize', () => { onResize(); resizePost(G.renderer); });
+  addEventListener('resize', applyRes);
   G.onLockChange = (locked) => { if (!locked && G.state === 'play' && !G.paused && !input.lockFailed) pause(true); };
   G.onRetry = (k) => { HUD.hideMenu(); begin(k); };
   G.saveCk = (k) => { if (window.__ready && CHECKPOINT.has(k)) save('ck', k); };
@@ -54,16 +59,14 @@ async function boot() {
   if (params.god) P.god = true;
   // test hooks
   window.__THREE = THREE; window.__M = M;
+  if (params.profile) window.__profile = { PP, W, setQuality, applyRes };
   window.__sim = (sec, step = 1 / 60) => { for (let t = 0; t < sec; t += step) { G.real += step; tick(step, false); } };
   window.__begin = (k) => begin(k);
   window.__P = P; window.__input = input; window.__T = T; window.__gorge = gorge; window.__WP = WP; window.__NADES = NADES;
   window.__loadVO = loadVO;
   G.clearDrops = clearPickups;
-  startCheckpoint(0);
+  // Only the selected chapter builds its train, terrain and AI. The title is drawn in 2D.
   G.state = 'title';
-  bootMsg.textContent = '正在烘焙环境光……'; await new Promise((r) => setTimeout(r, 0));
-  updateWorld(0);
-  bakeEnv(renderer);
   WP.scene.environment = G.scene.environment;
   initPost(renderer, Q, () => (G.state === 'play' && !WP.hidden && !WP.scoped && P.alive ? WP : null));
   PP.noAO.push(FX.add.mesh, FX.alpha.mesh, FX.tracerMesh, FX.decalMesh, W.snow, W.sky);
@@ -77,8 +80,9 @@ async function boot() {
 
 function setQuality(name) {
   const q = QUALITY[name]; if (!q) return;
+  if (Q !== q) invalidateStage();
   Q = q; save('q', name);
-  DYN.s = 1; DYN.cool = 0;
+  resetScale();
   applyPost(q); applyRes();
   W.snow.geometry.setDrawRange(0, q.snow);
   const shadow = W.sun.shadow;
@@ -94,6 +98,7 @@ function setQuality(name) {
 }
 
 function goHome() {
+  invalidateStage();
   G.state = 'title'; G.paused = false; input.enabled = false; clearInput();
   if (document.pointerLockElement) document.exitPointerLock();
   if (G.cineRestore) G.cineRestore();
@@ -177,6 +182,7 @@ function tick(rdt, render) {
     updateWorld(dt);
     if (G.lvl === 2) updateTrain(dt);
     updatePlayer(dt);
+    updateOrder(P,render);
     updateAI(dt);
     updateVehicles(dt);
     updateNades(dt);
@@ -194,51 +200,19 @@ function tick(rdt, render) {
   }
   updateHUD(rdt);
   updateListener(G.camera);
-  if (render) {
+  if (render && !needsStage()) {
     if (PP.composer) renderPost(rdt, G.state === 'play' ? clamp(1 - P.health / 60, 0, 1) : 0, G.state === 'play' ? clamp((1 - G.timeScale) * 1.3, 0, 1) : 0);
     else {
       const r = G.renderer;
       r.clear(); r.render(G.scene, G.camera);
       if (!WP.hidden && G.state === 'play' && P.alive) renderViewmodel(r);
     }
-    warmShaders();
   }
   endFrame();
 }
-// Shader warm-up: once a level is in, compile every material in the scene graph (set pieces that are still hidden, vehicle
-// and helicopter paint, blast sprites) behind the fade-in, so the first rocket or rotor does not hitch on Windows/ANGLE.
-let warmLvl = -1;
-function warmShaders() {
-  if (G.state !== 'play' || G.lvl === warmLvl) return;
-  warmLvl = G.lvl;
-  const r = G.renderer, prev = r.getRenderTarget();
-  try {
-    // with post-processing the scene is drawn into a float target (linear output, no tone mapping): the program variant
-    // depends on that, so compile against the same kind of target or the warm-up builds programs nobody uses
-    if (PP.composer && PP.scene && PP.scene.rt) r.setRenderTarget(PP.scene.rt);
-    if (r.compileAsync && r.extensions.has('KHR_parallel_shader_compile')) r.compileAsync(G.scene, G.camera).catch(() => {}); else r.compile(G.scene, G.camera);
-  } catch (e) { /* best effort */ }
-  r.setRenderTarget(prev);
-}
-
-// Dynamic resolution: when play sits under ~42 fps for a few seconds, draw fewer pixels (down to 65 %), and climb back
-// once there is headroom. Off under automation (fixed-size captures) and while paused / hidden.
-const DYN = { acc: 0, n: 0, t: 0, s: 1, cool: 0 }; window.__dyn = DYN;
-function dynRes(raw) {
-  if (navigator.webdriver || window.__freeze || G.state !== 'play' || G.paused || document.hidden || raw > 1) { DYN.acc = DYN.n = DYN.t = 0; return; }
-  raw = Math.min(raw, 0.1); // one hitch (a shader, a GC) should not count as a slow second
-  DYN.acc += raw; DYN.n++; DYN.t += raw; DYN.cool -= raw;
-  if (DYN.t < 2.5) return;
-  const avg = DYN.acc / DYN.n; DYN.acc = DYN.n = DYN.t = 0;
-  let s = DYN.s;
-  if (avg > 1 / 42) { s = Math.max(0.65, s - (avg > 1 / 30 ? 0.15 : 0.1)); DYN.cool = 12; }
-  else if (avg < 1 / 56 && s < 1 && DYN.cool <= 0) s = Math.min(1, s + 0.05);
-  if (Math.abs(s - DYN.s) > 1e-3) { DYN.s = s; applyRes(); }
-}
 function applyRes() {
-  const r = G.renderer;
-  r.setPixelRatio(Math.min(devicePixelRatio || 1, Q.dpr) * DYN.s);
-  r.setSize(innerWidth, innerHeight, false);
+  const r=G.renderer;
+  r.setDrawingBufferSize(innerWidth,innerHeight,bufferRatio(Q));
   onResize(); resizePost(r);
 }
 
@@ -247,10 +221,22 @@ function frame(now) {
   requestAnimationFrame(frame);
   const raw = Math.max(0, (now - last) / 1000);
   let rdt = Math.min(0.05, raw); last = now;
-  dynRes(raw);
-  if (window.__freeze) rdt = 0;
-  G.real += rdt;
-  try { tick(rdt, true); window.__frames = (window.__frames || 0) + 1; }
+  try {
+    if (needsStage()) {
+      W.root.visible = !G.groundFn;
+      W.sun.castShadow = Q.shadows && G.lvl !== 1; // the sun is off underground
+    }
+    const loading = stage(WP);
+    if (loading === 1) return;
+    if (loading === -1) { clearInput(); rdt = 0; }
+    else frameTime(raw);
+    if (window.__freeze) rdt = 0;
+    G.real += rdt;
+    tick(rdt, true);
+    if (needsStage()) return;
+    if (loading === -1) { staged(); last = performance.now(); }
+    window.__frames = (window.__frames || 0) + 1;
+  }
   catch (e) { console.error(e); window.__errors = window.__errors || []; window.__errors.push(String(e && e.stack || e)); }
 }
 

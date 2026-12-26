@@ -2,7 +2,11 @@ import * as esbuild from 'esbuild';
 import fs from 'fs';
 
 const minify = !process.argv.includes('--dev');
+const bank = await esbuild.build({
+  entryPoints: ['src/bank-worker.js'], bundle: true, format: 'iife', minify, write: false, target: 'es2020', legalComments: 'none',
+});
 const r = await esbuild.build({
+  define: { __BANK_SOURCE__: JSON.stringify(bank.outputFiles[0].text) },
   entryPoints: ['src/main.js'], bundle: true, format: 'iife', minify, write: false, target: 'es2020', legalComments: 'none',
   logLevel: 'warning',
 });
@@ -12,18 +16,18 @@ const lobby = fs.readFileSync('src/lobby.css', 'utf8').replace('/*COVER*/', () =
 const tpl = fs.readFileSync('template.html', 'utf8').replace('/*LOBBY*/', () => lobby);
 const vo = {};
 // voice-over disabled for now (subtitles only); set WITH_VO=1 to embed
-if (process.env.WITH_VO && fs.existsSync('assets/vo')) for (const f of fs.readdirSync('assets/vo')) if (f.endsWith('.mp3')) vo[f.replace('.mp3', '')] = fs.readFileSync('assets/vo/' + f).toString('base64');
+if (process.env.WITH_VO && fs.existsSync('assets/vo')) for (const f of fs.readdirSync('assets/vo').sort()) if (f.endsWith('.mp3')) vo[f.replace('.mp3', '')] = fs.readFileSync('assets/vo/' + f).toString('base64');
 const mus = {};
-if (fs.existsSync('assets/music')) for (const f of fs.readdirSync('assets/music')) if (f.endsWith('.mp3')) mus[f.replace('.mp3', '')] = fs.readFileSync('assets/music/' + f).toString('base64');
+if (fs.existsSync('assets/music')) for (const f of fs.readdirSync('assets/music').sort()) if (f.endsWith('.mp3')) mus[f.replace('.mp3', '')] = fs.readFileSync('assets/music/' + f).toString('base64');
 const sfx = {}; // packaged effects and loops, see assets/sfx/README.md
-if (fs.existsSync('assets/sfx')) for (const f of fs.readdirSync('assets/sfx')) if (f.endsWith('.mp3')) sfx[f.replace('.mp3', '')] = fs.readFileSync('assets/sfx/' + f).toString('base64');
+if (fs.existsSync('assets/sfx')) for (const f of fs.readdirSync('assets/sfx').sort()) if (f.endsWith('.mp3')) sfx[f.replace('.mp3', '')] = fs.readFileSync('assets/sfx/' + f).toString('base64');
 const av = {}; // skinned soldier avatars (Rocketbox, MIT), see tools/make_avatars.py
-if (fs.existsSync('assets/avatars')) for (const f of fs.readdirSync('assets/avatars')) if (f.endsWith('.json')) {
+if (fs.existsSync('assets/avatars')) for (const f of fs.readdirSync('assets/avatars').sort()) if (f.endsWith('.json')) {
   const n = f.replace('.json', ''), rd = (s) => fs.readFileSync(`assets/avatars/${n}${s}`).toString('base64');
   av[n] = { mesh: fs.readFileSync(`assets/avatars/${f}`, 'utf8'), c: rd('_c.jpg'), n: rd('_n.jpg'), m: rd('_m.jpg') };
 }
 const tex = {}; // photo-scanned surface textures (CC0, Poly Haven / ambientCG), see tools/make_textures.py
-if (fs.existsSync('assets/tex')) for (const f of fs.readdirSync('assets/tex')) if (f.endsWith('_c.jpg')) {
+if (fs.existsSync('assets/tex')) for (const f of fs.readdirSync('assets/tex').sort()) if (f.endsWith('_c.jpg')) {
   const n = f.replace('_c.jpg', ''), rd = (s) => fs.readFileSync(`assets/tex/${n}${s}`).toString('base64');
   tex[n] = { c: rd('_c.jpg'), n: rd('_n.jpg'), r: rd('_r.jpg') };
 }

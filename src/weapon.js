@@ -984,6 +984,10 @@ export function updateViewmodel(dt, p) {
   let x = lerp(hip[0], 0, ads) - ubh * (0.012 + W.ubK * 0.018), y = lerp(hip[1], -mdl.sightY, ads) + ubh * (0.028 + W.ubK * 0.035), z = lerp(hip[2], mdl.adsZ - mdl.rearZ, ads);
   x = lerp(x, sp[0], spr); y = lerp(y, sp[1], spr); z = lerp(z, sp[2], spr);
   let rx = spr * -0.3, ry = spr * 0.62, rz = spr * 0.32 + W.ubK * 0.3 * (1 - ads * 0.8);
+  if (p.kneeT>0) {
+    const lower=Math.sin(Math.PI*p.kneeT/.55)*(1-ads);
+    rz-=lower*.26; x-=.021*lower; y-=.013*lower;
+  }
   // weapon switch: lower, swap, raise
   if (W.sw) {
     W.sw.t += dt;

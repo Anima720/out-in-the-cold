@@ -266,9 +266,12 @@ export async function makePBR(renderer, onStep, opt = {}) {
   add('tarp', () => fabric([0.3, 0.35, 0.26], [[[0.26, 0.3, 0.22], 0.6, 5, 2]], 231, 0.2));
   add('bark', () => pbr(256, (u, v, o) => { const g = fbm(u, v, 4, 8, 1, 241), n = fbm(u, v, 4, 16, 16, 242); o.h = 0.5 + (g - 0.5) * 0.6; const a = 0.24 + (n - 0.5) * 0.08; o.r = a * 1.1; o.g = a * 0.95; o.b = a * 0.8; o.rough = 0.92; o.metal = 0; }, 2));
 
+  // Start photo decoding together. Canvas generation runs while the browser decodes the original JPEGs.
+  const ready = new Map();
+  for (const [name] of steps) if (PHOTO[name]) ready.set(name, photoTex(PHOTO[name], opt.texMax || 1024));
   for (let i = 0; i < steps.length; i++) {
     const [name, f] = steps[i];
-    TX[name] = PHOTO[name] ? await photoTex(PHOTO[name], opt.texMax || 1024) : f();
+    TX[name] = ready.has(name) ? await ready.get(name) : f();
     if (onStep) await onStep(name, (i + 1) / steps.length);
   }
 

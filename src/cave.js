@@ -487,7 +487,7 @@ function buildSurface() {
   const rng = mulberry32(77);
   const mt = [[], [], []];
   for (let i = 0; i < 160; i++) { const x = (rng() < 0.5 ? -1 : 1) * (42 + rng() * 120), z = 30 - rng() * 240; const s = 0.7 + rng() * 0.7; mt[i % 3].push(new THREE.Matrix4().compose(new THREE.Vector3(x, surfGround(x, z) - 0.3, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, i * 2.39, 0)), new THREE.Vector3(s, s, s))); }
-  g.add(treeMeshes(mt, { shadow: true }));
+  CV.forest = treeMeshes(mt, { shadow: true }); g.add(CV.forest);
   B.build({ ...M, glass: SGLASS(), lampOff: new THREE.MeshStandardMaterial({ color: 0xd8d2c0, emissive: 0xffd9a0, emissiveIntensity: 0.25, roughness: 0.4 }) }, g);
   // the main shaft under the hoist house: lagged rock walls, timber sets every 2.5 m, guides, pipes, lamps, two
   // level stations and the bottom landing (the cage really travels up it, from CV.cageY0 to the floor)
@@ -794,6 +794,7 @@ function updateMine(dt) {
 }
 
 function updateSurface(dt) {
+  CV.forest.userData.refresh(G.camera.position.x,G.camera.position.z);
   const C = D.cv; if (!C) return;
   C.t += dt;
   { const inside = inHH(P.pos.x, P.pos.z, -0.4) || P.pos.y < -2; // no falling snow under the hoist house roof or down the shaft

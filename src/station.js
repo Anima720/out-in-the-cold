@@ -352,7 +352,7 @@ export function buildStation() {
     mtx[rng() < 0.5 ? 0 : 1].push(new THREE.Matrix4().compose(new THREE.Vector3(x, ground5(x, z) - 0.3, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rng() * 6.28, 0)), new THREE.Vector3(s, s * (0.85 + rng() * 0.3), s)));
   }
   mtx.push(mtx[1].filter((_, i) => i % 3 === 1)); mtx[1] = mtx[1].filter((_, i) => i % 3 !== 1);
-  root.add(treeMeshes(mtx, { shadow: true }));
+  S.forest = treeMeshes(mtx, { shadow: true }); root.add(S.forest);
   const scrub = [];
   for (let i = 0; i < 260; i++) {
     const x = (rng() - 0.5) * 180, z = (rng() - 0.5) * 180;
@@ -520,6 +520,7 @@ export function setPower(on) {
 }
 
 export function updateStation(dt) {
+  S.forest?.userData.refresh(G.camera.position.x,G.camera.position.z);
   if (!S.built) return;
   if (S.powered) S.radar.rotation.y += dt * 1.1;
   S.instruments(dt, S.powered, S.uplink, S.dish);

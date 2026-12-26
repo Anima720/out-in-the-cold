@@ -3,7 +3,7 @@
 // Snow settles on the upper side of the cards (shader, world normal + noise), the crowns sway a little in the wind,
 // and the cards keep their coverage in the distance (alpha scaled with the mip level, so far trees do not thin out).
 // One instanced trunk mesh and one instanced crown mesh per variant and placement.
-import { THREE, mulberry32, clamp } from './core.js';
+import { THREE, G, mulberry32, clamp } from './core.js';
 import { TX } from './mats.js';
 import { indoor } from './indoor.js';
 
@@ -64,7 +64,7 @@ function sprayTexture() {
 function spruce(seed, H, R) {
   const r = mulberry32(seed);
   // trunk: tapered, slightly crooked; UV wraps twice around and tiles every 1.4 m up
-  const tg = new THREE.CylinderGeometry(0.035, 0.2, H, 9, 8, true), tp = tg.attributes.position, tu = tg.attributes.uv;
+  const tg = new THREE.CylinderGeometry(0.035, 0.2, H, 8, 5, true), tp = tg.attributes.position, tu = tg.attributes.uv;
   const lean = [(r() - 0.5) * 0.12, (r() - 0.5) * 0.12];
   for (let i = 0; i < tp.count; i++) {
     const y = tp.getY(i) + H / 2, u = y / H;
@@ -76,7 +76,7 @@ function spruce(seed, H, R) {
   // narrower upright card crossing it
   const P = [], N = [], UV = [], C = [], I = [];
   const card = (o, d, p, L, Wd, pitch, droop, roll, tint, dark) => {
-    const S = 4, base = P.length / 3;
+    const S = 2, base = P.length / 3;
     const up = new THREE.Vector3(0, 1, 0), side = p.clone().applyAxisAngle(d, roll), nrm = new THREE.Vector3();
     for (let i = 0; i <= S; i++) {
       const t = i / S, l = t * L;
@@ -119,68 +119,141 @@ function spruce(seed, H, R) {
   return { trunk: tg, crown: cg };
 }
 
+// Bark is shaded as a solid. Thin needles scatter sky light and transmit a
+// warm rim on their backs. Evaluate the directional term once per card vertex.
 function crownMat() {
-  const m = new THREE.MeshStandardMaterial({ map: sprayTexture(), vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.88, metalness: 0, envMapIntensity: 0.55 });
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, TREE.U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; varying vec3 vTW;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-#ifdef USE_INSTANCING
-{ vec3 ip = instanceMatrix[3].xyz; float ph = ip.x * 0.37 + ip.z * 0.23, hh = max(transformed.y - 1.0, 0.0);
-  float sw = (sin(uTime * 1.3 + ph) * 0.6 + sin(uTime * 2.9 + ph * 1.7) * 0.25) * 0.0035 * hh * hh;
-  transformed.x += sw; transformed.z += sw * 0.6;
-  transformed.y += sin(uTime * 3.7 + ph + position.x * 2.0 + position.z * 2.0) * 0.012 * length(position.xz); }
-#endif`)
-      .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-vec4 twp = vec4(transformed, 1.0);
-#ifdef USE_INSTANCING
-twp = instanceMatrix * twp;
-#endif
-vTW = (modelMatrix * twp).xyz;`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-uniform float uSnowT; varying vec3 vTW;
-float tH(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float tN(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(tH(i), tH(i + vec3(1,0,0)), f.x), mix(tH(i + vec3(0,1,0)), tH(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(tH(i + vec3(0,0,1)), tH(i + vec3(1,0,1)), f.x), mix(tH(i + vec3(0,1,1)), tH(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
-      .replace('#include <alphatest_fragment>', `{ vec2 tc = vMapUv * vec2(512.0, 256.0); vec2 dx = dFdx(tc), dy = dFdy(tc);
-  float lod = 0.5 * log2(max(dot(dx, dx), dot(dy, dy))); diffuseColor.a *= 1.0 + max(0.0, lod) * 0.28; }
-#include <alphatest_fragment>`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{ vec3 wn = normalize((vec4(nonPerturbedNormal, 0.0) * viewMatrix).xyz);
-  float nz = tN(vTW * 5.5) * 0.6 + tN(vTW * 16.0) * 0.4;
-  float sk = uSnowT * smoothstep(0.42, 0.78, wn.y + (nz - 0.5) * 0.5) * smoothstep(0.46, 0.64, nz + vColor.r * 0.18);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.63, 0.68), sk); roughnessFactor = mix(roughnessFactor, 0.7, sk); }`);
+  const m = new THREE.MeshBasicMaterial({ map:sprayTexture(), vertexColors:true, alphaTest:.42, side:THREE.DoubleSide });
+  m.map.anisotropy=2;
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms,TREE.U);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>',`#include <common>
+      uniform float uTime; varying vec3 vPine;`)
+    .replace('#include <begin_vertex>',`#include <begin_vertex>
+      vec3 np=normal;
+      #ifdef USE_INSTANCING
+        np=normalize(mat3(instanceMatrix)*normal);
+        vec3 ip=instanceMatrix[3].xyz; float ph=ip.x*.37+ip.z*.23;
+        float hh=max(0.,position.y-1.);
+        float sw=(sin(uTime*1.3+ph)*.6+sin(uTime*2.9+ph*1.7)*.25)*.0035*hh*hh;
+        transformed.xz+=vec2(1.,.6)*sw;
+      #endif
+      float wrap=dot(np,vec3(.568,.326,-.756))*.5+.5;
+      vPine=vec3(wrap,abs(np.y),clamp(position.y*.12,0.,1.));`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>',`#include <common>
+      uniform float uSnowT; varying vec3 vPine;`)
+    .replace('#include <alphatest_fragment>',`
+      vec2 ap=fwidth(vMapUv)*vec2(512.,256.);
+      float mip=clamp(log2(max(max(ap.x,ap.y),1.)),0.,6.);
+      diffuseColor.a*=1.+mip*.24;
+      #include <alphatest_fragment>
+      vec3 lit=mix(vec3(.29,.37,.43),vec3(1.19,1.12,1.02),vPine.x*vPine.x);
+      float frost=smoothstep(.38,.85,vPine.y+.22*(diffuseColor.g-.08))
+        *smoothstep(.031,.16,diffuseColor.g+.018*vPine.z);
+      vec3 white=vec3(.55,.62,.71)*(.65+.35*vColor.r);
+      diffuseColor.rgb=mix(diffuseColor.rgb,white,uSnowT*frost)*lit*(.74+.3*vPine.z);`);
   };
-  m.customProgramCacheKey = () => 'spruceCards1';
-  indoor(m);
+  m.customProgramCacheKey=()=> 'spruceLit2';
   return m;
+}
+
+// Draw a real 3D spruce from the side into a reusable cutout once. In the fog
+// three intersecting silhouettes have the same height, leader and snow pattern
+// as the close model but use six triangles, including the trunk.
+function distantTree(model,H,R) {
+  const r=G.renderer;
+  if (!r?.render) return model;
+  const sx=R*1.37+.4, h=H+.6;
+  const cam = new THREE.OrthographicCamera(-sx,sx,h,0,.1,25);
+  cam.position.set(0,-.05,12);
+  const rt=new THREE.WebGLRenderTarget(256,512,{generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter});
+  const scene=new THREE.Scene(), bark=new THREE.MeshBasicMaterial({map:TREE.bark.map,color:0x7c7879});
+  scene.add(new THREE.Mesh(model.crown,TREE.mat),new THREE.Mesh(model.trunk,bark));
+  const old=r.getRenderTarget(), clr=r.getClearColor(new THREE.Color()), alpha=r.getClearAlpha();
+  r.setRenderTarget(rt); r.setClearColor(0x000000,0);
+  r.clear(); r.render(scene,cam);
+  r.setRenderTarget(old); r.setClearColor(clr,alpha); bark.dispose();
+  const P=[],UV=[],I=[];
+  for(let k=0;k<3;k++){
+    const x=Math.cos(k*Math.PI/3)*sx,z=Math.sin(k*Math.PI/3)*sx,a=k*4;
+    P.push(-x,-.05,-z,x,-.05,z,-x,h-.05,-z,x,h-.05,z);
+    UV.push(0,0,1,0,0,1,1,1);
+    I.push(a,a+1,a+2,a+2,a+1,a+3);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(UV,2));
+  g.setIndex(I);g.computeBoundingSphere();
+  const mat=new THREE.MeshBasicMaterial({map:rt.texture,alphaTest:.28,side:THREE.DoubleSide});
+  // Unpremultiply before the cutout test, avoiding black fringes at the mip levels.
+  mat.onBeforeCompile=sh=>{
+    sh.fragmentShader=sh.fragmentShader.replace('#include <alphatest_fragment>',`
+      #include <alphatest_fragment>
+      diffuseColor.rgb/=max(.25,diffuseColor.a);`);
+  };
+  mat.customProgramCacheKey=()=> 'spruceMist';
+  return {crown:g,mat,rt};
 }
 
 export function initTrees() {
   if (TREE.mat) return TREE;
-  TREE.geo = [spruce(11, 8.5, 2.1), spruce(23, 11, 1.75), spruce(37, 6.4, 1.8)];
+  const species = [[11,8.5,2.1],[23,11,1.75],[37,6.4,1.8]];
+  TREE.geo = species.map(v=>spruce(...v));
   TREE.mat = crownMat();
   const b = TX.bark || TX.wood;
   TREE.bark = new THREE.MeshStandardMaterial({ map: b.map, normalMap: b.normalMap, roughnessMap: b.orm, color: 0x9a8f86, roughness: 1, metalness: 0, envMapIntensity: 0.5 });
   indoor(TREE.bark);
+  TREE.distant = species.map((v,i)=>distantTree(TREE.geo[i],v[1],v[2]));
   return TREE;
 }
 
-// lists[k]: Matrix4 placements for variant k (k = 0..2); returns a group with the instanced trunks and crowns
+// Use the same tree placements at both distances, batching each set per species.
+// Camera movement only replaces the matrices that cross a boundary. A large
+// forest no longer casts hundreds of shadows into a 52 m-wide shadow atlas.
 export function treeMeshes(lists, { shadow = false } = {}) {
   initTrees();
-  const g = new THREE.Group();
-  lists.forEach((list, k) => {
-    if (!list || !list.length) return;
-    const v = TREE.geo[k % TREE.geo.length];
-    for (const [geo, mat] of [[v.trunk, TREE.bark], [v.crown, TREE.mat]]) {
-      const im = new THREE.InstancedMesh(geo, mat, list.length);
-      list.forEach((m, i) => im.setMatrixAt(i, m));
-      im.castShadow = shadow; im.receiveShadow = shadow && mat === TREE.bark; im.computeBoundingSphere();
-      if (mat === TREE.mat) im.onBeforeRender = () => { TREE.U.uTime.value = performance.now() / 1000; };
-      g.add(im);
+  const g = new THREE.Group(), batches=[];
+  lists.forEach((list,k)=>{
+    if (!list?.length) return;
+    function pair(model,close) {
+      const meshes = [];
+      const parts = model.mat ? [[model.crown,model.mat]] : [[model.trunk,TREE.bark],[model.crown,TREE.mat]];
+      for (const [geo,mat] of parts) {
+        const im = new THREE.InstancedMesh(geo,mat,list.length);
+        im.castShadow = close && shadow; im.receiveShadow = close && shadow && mat===TREE.bark;
+        im.count=0; im.visible=false; im.renderOrder=close?3:4;
+        if (mat===TREE.mat) im.onBeforeRender=()=>{ TREE.U.uTime.value=performance.now()/1000; };
+        g.add(im); meshes.push(im);
+      }
+      return meshes;
     }
+    batches.push({list,near:pair(TREE.geo[k],true),far:pair(TREE.distant[k],false),levels:new Uint8Array(list.length)});
   });
+  let x0=1e8, z0=1e8;
+  g.userData.refresh=(x,z)=>{
+    if (Math.abs(x-x0)+Math.abs(z-z0)<8) return;
+    x0=x; z0=z;
+    for(const {list,near,far,levels} of batches) {
+      let changed=false;
+      for(let i=0;i<list.length;i++){
+        const p=list[i].elements;
+        const d2=(p[12]-x)**2+(p[14]-z)**2;
+        // Small hysteresis avoids shimmer when pacing around a position.
+        const limit=levels[i]===1 ? 61 : 51;
+        const group=d2<limit*limit ? 1 : 2;
+        if(levels[i]!==group) { levels[i]=group; changed=true; }
+      }
+      if (!changed) continue;
+      let n=0,f=0;
+      for(let i=0;i<list.length;i++){
+        const close=levels[i]===1, a=close?near:far, j=close?n++:f++;
+        for (const mesh of a) mesh.setMatrixAt(j,list[i]);
+      }
+      for (const meshes of [near,far]) for(const m of meshes) {
+        m.count = meshes===near?n:f; m.visible=m.count>0;
+        if(m.visible){ m.instanceMatrix.needsUpdate=true; m.computeBoundingSphere(); }
+      }
+    }
+  };
+  g.userData.refresh(0,0);
   return g;
 }

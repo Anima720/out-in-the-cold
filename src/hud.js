@@ -1,3 +1,4 @@
+import { clearOrder } from './command.js';
 import { resetSignal } from './signals.js';
 import { G, THREE, clamp } from './core.js';
 import { WP, curDef } from './weapon.js';
@@ -55,7 +56,7 @@ export function initHUD() {
 
 // A direct chapter handoff can skip the menu. Drop short-lived UI as well as the objective.
 HUD.clearScene = () => {
-  resetSignal();
+  resetSignal(); clearOrder();
   HUD.objective(null); HUD.setMarker(null); HUD.setThreat(null); HUD.setPrompt(null);
   HUD.setUpload(null); HUD.setHold(null); HUD.setLock(null); HUD.hideBig(); HUD.say(null);
   HUD._locT = HUD._toT = HUD._objT = HUD.hitT = 0; HUD._pT = undefined;

@@ -1,3 +1,4 @@
+import { DYN, setAdaptive } from './pacing.js';
 import { countSignals, journal } from './signals.js';
 import { G, DIFF, mulberry32 } from './core.js';
 import { HUD } from './hud.js';
@@ -20,7 +21,7 @@ const KEYS = [
   ['W A S D', '移动'], ['Shift', '冲刺'], ['C', '蹲伏'], ['空格', '跳跃 / 攀爬'],
   ['Q / E', '左右探身'], ['左 / 右键', '射击 / 瞄准'], ['R', '换弹'], ['F', '互动 / 近战'],
   ['1 / 2 / 3', '切换武器'], ['X', '下挂武器'], ['G', '投掷 / 掷回'], ['4', '阔剑地雷'],
-  ['B', '收录电报'], ['V', '近战'], ['F11', '全屏'], ['Esc', '暂停 / 返回'],
+  ['T', '指定 / 取消集火'], ['冲刺 + C', '滑铲'], ['B', '收录电报'], ['V', '近战'], ['F3', '帧率和分辨率'], ['F11', '全屏'], ['Esc', '暂停 / 返回'],
 ];
 const group = (title, tag, values, active) => `<div class="option"><span>${title}</span><div class="seg">${values.map(([k, label]) =>
   `<button data-${tag}="${k}" aria-pressed="${active === k}">${label}</button>`).join('')}</div></div>`;
@@ -28,6 +29,7 @@ export function settings(q) {
   return `<div class="pref-list">
     ${group('难度', 'd', Object.entries(DIFF).map(([k,d]) => [k,d.name]), G.diffKey)}
     ${group('画质', 'q', [['low','低'],['medium','中'],['high','高']], q)}
+    ${group('渲染分辨率','rate',[['1','动态 · 60 帧'],['0','固定']],DYN.enabled?'1':'0')}
     ${Object.entries(sliders).map(([k,[name,min,max,step]]) =>
     `<label class="option"><span>${name}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${prefs[k]}" data-pref="${k}"><output>${formatted(k)}</output></label>`).join('')}
   </div><details class="keys"><summary>操作说明</summary><div>${KEYS.map(([key,action])=>`<b>${key}</b><span>${action}</span>`).join('')}</div></details>`;
@@ -38,11 +40,12 @@ export function applyPrefs() {
   setMix();
 }
 export function bindSettings(setQuality) {
-  for (const tag of ['q', 'd']) {
+  for (const tag of ['q', 'd', 'rate']) {
     const buttons = HUD.menu.querySelectorAll(`[data-${tag}]`);
     for (const b of buttons) b.addEventListener('click', e => {
       e.stopPropagation();
       if (tag === 'q') setQuality(b.dataset.q);
+      else if (tag === 'rate') setAdaptive(b.dataset.rate==='1');
       else {
         G.setDiff(b.dataset.d);
         const el = HUD.menu.querySelector('.chap-diff'); if (el) el.textContent = G.diff.name;

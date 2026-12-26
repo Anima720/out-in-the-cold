@@ -1,5 +1,6 @@
+import { bufferRatio } from './pacing.js';
 import { G, THREE, mulberry32, clamp, smooth, damp } from './core.js';
-import { Builder, TEX, mat4, gable, labelTex } from './geom.js';
+import { Builder, mat4, gable, labelTex } from './geom.js';
 import { M, TX, stdMat } from './mats.js';
 import { gorge } from './physics.js';
 import { IN, GLSL as IN_GLSL, indoorClip, indoorAt } from './indoor.js';
@@ -16,8 +17,7 @@ export const QUALITY = {
 
 export function createRenderer(canvas, Q) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.dpr));
-  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.setDrawingBufferSize(innerWidth,innerHeight,bufferRatio(Q));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.98;
@@ -61,7 +61,7 @@ export function initWorld(canvas, Q) {
     fragmentShader: polarSky,
   });
   W.sky = new THREE.Mesh(new THREE.SphereGeometry(2000, 24, 12), skyMat);
-  W.sky.renderOrder = -10;
+  W.sky.renderOrder = 100; // draw only through open depth after the opaque landscape
   scene.add(W.sky);
 
   // lights: overcast
@@ -82,12 +82,26 @@ export function initWorld(canvas, Q) {
     es.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide,
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-      fragmentShader: 'varying vec3 vP; void main(){ float h = normalize(vP).y; vec3 hor = vec3(0.78,0.82,0.87); vec3 c = h > 0.0 ? mix(hor, vec3(0.45,0.5,0.57), pow(h, 0.7)) : mix(hor, vec3(0.9,0.92,0.94), min(1.0, -h*4.0)); gl_FragColor = vec4(c, 1.0); }',
+      // A compact radiance probe supplies a broken treeline, ice fill and directional reflections.
+      // It is filtered once without rendering six views of a live battle during loading.
+      fragmentShader: `varying vec3 vP;
+        void main(){
+          vec3 d=normalize(vP);
+          float a=atan(d.z,d.x);
+          float ridge=.055+.034*sin(8.*a)+.02*sin(31.*a)+.012*sin(111.*a);
+          float h=d.y;
+          vec3 sky=mix(vec3(.67,.77,.92),vec3(.17,.265,.395),smoothstep(.05,.9,h));
+          float sd=max(0.,dot(d,normalize(vec3(.63,.36,-.84))));
+          sky+=vec3(1.,.77,.46)*(1.3*pow(sd,17.)+8.*pow(sd,200.)+35.*pow(sd,1800.));
+          vec3 ground=mix(vec3(.44,.52,.63),vec3(.03,.041,.05),smoothstep(-.16,.015,h));
+          vec3 field=mix(ground,sky,smoothstep(ridge-.012,ridge+.016,h));
+          gl_FragColor=vec4(field,1.);
+        }`,
     })));
     W.env = pm.fromScene(es, 0.04).texture;
     scene.environment = W.env;
     scene.environmentIntensity = 0.9;
-    pm.dispose();
+    pm.dispose(); es.children[0].geometry.dispose(); es.children[0].material.dispose();
   }
   W.hemi.intensity = 0.77;
 
@@ -136,7 +150,7 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), (1.0 - smoothstep(0.3
     ice: M.ice,
     cliff: M.rock,
   };
-  TEX.snow.repeat.set(1, 1);
+
 
   // shared geometries
   W.geo = {};
@@ -416,7 +430,8 @@ function buildChunk(k) {
     scrub.forEach((m, i) => im.setMatrixAt(i, m)); im.computeBoundingSphere(); im.castShadow = false; grp.add(im);
   }
   trees.push(trees[0].filter((_, i) => i % 3 === 2)); trees[0] = trees[0].filter((_, i) => i % 3 !== 2); // a third, shorter variant
-  grp.add(treeMeshes(trees));
+  const forest = treeMeshes(trees,{shadow:true});
+  grp.userData.forest = forest; grp.add(forest);
   if (rocks.length) {
     const im = new THREE.InstancedMesh(W.geo.rock, W.mat.rock, rocks.length);
     rocks.forEach((m, i) => im.setMatrixAt(i, m)); im.computeBoundingSphere(); grp.add(im);
@@ -482,7 +497,10 @@ export function rebuildChunks() {
 
 export function updateChunks(force = false) {
   const L = W.L;
-  const k0 = Math.floor((G.s - 320) / L), k1 = Math.floor((G.s + 600) / L);
+  // FogExp2 at 2.65 / density transmits less than one part per thousand.
+  // Keep the bridge approach resident as the storm clears.
+  const reach = Math.min(680, 2.65 / Math.max(.003, W.fogDensity));
+  const k0 = Math.floor((G.s - 320) / L), k1 = Math.floor((G.s + (gorge.active ? 650 : 445)) / L);
   for (const [k, c] of W.chunks) if (k < k0 || k > k1) { W.root.remove(c); disposeGroup(c); W.chunks.delete(k); }
   let built = 0;
   for (let k = k0; k <= k1; k++) {
@@ -490,6 +508,11 @@ export function updateChunks(force = false) {
     if (!force && built >= 1) break; // spread work across frames
     const c = buildChunk(k);
     W.root.add(c); W.chunks.set(k, c); built++;
+  }
+  const eye = G.camera.position, z = eye.z-G.s;
+  for (const [k,c] of W.chunks) {
+    c.visible = Math.abs((k+.5)*L + z) < reach + L*.5 + 14;
+    if (c.visible) c.userData.forest.userData.refresh(eye.x,z);
   }
 }
 
@@ -640,26 +663,8 @@ export function updateWorld(dt) {
   }
 }
 
-// bake the actual surroundings into the environment map (sky + snowfield + trees)
-export function bakeEnv(renderer) {
-  const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-  const cc = new THREE.CubeCamera(0.5, 1500, rt); cc.position.set(6, 5, 10);
-  const hide = [W.snow];
-  for (const o of hide) o.visible = false;
-  const pm = new THREE.PMREMGenerator(renderer);
-  cc.update(renderer, G.scene);
-  const old = G.scene.environment;
-  G.scene.environment = pm.fromCubemap(rt.texture).texture;
-  if (old && old !== W.env) old.dispose();
-  W.env = G.scene.environment;
-  for (const o of hide) o.visible = true;
-  pm.dispose(); rt.dispose();
-  return W.env;
-}
-
 export function onResize() {
   const r = G.renderer; if (!r) return;
-  r.setSize(innerWidth, innerHeight, false);
   G.camera.aspect = innerWidth / innerHeight; G.camera.updateProjectionMatrix();
   if (W.snow) W.snow.material.uniforms.uPx.value = innerHeight * r.getPixelRatio(); // gl_PointSize is in buffer pixels
 }

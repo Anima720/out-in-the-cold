@@ -32,6 +32,7 @@ export function resetPlayer(pos, yaw = 0) {
   P.lean = 0; P.leanOff = 0; P.tbNade = null; P.pickHold = 0;
   P.lastHit = -99; P.fovKick = P.landDip = P.bobAmt = P.lookDX = P.lookDY = 0; P.eyeY = 1.62;
   P.moving = P.sprinting = false; P.support = null;
+  P.kneeT = P.kneeLock = 0; P.kneeLatch = false;
   WP.hidden = false; resetWeapons();
   if (T.dshk) T.dshk.gloves.visible = false;
 }
@@ -212,7 +213,14 @@ export function updatePlayer(dt) {
   }
   if (P.downed) { P.lean = P.leanOff = 0; P.tbNade = null; updateWUI('', false, false, 0); return updateDowned(dt, cam); }
   const active = P.enabled && G.state === 'play' && !G.paused;
-  const ads = active && input.rmb && !P.sprinting && !busy() && !P.mounted;
+  // The scripted bridge landing owns P.slide. A voluntary slide keeps the same
+  // collision body and damage rules as crouching, and cannot interrupt a script.
+  P.kneeLock = Math.max(0,P.kneeLock-dt);
+  P.kneeT = Math.max(0,P.kneeT-dt);
+  if (!key('ShiftLeft')) P.kneeLatch = false;
+  const free = active && P.grounded && !P.lockLook && !P.mounted && !P.mantle && !P.scriptMove && !P.slide && !P.jumped && !P.prone;
+  if (!free) P.kneeT=0;
+  const ads = active && P.kneeT<.32 && input.rmb && !P.sprinting && !busy() && !P.mounted;
   // ---- look
   if (!P.lockLook && G.state === 'play' && !G.paused) {
     const s = 0.0021 * input.sens * (ads ? (adsFov() < 40 ? 0.42 : 0.62) : 1) * (P.mounted ? 0.75 : 1);
@@ -261,10 +269,17 @@ export function updatePlayer(dt) {
     if (active) {
       if (key('KeyW')) _w.add(f); if (key('KeyS')) _w.sub(f);
       if (key('KeyD')) _w.add(r); if (key('KeyA')) _w.sub(r);
-      if (hit('KeyC') || hit('ControlLeft')) P.crouched = !P.crouched;
+      if (hit('KeyC') || hit('ControlLeft')) {
+        if (free && P.sprinting && !P.kneeLock && !busy() && Math.hypot(P.vel.x,P.vel.z)>5.1) {
+          P.kneeT=.55; P.kneeLock=1.34; P.crouched=P.kneeLatch=true;
+          P.fovKick+=1.85*prefs.shake/100;
+          P.stepAcc=0;
+          play('rustle',{vol:.72,rate:.78}); ownStep(.85);
+        } else if (!P.kneeT) { P.crouched=!P.crouched; P.kneeLatch=false; }
+      }
     }
     if (_w.lengthSq() > 0) _w.normalize();
-    P.sprinting = active && key('ShiftLeft') && key('KeyW') && !ads && P.grounded && WP.reloadT < 0;
+    P.sprinting = active && !P.kneeT && !P.kneeLatch && key('ShiftLeft') && key('KeyW') && !ads && P.grounded && WP.reloadT < 0;
     if (P.sprinting) P.crouched = false;
     const speed = (P.sprinting ? 7.4 : P.crouched ? 2.3 : ads ? 2.9 : 4.7) * (curDef().move || 1);
     if (P.scriptMove) {
@@ -276,6 +291,11 @@ export function updatePlayer(dt) {
       const vz = P.vel.z, vx = P.vel.x;
       const sp = Math.hypot(vx, vz);
       if (sp > 0) { const k = Math.max(0, sp - fr * dt) / sp; P.vel.x *= k; P.vel.z *= k; }
+    } else if (P.kneeT>0) {
+      const v=Math.hypot(P.vel.x,P.vel.z);
+      const drag=Math.max(0,v-dt*(7.3+2.1*P.kneeT))/Math.max(.001,v);
+      P.vel.x*=drag; P.vel.z*=drag;
+      if(v<1.6) P.kneeT=0;
     } else if (P.lunge > 0) {
       P.lunge -= dt;
     } else if (P.grounded) {
@@ -286,6 +306,7 @@ export function updatePlayer(dt) {
       const hs = Math.hypot(P.vel.x, P.vel.z); if (hs > 7.6) { P.vel.x *= 7.6 / hs; P.vel.z *= 7.6 / hs; }
     }
     if (active && hit('Space')) {
+      P.kneeT=0;
       const ledge = findLedge(P.pos, f, 1.85);
       if (ledge && (P.grounded || P.vel.y < 2)) {
         P.mantle = { t: 0, dur: 0.42, from: P.pos.clone(), to: new THREE.Vector3(ledge.x, ledge.y + 0.01, ledge.z) };
@@ -310,15 +331,15 @@ export function updatePlayer(dt) {
     // footsteps / bob
     const hs = Math.hypot(P.vel.x, P.vel.z);
     P.moving = hs > 0.5;
-    if (P.grounded && hs > 0.5 && (!P.slide || P.scriptMove)) {
+    if (P.grounded && !P.kneeT && hs > 0.5 && (!P.slide || P.scriptMove)) {
       P.bobPhase += (hs * dt) / (P.sprinting ? 2.6 : 2.0);
       P.stepAcc += hs * dt;
       if (P.stepAcc > (P.sprinting ? 1.3 : P.crouched ? 0.8 : 0.95) * (0.94 + Math.random() * 0.12)) { P.stepAcc = 0; ownStep(); }
     }
-    P.bobAmt = damp(P.bobAmt, P.grounded ? clamp(hs / 5, 0, 1.4) : 0, 8, dt);
+    P.bobAmt = damp(P.bobAmt, P.grounded && !P.kneeT ? clamp(hs / 5, 0, 1.4) : 0, 8, dt);
     if (P.onTrain) P.wasOnTrain = true;
     // eye
-    P.eyeY = damp(P.eyeY, P.prone ? 0.42 : P.crouched ? 1.08 : 1.62, P.prone ? 14 : P.getUp ? 3 : 10, dt);
+    P.eyeY = damp(P.eyeY, P.prone ? 0.42 : P.kneeT ? .87 : P.crouched ? 1.08 : 1.62, P.kneeT ? 17 : P.prone ? 14 : P.getUp ? 3 : 10, dt);
     const lastY = P.camY ?? P.pos.y;
     P.camY = P.grounded ? damp(lastY, P.pos.y, 18, dt) : P.pos.y; // smooth step-ups
     cam.position.set(P.pos.x, P.camY + P.eyeY + P.landDip, P.pos.z);
@@ -328,7 +349,7 @@ export function updatePlayer(dt) {
     WP.sprintT = damp(WP.sprintT, P.sprinting ? 1 : 0, 9, dt);
     if (active) {
       const D = curDef();
-      if ((D.auto ? input.lmb : input.lmbPressed) && WP.cool <= 0 && !busy() && WP.sprintT < 0.35) {
+      if ((D.auto ? input.lmb : input.lmbPressed) && WP.cool <= 0 && !busy() && P.kneeT<.36 && WP.sprintT < 0.35) {
         if (WP.ammo > 0) fireWeapon(P);
         else if (input.lmbPressed) { play('dry', { vol: 0.6 }); startReload(); }
       }
@@ -368,7 +389,7 @@ export function updatePlayer(dt) {
   const sh = P.shake * P.shake * prefs.shake / 100;
   if (sh > 0.0005) cam.position.add(_w.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(sh * 0.06));
   const strafeRoll = P.mounted ? 0 : -clamp(P.vel.dot(rightYaw(P.yaw, _r)) * 0.004, -0.02, 0.02);
-  P.roll = damp(P.roll, P.slide ? Math.sin(G.t * 9) * 0.06 : 0, 6, dt);
+  P.roll = damp(P.roll, P.slide ? Math.sin(G.t * 9) * 0.06 : P.kneeT ? -.065 * prefs.shake/100 : 0, 8, dt);
   cam.rotation.set(P.pitch + P.recoilP + (sh > 0.0005 ? rr(-1, 1) * sh * 0.01 : 0), P.yaw + P.recoilY, strafeRoll + P.roll - P.leanOff * 0.5);
   // fov
   const fovT = (P.mounted ? 66 : lerp(prefs.fov, adsFov(), WP.adsT)) + WP.sprintT * 4 + P.fovKick;
