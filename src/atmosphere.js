@@ -78,6 +78,7 @@ export function airShader(rt) {
       t:{value:rt.texture}, zBuf:{value:rt.depthTexture},
       projectionInv:{value:cam.projectionMatrixInverse}, cameraWorld:{value:cam.matrixWorld},
       dust:{value:0}, flicker:{value:1},
+      pressure:{value:new THREE.Vector4()},refraction:{value:0},
     },
     depthTest:false, depthWrite:false,
     vertexShader:`
@@ -88,9 +89,26 @@ export function airShader(rt) {
       uniform sampler2D t, zBuf;
       uniform mat4 projectionInv, cameraWorld;
       uniform float dust, flicker;
+      uniform vec4 pressure;
+      uniform float refraction;
       varying vec2 vUv;
       void main(){
-        vec3 c=texture2D(t,vUv).rgb;
+        vec2 screenUv=vUv;
+        // A short-lived compression front refracts only the background.
+        // Read depth for the affected annulus; foreground cover remains still.
+        if(refraction>0.){
+          vec2 slope=vec2(projectionInv[0][0],projectionInv[1][1]);
+          vec2 delta=((vUv*2.-1.)*slope*(-pressure.z)-pressure.xy)/pressure.w;
+          float d2=dot(delta,delta);
+          if(d2>.37&&d2<1.78){
+            float z=texture2D(zBuf,vUv).x;
+            float depth=1./(projectionInv[2][3]*(z*2.-1.)+projectionInv[3][3]);
+            float visible=smoothstep(-.24,.32,depth+pressure.z);
+            float phase=(sqrt(d2)-1.)*7.8;
+            screenUv+=delta/slope*(refraction*visible*phase*exp(-phase*phase));
+          }
+        }
+        vec3 c=texture2D(t,screenUv).rgb;
         if(dust>0.){
           float z=texture2D(zBuf,vUv).x;
           vec4 v=projectionInv*vec4(vUv*2.-1.,z*2.-1.,1.);

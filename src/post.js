@@ -24,8 +24,27 @@ class ScenePass extends Pass {
   render(r, writeBuffer) {
     this.resolve.uniforms.dust.value = G.lvl === 1 && G.quality !== 'low' ? 1 : 0;
     this.resolve.uniforms.flicker.value = G.workLamp ?? 1;
+    // Composite translucent gas against resolved depth. This keeps its two
+    // batches out of the multisample target and softens contact with solid cover.
+    const fx=G.fx;
     r.setRenderTarget(this.rt); r.clear(); r.render(G.scene, G.camera);
+    const wave=fx.wave,u=this.resolve.uniforms;
+    u.refraction.value=0;
+    if(wave&&G.quality!=='low'&&wave.age<.26) {
+      const q=u.pressure.value;
+      q.set(wave.p.x,wave.p.y,wave.p.z,1).applyMatrix4(G.camera.matrixWorldInverse);
+      if(q.z<-.6&&q.z>-55) {
+        const t=wave.age/.26;
+        q.w=(.63+8.1*t*(1.32-.41*t))*wave.size;
+        u.refraction.value=.014*(1-t)*Math.min(1,12/-q.z);
+      }
+    }
     r.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.fsq.render(r);
+    if(fx.alpha.n||fx.add.n) {
+      fx.alpha.mesh.material.uniforms.sceneDepth.value=this.rt.depthTexture;
+      fx.add.mesh.material.uniforms.sceneDepth.value=this.rt.depthTexture;
+      r.render(fx.vapor,G.camera);
+    }
   }
 }
 
@@ -43,20 +62,42 @@ class ViewmodelPass extends Pass {
 }
 
 const FILM = {
-  uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uLow: { value: 0 }, uSlow: { value: 0 }, uCA: { value: 0.065 }, uGrain: { value: 0.018 }, uPixel: {value:new THREE.Vector2()}, uSharp:{value:0} },
+  uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uLow: { value: 0 }, uSlow: { value: 0 }, uGrain: { value: 0.018 }, uPixel: {value:new THREE.Vector2()}, uSharp:{value:0} },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uT, uLow, uSlow, uCA, uGrain, uSharp; uniform vec2 uPixel; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uT, uLow, uSlow, uGrain, uSharp; uniform vec2 uPixel; varying vec2 vUv;
     float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    float lum(vec3 rgb) { return dot(rgb,vec3(.23,.67,.10)); }
+    // Resolve the weapon too: its separate camera is drawn after scene MSAA.
+    // Reuse the sharpening taps to steer a short filter along high-contrast edges.
+    vec3 resolveEdge(vec3 mid) {
+      vec2 dx=vec2(uPixel.x,0.),dy=vec2(0.,uPixel.y);
+      vec3 n=texture2D(tDiffuse,vUv+dy).rgb,s=texture2D(tDiffuse,vUv-dy).rgb;
+      vec3 e=texture2D(tDiffuse,vUv+dx).rgb,w=texture2D(tDiffuse,vUv-dx).rgb;
+      vec3 avg=(n+s+e+w)*.25;
+      float N=lum(n),S=lum(s),E=lum(e),W=lum(w),M=lum(mid);
+      float hi=max(M,max(max(N,S),max(E,W))),lo=min(M,min(min(N,S),min(E,W)));
+      float contrast=hi-lo, threshold=.038+.12*hi;
+      float edge=smoothstep(threshold,threshold*1.95,contrast);
+      vec3 detail=clamp((mid-avg)*uSharp,vec3(-.016),vec3(.016));
+      if(uSharp<.1) return mix(mid+detail,avg,edge*.34); // five taps on low
+      if(edge<.002) return mid+detail;
+      vec2 dir=vec2(S-N,E-W);
+      float extent=max(abs(dir.x),abs(dir.y));
+      vec2 offset=dir*uPixel*(1.16/max(extent,.002));
+      vec3 side=.5*(texture2D(tDiffuse,vUv+offset).rgb+texture2D(tDiffuse,vUv-offset).rgb);
+      // Subpixel specular glints have no stable tangent. Retain their energy locally.
+      float thin=1.-smoothstep(.04,.62,extent/contrast);
+      float sub=smoothstep(.09,.72,abs(lum(avg)-M)/contrast);
+      vec3 aa=mix(mid,side,.42);
+      aa=mix(aa,avg,.073+sub*.18+thin*.11);
+      return mix(mid+detail,aa,edge);
+    }
     void main(){
-      vec2 c = vUv - .5; float r2 = dot(c, c); vec2 o = c * r2 * uCA * .022 * (1.0 + uSlow * 2.0);
-      vec3 col = vec3(texture2D(tDiffuse, vUv + o).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - o).b);
-      if(uSharp>0.){
-        vec3 n=texture2D(tDiffuse,vUv+vec2(uPixel.x,0.)).rgb;
-        vec3 s=texture2D(tDiffuse,vUv-vec2(uPixel.x,0.)).rgb;
-        vec3 e=texture2D(tDiffuse,vUv+vec2(0.,uPixel.y)).rgb;
-        vec3 w=texture2D(tDiffuse,vUv-vec2(0.,uPixel.y)).rgb;
-        vec3 edge=col-(n+s+e+w)*.25;
-        col+=clamp(edge*uSharp,vec3(-.028),vec3(.028));
+      vec2 c = vUv - .5; float r2 = dot(c, c);
+      vec3 col=resolveEdge(texture2D(tDiffuse,vUv).rgb);
+      if(uSlow>0.){
+        vec2 o=c*r2*.004*uSlow;
+        col.rb=mix(col.rb,vec2(texture2D(tDiffuse,vUv+o).r,texture2D(tDiffuse,vUv-o).b),.7);
       }
       float l = dot(col, vec3(.2126, .7152, .0722));
       col = mix(col, col * vec3(.9, .98, 1.08), (1.0 - l) * .6);      // cold shadows
@@ -74,7 +115,15 @@ export function initPost(renderer, Q, getVM) {
   const w = innerWidth, h = innerHeight;
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType }));
   composer.setPixelRatio(pr); composer.setSize(w, h);
-  PP.scene = new ScenePass(Q.msaa || 0); composer.addPass(PP.scene);
+  PP.scene = new ScenePass(Q.msaa || 0);
+  // The gas scene needs the no-light, linear-HDR variant even in chapters
+  // where no smoke is visible at load. Compile while the target is still 4×4.
+  const target=renderer.getRenderTarget();
+  try {
+    renderer.setRenderTarget(PP.scene.rt);
+    renderer.compile(G.fx.vapor,G.camera);
+  } finally { renderer.setRenderTarget(target); }
+  composer.addPass(PP.scene);
   PP.gtao = new GTAOPass(G.scene, G.camera, w, h);
   { const ss = PP.gtao.setSize.bind(PP.gtao); PP.gtao.setSize = (a, b) => ss(Math.ceil(a * 0.5), Math.ceil(b * 0.5)); PP.gtao.setSize(w * pr, h * pr); }
   PP.gtao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1.4, scale: 1.1, samples: 8, distanceFallOff: 1, screenSpaceRadius: false });
@@ -89,7 +138,7 @@ export function initPost(renderer, Q, getVM) {
       const m = o.material;
       if (o.isPoints || o.isLine || (m && (m.transparent || m.alphaTest > 0))) o.visible = false;
     });
-    for (const o of PP.noAO) o.visible = false;
+    for (const o of PP.noAO) if (cache.has(o)) o.visible = false;
   };
   composer.addPass(PP.gtao);
   PP.vm = new ViewmodelPass(getVM); composer.addPass(PP.vm);
@@ -108,7 +157,7 @@ export function applyPost(Q) {
   PP.bloom.quality(Q.name);
   G.quality = Q.name;
   PP.film.uniforms.uGrain.value = Q.name === 'low' ? 0.01 : 0.017;
-  PP.film.uniforms.uSharp.value = Q.name === 'low' ? 0 : Q.name === 'medium' ? 0.17 : 0.23;
+  PP.film.uniforms.uSharp.value = Q.name === 'low' ? 0.065 : Q.name === 'medium' ? 0.14 : 0.18;
   if (PP.scene.rt.samples !== (Q.msaa || 0)) { PP.scene.rt.dispose(); PP.scene.rt.samples = Q.msaa || 0; }
 }
 

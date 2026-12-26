@@ -1,3 +1,4 @@
+import { SPAN_DISTANCE } from './track14.js';
 import { G, THREE, rr, clamp, damp, smooth, pick, reseed, angDiff } from './core.js';
 import { input, hit } from './input.js';
 import { gorge } from './physics.js';
@@ -449,6 +450,11 @@ export function updateDirector(dt, rdt) {
       D.sledT -= dt;
       if (D.sledT <= 0 && G.sleds.filter((x) => !x.dead).length < 2) { D.sledT = rr(6, 9); D.sledSide *= -1; new Sled(D.sledSide, rr(95, 120), { offs: rr(-9, 7) }); }
     } else if (!D.f.sledsAway) { D.f.sledsAway = 1; for (const x of G.sleds) x.offs = 90; }
+    if(!D.f.point14 && dLoco<SPAN_DISTANCE+126) {
+      D.f.point14=true;
+      play('knocks',{vol:.43,rev:.05});
+      HUD.toast('十四号道岔　/　正线放行');
+    }
     if (!D.f.g4 && dLoco < 430) { D.f.g4 = 1; say('GRIN_04'); }
     const h = G.hind;
     // the Hind breaks off, swings out over the gorge and lines up side-on to the near span

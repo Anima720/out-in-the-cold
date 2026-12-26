@@ -469,7 +469,32 @@ export function buildDShK() {
   return T.dshk;
 }
 
-export function buildTrain() {
+// Scenery version of the passing train. The builder below also records deck
+// colliders and a cab for the main chapter. Keep those out of the static yard.
+export function buildPassingTrain() {
+  const state={...T}, old=G.boxes.length, group=new THREE.Group();
+  try {
+    T.cars=[];T.dshk=T.wheels=null;
+    buildTrain(true);
+    for (const c of T.cars)group.add(c.group);
+    group.add(T.wheels);
+    const wheels=T.wheels,axles=T.wheelInfo;
+    const m=new THREE.Matrix4(),q=new THREE.Quaternion(),scale=new THREE.Vector3(1,1,1);
+    const pos=new THREE.Vector3(),x=new THREE.Vector3(1,0,0);
+    const roll=d=>{
+      q.setFromAxisAngle(x,-d/.44);let j=0;
+      for(const a of axles)for(const sx of [-.76,.76]){
+        pos.set(sx,a.pos.y,a.pos.z);wheels.setMatrixAt(j++,m.compose(pos,q,scale));
+      }
+      wheels.instanceMatrix.needsUpdate=true;
+    };
+    roll(0);return {group,roll,cars:T.cars};
+  } finally {
+    G.boxes.length=old;
+    Object.assign(T,state);
+  }
+}
+export function buildTrain(scenery=false) {
   const m = mats();
   for (const c of T.cars) { G.scene.remove(c.group); }
   T.dshk?.unglue();
@@ -486,7 +511,7 @@ export function buildTrain() {
     const zc = (c.z0 + c.z1) / 2;
     c.group = new THREE.Group(); c.group.position.set(0, DECK, zc);
     c.inner = new THREE.Group(); c.inner.position.set(0, -DECK, -zc); c.group.add(c.inner);
-    if(c.type==='flat' && c.z0===5) attachRadio(c.inner,2,c);
+    if(!scenery && c.type==='flat' && c.z0===5) attachRadio(c.inner,2,c);
     carDetails(b,c,DECK);
     b.build(m, c.inner);
     for (const o of c.extra) c.inner.add(o);

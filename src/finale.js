@@ -12,8 +12,9 @@ import { D, LINES, say } from './director.js';
 import { S, setDoor, blowDoor, setUplink, ground5 } from './station.js';
 import { key } from './input.js';
 import { los } from './physics.js';
-import { Builder, mat4 } from './geom.js';
+import { Builder, canvasTex } from './geom.js';
 import { hand, gloveMats } from './hands.js';
+import { forearm, upperSleeve } from './sleeves.js';
 import { indoor } from './indoor.js';
 
 Object.assign(LINES, {
@@ -64,59 +65,107 @@ function mono(text) { const u = ui(); if (u.mt !== text) { u.mt = text; u.m.text
 // Right arm on a two-bone IK (upper arm / forearm keep their length): the gloved index finger presses the guarded key from
 // the front while the elbow drops outward, so the hand is seen from its back and side instead of hiding behind the forearm.
 let ARM = null;
-const UA = 0.3, FA = 0.28, TIPL = 0.178; // upper arm, forearm, wrist -> index tip with the 'point' pose
+const UA = 0.3, FA = 0.28;
+// Dry stains follow the posed cloth, including its ridges and the stitched hem.
+function stain(mesh) {
+  const { position: p, color: c } = mesh.geometry.attributes;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const wav = Math.sin(133 * z + 78 * y) + Math.sin(297 * x + z * 92);
+    const streak = (x - .014 + .19 * z + .004 * wav) / .013;
+    const patch = z > 0 ? (z - .112) / .094 : (z + .06) / .027;
+    const t = smooth(1.45 - streak * streak - patch * patch + .45 * wav) * smooth((y + .009) / .025);
+    c.setXYZ(i, c.getX(i) * (1 - .44 * t), c.getY(i) * (1 - .91 * t), c.getZ(i) * (1 - .88 * t));
+  }
+}
 function arm() {
   if (ARM) return ARM;
   const g = new THREE.Group(), up = new THREE.Group(), el = new THREE.Group(), fa = new THREE.Group(), hd = new THREE.Group();
-  const mats = { ...Object.fromEntries(Object.entries(gloveMats()).map(([k, m]) => [k, m.clone()])), armBlood: new THREE.MeshStandardMaterial({ color: 0x5a1712, roughness: 0.35, metalness: 0 }) };
-  const bh = new Builder();
-  const HR = hand(bh, { side: 'R', wrist: [0, 0, 0], fwd: [0, 0, -1], up: [0, 1, 0], curl: 'point', spread: -0.3, grip: false }); // thumb folded over the middle finger
-  bh.boxC(0.008, 0.0172, -0.06, 0.03, 0.002, 0.034, 'armBlood', 0xffffff, 0, 0.3, 0, 0.0009);
-  bh.boxC(-0.012, 0.012, 0.03, 0.022, 0.002, 0.02, 'armBlood', 0xffffff, 0.2, 0, 0, 0.0008);
-  bh.build(mats, hd, { cast: false });
-  // forearm: sleeve from just behind the cuff to the elbow (along local +Z), hem at the wrist end; upper arm the same way
-  const sl = (grp, L, r0, r1, hem) => {
-    const b = new Builder(), q = mat4(0, 0, L / 2, Math.PI / 2, 0, 0, 1.1, 1, 0.9);
-    b.add(new THREE.CylinderGeometry(r0, r1, L, 16, 1, true), 'sleeve', 0xffffff, q);
-    if (hem) b.add(new THREE.CylinderGeometry(r0 + 0.0035, r0 + 0.002, 0.024, 16), 'sleeve', 0xffffff, mat4(0, 0, 0.012, Math.PI / 2, 0, 0, 1.1, 1, 0.9));
-    for (const t of [0.3, 0.55]) b.add(new THREE.TorusGeometry(r0 + (r1 - r0) * t, 0.0032, 6, 18), 'sleeve', 0xffffff, mat4(0, 0, L * t, 0, 0, 0, 1.1, 0.9, 1));
-    b.add(new THREE.CylinderGeometry(0.004, 0.004, L * 0.6, 6), 'armBlood', 0xffffff, mat4(0.03, 0.03, L * 0.45, Math.PI / 2, 0, 0)); // dried streak
-    b.build(mats, grp, { cast: false });
-  };
-  sl(fa, FA - 0.045, 0.039, 0.046, true);
-  sl(up, UA, 0.046, 0.052, false);
-  const be = new Builder(); be.sphere(0, 0, 0, 0.047, 'sleeve', 0xffffff, 1.1, 1, 1, 14); be.build(mats, el, { cast: false });
+  const src = gloveMats(), mats = { glove: src.glove.clone(), gloveV: src.gloveV.clone(), sleeve: src.sleeve.clone() };
+  const bh = new Builder(), bf = new Builder(), be = new Builder(), bu = new Builder();
+  const base = { side: 'R', wrist: [0, 0, 0] };
+  const { m, tips } = hand(bh, { ...base, fwd: [0, 0, -1], up: [0, 1, 0], curl: 'point', spread: -0.3, grip: false, cuff: false });
+  const [glove] = bh.build(mats, hd, { cast: false });
+  stain(glove);
+  // Store the skin around the extended fingertip once for contact at any viewing angle.
+  const tip = tips[0], pad = [], p = glove.geometry.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    if (p.getZ(i) < tip.z + .015) pad.push(V().fromBufferAttribute(p, i).sub(tip));
+  }
+  forearm(bf, { ...base, elbow: [0, 0, FA], r1: .046 }, V(), m, 'glove');
+  bf.build(mats, fa, { cast: false }).forEach(stain);
+  upperSleeve(bu, UA);
+  bu.build(mats, up, { cast: false });
+  be.add(new THREE.SphereGeometry(.051, 18, 12), 'sleeve', 0xffffff, null, 0);
+  be.build(mats, el, { cast: false });
   g.add(up, el, fa, hd); g.visible = false; G.camera.add(g);
   g.traverse((o) => o.material && indoor(o.material));
-  ARM = { g, up, el, fa, hd, tip: HR.tips[0].clone() };
+  ARM = { g, up, el, fa, hd, tip, pad };
   return ARM;
 }
 const SH = V(0.27, -0.22, 0.04), REST = V(0.26, -0.5, -0.12), AZ = V(0, 0, 1), POLE = V(0.95, -0.35, 0.15).normalize(), SIDE = V(-1, 0.05, -0.35).normalize();
 const _at = V(), _aw = V(), _ae = V(), _ad = V(), _ag = V(), _ax = V(), _ay = V(), _az = V(), _am = new THREE.Matrix4();
 function orient(grp, from, to) { _ad.subVectors(to, from).normalize(); grp.position.copy(from); grp.quaternion.setFromUnitVectors(AZ, _ad); }
+const _into = V();
+// The original lamp remains the moving contact. Seat it in a fixed retaining
+// ring and keep setUplink in charge of its backlight and state.
+function fitSwitch(button) {
+  if (button.userData.seated) return;
+  button.userData.seated = true;
+  const turn = profile => new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r / 1000, y / 1000)), 40);
+  const bezel = turn([[42, 11], [43, -5], [45, -9], [46, -10], [47, -10], [48, -8], [52, -8], [54, -6], [55, 12]]);
+  const ring = new THREE.Mesh(bezel, indoor(new THREE.MeshStandardMaterial({ color: 0xa4a19a, metalness: .65, roughness: .38 })));
+  ring.position.copy(button.position); ring.rotation.copy(button.rotation); button.parent.add(ring);
+  const cap = turn([[0, -20], [35, -20], [39, -19], [42, -16], [42, 19]]);
+  const { position: p, uv } = cap.attributes;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, .5 - p.getZ(i) / .084, .5 + p.getX(i) / .084);
+  button.geometry.dispose(); button.geometry = cap;
+  const mask = canvasTex(128, 128, g => {
+    g.translate(64, 64);
+    const glow = g.createRadialGradient(-8, -12, 1, 0, 0, 64);
+    for (const [v, c] of [[0, '#fff'], [.68, '#bbb'], [.85, '#898989'], [.92, '#bbb'], [1, '#232323']]) glow.addColorStop(v, c);
+    g.fillStyle = glow; g.fillRect(-64, -64, 128, 128);
+    g.beginPath(); g.arc(0, 0, 49, 0, Math.PI * 2); g.strokeStyle = '#4a4a4a'; g.lineWidth = 3; g.stroke();
+    g.beginPath(); g.moveTo(-22, -1); g.lineTo(0, -24); g.lineTo(22, -1);
+    g.moveTo(0, -24); g.lineTo(0, 12); g.moveTo(-22, 23); g.lineTo(22, 23);
+    g.strokeStyle = '#373737'; g.lineWidth = 8; g.lineJoin = 'round'; g.stroke();
+  }, { repeat: false });
+  button.material.emissiveMap = button.material.map = mask; button.material.needsUpdate = true;
+}
+function pressKey(k) {
+  const button = S.uplink?.key;
+  if (!button) return;
+  const rest = button.userData.restX ??= button.position.x;
+  button.position.x = rest - .006 * smooth((k - .76) / .21);
+}
 function reach(k) {
+  pressKey(k);
   const a = arm(); a.g.visible = k > 0.01;
   if (!a.g.visible) return;
   G.camera.updateMatrixWorld(true);
-  _at.copy(S.keyPos); _at.x += 0.02; G.camera.worldToLocal(_at);                     // index tip: front face of the guarded key
-  // finger direction: into the console face, turned partly along the shoulder->key line so the wrist is not bent back
-  _az.set(-1, 0, 0).transformDirection(G.camera.matrixWorldInverse);
-  _ag.subVectors(_at, SH).normalize(); _az.lerp(_ag, 0.25).normalize().lerp(SIDE, 0.5).normalize(); // comes in from the right: the hand shows its back and side
-  // hand frame first (fingers along _az, back of the hand up and turned out to the right), then put the wrist where the
-  // actual index fingertip (from the posed hand, pad 6 mm past the tip joint) lands on the key face
-  _ay.set(0.35, 1, 0.15).normalize(); _ay.addScaledVector(_az, -_ay.dot(_az)).normalize(); _ax.crossVectors(_az, _ay);
+  S.uplink.key.getWorldPosition(_at); _at.x += .02; G.camera.worldToLocal(_at);
+  const lift = smooth(k / .7), arc = Math.sin(Math.PI * lift);
+  // Follow the panel's inward normal and roll the wrist as the elbow lifts.
+  _into.set(-1, 0, 0).transformDirection(G.camera.matrixWorldInverse);
+  _ag.subVectors(_at, SH).normalize();
+  _az.copy(_into).lerp(_ag, .25).normalize().lerp(SIDE, .5).normalize();
+  _ay.set(.35 + .32 * arc, 1, .15).normalize(); _ay.addScaledVector(_az, -_ay.dot(_az)).normalize(); _ax.crossVectors(_az, _ay);
   _am.makeBasis(_ax, _ay, _ag.copy(_az).negate());
-  _aw.copy(_at).sub(_ag.copy(a.tip).applyMatrix4(_am)).addScaledVector(_az, -0.006);   // wrist target
-  _aw.lerpVectors(REST, _aw, smooth(clamp(k * 1.7, 0, 1)));
+  _ad.set(_into.dot(_ax), _into.dot(_ay), -_into.dot(_az));
+  let depth = 0;
+  for (const v of a.pad) depth = Math.max(depth, _ad.dot(v));
+  _aw.copy(_at).sub(_ag.copy(a.tip).applyMatrix4(_am)).addScaledVector(_into, -depth + .0007);
+  _aw.lerpVectors(REST, _aw, lift);
+  _aw.x += .034 * arc; _aw.y += (.031 + .005 * Math.sin(G.t * 21)) * arc;
   // two-bone IK, elbow toward POLE (down and out to the right)
-  _ad.subVectors(_aw, SH); let L = _ad.length();
-  if (L > UA + FA - 0.005) { _aw.copy(SH).addScaledVector(_ad, (UA + FA - 0.005) / L); L = UA + FA - 0.005; }
-  _ad.multiplyScalar(1 / L);
+  _ad.subVectors(_aw, SH);
+  const L = clamp(_ad.length(), UA - FA + .005, UA + FA - .005);
+  _aw.copy(SH).addScaledVector(_ad.normalize(), L);
   const ca = clamp((UA * UA + L * L - FA * FA) / (2 * UA * L), -1, 1), h = UA * Math.sqrt(1 - ca * ca);
   _ax.copy(POLE).addScaledVector(_ad, -POLE.dot(_ad)).normalize();
   _ae.copy(SH).addScaledVector(_ad, UA * ca).addScaledVector(_ax, h);
   orient(a.up, _ae, SH); a.el.position.copy(_ae);
-  orient(a.fa, _aw, _ae); a.fa.position.addScaledVector(_ad.subVectors(_ae, _aw).normalize(), 0.045);
+  orient(a.fa, _aw, _ae);
   a.hd.quaternion.setFromRotationMatrix(_am); a.hd.position.copy(_aw);
 }
 // on hold of F the wounded player hauls himself the last bit toward the console so the arm can actually reach it
@@ -337,6 +386,7 @@ export function startWake(P5, g) {
   P.downed = { eye: 0.35, sens: 0.3, sway: 1, pmin: -0.5, pmax: 0.75, yawC: P.yaw, yawR: 1.2, gun: false, vmDrop: 1 };
   WP.hidden = true; WP.clay = 0;
   reach(0);
+  fitSwitch(S.uplink.key);
   setDoor(0); setUplink('wait', 99);
   HUD.show(true); HUD.root.classList.add('fin-min'); HUD.root.classList.remove('fin-aim');
   HUD.setUpload(99, true, '99% · 等待手动发送');
@@ -449,8 +499,8 @@ function updateRoom(dt, rdt, P5) {
       holdK = F.hold / 1.5;
       if (F.hold >= 1.5) { sent(); holdK = null; prompt = null; }
     } else F.hold = Math.max(0, F.hold - rdt * 2);
-    F.reach = Math.max(F.hold / 1.5, F.reach - rdt * 1.5);
-    reach(F.ph === 'crawl' || F.ph === 'send' ? F.reach : 0);
+    F.reach = Math.min(1, Math.max(F.hold / 1.5, F.reach - rdt * 1.5));
+    reach(F.reach);
     HUD.setHold(holdK); HUD.setPrompt(prompt);
   } else if (F.ph === 'mono') {
     const sag = smooth(t / 3.5); d.sag = sag; d.sway = 1 - sag * 0.6; d.crawl = false;
@@ -511,7 +561,7 @@ export function finaleCleanup() {
   if (F.actors) F.actors.length = 0;
   F.on = false; F.ph = ''; F.kicked = F.k2 = F.draw = F.gs1 = F.gs2 = F.ks1 = F.ks2 = F.g16 = false; F.deaf = undefined; F.bt = F.br = F.clr = F.gdecal = undefined; F.fired = 0; F.red = 0; F.hudOff = false; F.hold = 0; F.reach = 0;
   if (UI) { for (const k of ['k', 'w', 'r', 'v', 'm']) ov(k, 0); mono(''); }
-  if (ARM) ARM.g.visible = false;
+  if (ARM) { ARM.g.visible = false; pressKey(0); }
   if (G.renderer) look(0, 1);
   if (HUD.root) HUD.root.classList.remove('fin-min', 'fin-aim');
   G.timeScale = 1; HUD.setSlowmo?.(false);

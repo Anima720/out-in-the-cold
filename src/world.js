@@ -1,4 +1,5 @@
 import { bufferRatio } from './pacing.js';
+import { makePost14, SPAN_DISTANCE, triples } from './track14.js';
 import { G, THREE, mulberry32, clamp, smooth, damp } from './core.js';
 import { Builder, mat4, gable, labelTex } from './geom.js';
 import { M, TX, stdMat } from './mats.js';
@@ -555,10 +556,20 @@ export function updateChunks(force = false) {
 // ---------- gorge & bridge ----------
 export function buildGorge() {
   if (W.gorgeGroup) { W.root.remove(W.gorgeGroup); disposeGroup(W.gorgeGroup); }
-  const D = gorge.D, Wd = gorge.W, iy = gorge.iceY;
+  const {grp,mid,ice}=makeGorge(gorge.D, gorge.W, gorge.iceY, gorge.span0);
+  W.gorgeGroup=grp;W.midSpan=mid;W.ice=ice;W.root.add(grp);
+  if(!W.post14){
+    W.post14=makePost14();
+    W.root.add(W.post14.group);
+  }
+  W.post14.group.position.set(4.8,0,SPAN_DISTANCE-gorge.D);
+  W.post14.group.visible=true;
+}
+// The remote view from the signalman's gallery uses the same bridge, including
+// the span that falls. It owns its transforms and cannot change train physics.
+export function makeGorge(D,Wd=90,iy=-34,span0=0){
   const grp = new THREE.Group();
   grp.position.z = -D;
-  W.gorgeGroup = grp;
   // cliffs
   const cliff = (near) => {
     const g = new THREE.PlaneGeometry(800, 1, 80, 14);
@@ -589,7 +600,6 @@ export function buildGorge() {
   ice.geometry.attributes.uv.array.forEach((v, i, a) => { a[i] = v * (i % 2 ? (Wd + 20) / 9 : 800 / 9); });
   ice.receiveShadow = true;
   grp.add(ice);
-  W.ice = ice;
 
   // bridge spans
   const spanGeo = (z0, z1) => {
@@ -625,12 +635,12 @@ export function buildGorge() {
   // the span between gorge.span0 and gorge.span1 is the one the Hind blows (its own group so it can fall)
   let mid = null;
   for (const [a, b] of [[0, 30], [30, 60], [60, 90]]) {
-    if (a !== gorge.span0) { spanGeo(a, b).build(M, grp); continue; }
+    if (a !== span0) { spanGeo(a, b).build(M, grp); continue; }
     mid = new THREE.Group(); mid.position.set(0, 0, -(a + b) / 2);
     for (const m of spanGeo(a, b).build(M, null)) { m.position.z = (a + b) / 2; mid.add(m); }
     grp.add(mid);
   }
-  W.midSpan = mid; W.midSpan.userData = { falling: false, vy: 0, av: 0, done: false };
+  mid.userData = { falling: false, vy: 0, av: 0, done: false };
   // piers & abutments
   const pb = new Builder();
   for (const z of [30, 60]) {
@@ -640,13 +650,20 @@ export function buildGorge() {
   }
   for (const z of [0, 90]) pb.boxC(0, -3, -z, 8, 6, 4, 'concrete', 0x969490);
   pb.build(M, grp);
-  W.root.add(grp);
+  return {grp,mid,ice};
 }
 
 export function updateWorld(dt) {
   G.sunI = W.sun ? W.sun.intensity : 1.6; // read by FX.flash (daylight exposure)
   W.root.visible = !G.groundFn;
-  if (!G.groundFn) { W.root.position.z = G.s; updateChunks(); }
+  if (!G.groundFn) {
+    W.root.position.z = G.s; updateChunks();
+    if(W.post14){
+      const here=G.s+SPAN_DISTANCE-gorge.D;
+      W.post14.group.visible=gorge.active&&here>-275&&here<140;
+      if(W.post14.group.visible)W.post14.show(1,triples(G.t));
+    }
+  }
   // fog
   W.fogDensity = damp(W.fogDensity, W.fogTarget, 0.5, dt);
   G.scene.fog.density = W.fogDensity;

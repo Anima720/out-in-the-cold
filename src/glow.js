@@ -30,11 +30,13 @@ export class Glow extends Pass {
       vec3 c=.25*(texture2D(src,vUv+px).rgb+texture2D(src,vUv-px).rgb
                  +texture2D(src,vUv+d).rgb+texture2D(src,vUv-d).rgb);
       if (extract) {
-        // A soft knee leaves diffuse snow alone but retains the coloured fringe of a light.
+        // Keep the colour in an overexposed flame. Roll the response off
+        // gradually instead of letting a single glint flood a whole mip.
         float l=dot(c,vec3(.23,.68,.09));
-        c*=smoothstep(.82,1.36,l)*min(1.,10./max(.001,l));
+        float shoulder=7.8/(7.8+max(0.,l-1.72));
+        c*=smoothstep(.82,1.42,l)*shoulder;
       }
-      if (merge) c=mix(texture2D(base,vUv).rgb,c,.72);
+      if (merge) c=mix(texture2D(base,vUv).rgb,c,.7);
       gl_FragColor=vec4(c,1.);
     }`);
     this.quad=new FullScreenQuad(this.step);
@@ -72,7 +74,10 @@ export class Glow extends Pass {
     for(let i=0;i<this.down.length;i++) {
       const target=this.down[i];
       u.src.value=src.texture; u.extract.value=i===0;
-      u.px.value.set(.48/target.width,.48/target.height);
+      // On the bright extraction level integrate contiguous source
+      // footprints. Wider taps here flicker on moving subpixel sparks.
+      const radius=i===0?(this.factor===2 ? .25 : .32):.48;
+      u.px.value.set(radius/target.width,radius/target.height);
       r.setRenderTarget(target); this.quad.render(r); src=target;
     }
     u.merge.value=true;
