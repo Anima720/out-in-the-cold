@@ -31,7 +31,7 @@ function frame(b,layout,z0,z1) {
     b.rod(0,r,z,.081,2*tread,ink,0,H);
     b.rod(0,r,z,r*.339,.286,gray,H,0,12);
     b.rod(0,r,z+.146,r*.262,.057,ink,H);
-    b.block(0,y,z+.21,tread*1.288,.131,.167,gray);
+    b.block(0,y,z+.21,tread*1.288,.107,.167,gray);
   }
   const d=axles.at(-1)-axles[0];
   b.rod(0,r+.012,axles[0]+d*.5,.053,d,steel,H);
@@ -80,7 +80,7 @@ function door(group,s,address,x,z,l,floor,waist,top,paint,mirror=false) {
   b.block(s*.051,floor+.236,t,.027,.206,l*.743,paint.mid,0,0,0,.006);
   b.block(s*.06,floor+.144,t,.022,.036,l-.048,ink);
   b.block(0,waist-.019,t,.124,.062,l,paint.mid,0,0,0,.009);
-  b.block(0,waist+.014,t,.088,.033,l,rubber);
+  b.block(0,waist+.014,t,.088,.033,l-.018,rubber);
   b.block(0,top-.026,t,.065,.061,l,paint.mid);
   for(const j of sides){
     b.block(0,middle,t+(t-.032)*j,.066,h,.066,paint.main);
@@ -148,7 +148,7 @@ function truckCab(group,b,p,lit) {
   b.sign(0,0,.921,-4.329,.567,.142,Math.PI);
   for(const s of sides) {
     b.block(s*1.064,1.262,-3.428,.429,.172,1.928,p.main,0,0,0,.026);
-    b.block(s*1.055,1.177,-4.097,.411,.235,.389,p.mid,0,0,0,.018);
+    b.block(s*1.064,1.177,-4.097,.411,.235,.389,p.mid,0,0,0,.018);
     b.block(s*.977,1.474,-4.156,.482,.384,.117,p.main,0,0,0,.019);
     b.block(s*1.116,1.713,-4.122,.121,.077,.104,0xbf6e29);
     b.block(s*1.105,1.313,-3.423,.319,.073,1.665,p.mid,0,0,0,.016);
@@ -390,14 +390,15 @@ export function rideRoad(v,dt,ground) {
   const rig=v.rig,layout=rig.layout,c=Math.cos(v.yaw),s=Math.sin(v.yaw);
   const span=layout.axles.at(-1)-layout.axles[0];
   let target=0;
-  if(v.L-v.s>1){
+  if(v.skid)target=v.skid.wheel;
+  else if(v.L-v.s>1){
     const u=Math.min(1,(v.s+span*.915)/v.L);
     const t=v.curve.getUtoTmapping(u);
     v.curve.getPoint(Math.min(1,t+.0002),ahead);
     v.curve.getPoint(Math.max(0,t-.0002),behind);ahead.sub(behind);
     target=clamp(angDiff(v.yaw,Math.atan2(-ahead.x,-ahead.z)),-.43,.43);
   }
-  rig.steer=dt?damp(rig.steer,target,5,dt):target;
+  rig.steer=dt&&!v.skid?damp(rig.steer,target,5,dt):target;
   const k=Math.min(1,v.v/4),jounce=k*.012*Math.sin(v.s*1.85);
   v.pos.y+=jounce;
   const tilt=rig.steer*.063*k;

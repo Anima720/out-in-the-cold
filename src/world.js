@@ -168,9 +168,23 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), (1.0 - smoothstep(0.3
     const b4 = new Builder(), rs = (() => { let q = 7; return () => (q = (q * 16807) % 2147483647) / 2147483647; })();
     for (let k = 0; k < 14; k++) {
       const a = rs() * 6.28, tilt = 0.15 + rs() * 0.55, h = 0.35 + rs() * 0.75, tone = 0.55 + rs() * 0.5;
-      b4.cyl(Math.cos(a) * 0.08, h / 2 - 0.05, Math.sin(a) * 0.08, 0.016, 0.004, h, 'k', new THREE.Color(0.36 * tone, 0.3 * tone, 0.2 * tone), Math.sin(a) * tilt, 0, -Math.cos(a) * tilt, 4);
+      // Each stem has square ends. Two triangles cover each end exactly
+      // and keep the original flat cap normals and tapered side profiles.
+      const stem=new THREE.CylinderGeometry(.004,.016,h,4);
+      const [side,top,base]=stem.groups, ids=stem.index.array;
+      const t=ids[top.start],b=ids[base.start+1];
+      stem.setIndex([...ids.subarray(0,side.count),t,t+1,t+2,t,t+2,t+3,b,b+2,b+1,b,b+3,b+2]);
+      stem.clearGroups();
+      b4.add(stem,'k',new THREE.Color(0.36*tone,0.3*tone,0.2*tone),
+        mat4(Math.cos(a)*.08,h/2-.05,Math.sin(a)*.08,Math.sin(a)*tilt,0,-Math.cos(a)*tilt));
     }
-    b4.sphere(0, 0, 0, 0.3, 'k', new THREE.Color(0.64, 0.66, 0.7), 1, 0.25, 1, 12);
+    // Preserve the 12 x 4 visible hemisphere. Close its buried underside
+    // with one ring so a sloping planting surface cannot open a seam.
+    const tuft=new THREE.SphereGeometry(.3,12,4,0,Math.PI*2,0,Math.PI/2);
+    const underside=new THREE.ConeGeometry(.3,.075,12,1,true).rotateX(Math.PI);
+    const snowColor=new THREE.Color(.64,.66,.7);
+    b4.add(tuft,'k',snowColor,mat4(0,0,0,0,0,0,1,.25,1));
+    b4.add(underside,'k',snowColor,mat4(0,-.0375,0));
     // Each stem and snow tuft repeats hundreds of times. Reuse shared
     // vertices instead of transforming the same endpoints on both triangles.
     const brush = b4.geometry('k');
@@ -388,16 +402,16 @@ function trackside(grp, d0, halt) {
     // station house: plastered and painted, white trim, gabled iron roof along the line, chimney, two doors, windows
     const x0 = 8, x1 = 14.5, dc = d0 + 38, hl = 5.5, g = Math.min(H(x0, dc), H(x1, dc), H(x0, dc - hl), H(x1, dc + hl)) - 0.2, h = 3.6;
     b.box(x0, g, -dc - hl, x1, g + h, -dc + hl, 'pWhite', 0xd9bf86);                                                     // limewashed ochre
-    b.box(x0 - 0.06, g, -dc - hl - 0.06, x1 + 0.06, g + 0.55, -dc + hl + 0.06, 'concrete', 0x8a7a62);                        // plinth
+    b.box(x0 - 0.06, g - 0.05, -dc - hl - 0.06, x1 + 0.06, g + 0.55, -dc + hl + 0.06, 'concrete', 0x8a7a62);                 // plinth
     b.box(x0 - 0.08, g + h - 0.25, -dc - hl - 0.08, x1 + 0.08, g + h, -dc + hl + 0.08, 'pWhite', 0xe8e2d4);              // cornice
     for (const dz of [-hl, hl]) for (const xx of [x0, x1]) b.boxC(xx, g + h / 2, -dc + dz, 0.3, h, 0.3, 'pWhite', 0xe8e2d4); // corner pilasters
     gable(b, (x0 + x1) / 2, g + h, -dc, x1 - x0, hl * 2, 1.6, 'pWhite', 0xd9bf86, false);
     b.box(11.6, g + h + 0.8, -dc - 2.4, 12.2, g + h + 2.6, -dc - 1.8, 'concrete', 0x7a4a3a);
     for (const dz of [-4.0, -1.6, 1.6, 4.0]) { // windows on the platform side
-      b.boxC(x0 - 0.04, g + 1.9, -dc + dz, 0.04, 1.3, 0.85, 'glass', 0); b.boxC(x0 - 0.07, g + 1.9, -dc + dz, 0.04, 1.5, 1.05, 'pWhite', 0xe8e2d4);
-      b.boxC(x0 - 0.1, g + 1.9, -dc + dz, 0.04, 1.3, 0.05, 'pWhite', 0xe8e2d4); b.boxC(x0 - 0.12, g + 1.15, -dc + dz, 0.2, 0.06, 1.15, 'pWhite', 0xe8e2d4);
+      b.boxC(x0 - 0.08, g + 1.9, -dc + dz, 0.04, 1.3, 0.85, 'glass', 0); b.boxC(x0 - 0.035, g + 1.9, -dc + dz, 0.08, 1.5, 1.05, 'pWhite', 0xe8e2d4);
+      b.boxC(x0 - 0.115, g + 1.9, -dc + dz, 0.04, 1.3, 0.05, 'pWhite', 0xe8e2d4); b.boxC(x0 - 0.12, g + 1.15, -dc + dz, 0.2, 0.06, 1.15, 'pWhite', 0xe8e2d4);
     }
-    b.boxC(x0 - 0.05, g + 1.15, -dc, 0.06, 2.3, 1.1, 'pGreen', 0xffffff); b.boxC(x0 - 0.08, g + 1.2, -dc, 0.05, 2.5, 1.3, 'pWhite', 0xe8e2d4);
+    b.boxC(x0 - 0.10, g + 1.15, -dc, 0.06, 2.3, 1.1, 'pGreen', 0xffffff); b.boxC(x0 - 0.04, g + 1.2, -dc, 0.10, 2.5, 1.3, 'pWhite', 0xe8e2d4);
     b.boxC(x0 - 0.6, g + 2.55, -dc, 1.2, 0.08, 2.0, 'pGrey', 0x8a8e86, 0, 0, 0.18);                                       // door canopy
     b.boxC(x0 - 0.15, g + 2.75, -dc + 2.8, 0.2, 0.14, 0.2, 'lampOff', 0);
     const nm = ['ПЛАТФОРМА 112 КМ', 'РАЗЪЕЗД ТАЁЖНЫЙ', 'ОСТ. ПУНКТ 147 КМ', 'РАЗЪЕЗД КЕДРОВЫЙ'][Math.floor(d0 / 720) % 4];
@@ -406,7 +420,7 @@ function trackside(grp, d0, halt) {
     // a picket fence along the back, a woodpile, a water barrel
     for (let d = dc - 14; d < dc + 14; d += 0.35) b.boxC(17.5, H(17.5, d) + 0.55, -d, 0.06, 1.1, 0.1, 'wood', 0x5e4e3c);
     for (const y of [0.35, 0.85]) b.box(17.45, H(17.5, dc) + y, -dc - 14, 17.55, H(17.5, dc) + y + 0.08, -dc + 14, 'wood', 0x5e4e3c);
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 7 - i; j++) b.cyl(15.6, H(15.6, dc + 6) + 0.12 + i * 0.22, -(dc + 6.2 - j * 0.24 - i * 0.12), 0.11, 0.11, 1.1, 'wood', 0x6a5238, Math.PI / 2, 0, 0, 7);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 7 - i; j++) b.cyl(15.6, H(15.6, dc + 6) + 0.12 + i * 0.19, -(dc + 6.2 - j * 0.22 - i * 0.11), 0.11, 0.11, 1.1, 'wood', 0x6a5238, 0, 0, Math.PI / 2, 8);
     b.cyl(14.9, H(14.9, dc - 4) + 0.45, -dc + 4, 0.32, 0.32, 0.9, 'pRust', 0xffffff, 0, 0, 0, 12);
   } else {
     // linesman's hut: log walls, gabled roof across the line, a stovepipe, a door toward the track, a little porch
@@ -414,8 +428,8 @@ function trackside(grp, d0, halt) {
     b.box(x0, g, -dc - 1.8, x1, g + h, -dc + 1.8, 'wood', 0x5e4a36);
     for (let y = g + 0.12; y < g + h; y += 0.22) for (const xx of [x0 - 0.03, x1 + 0.03]) b.boxC(xx, y, -dc, 0.06, 0.05, 3.85, 'wood', 0x4e3c2c);
     gable(b, (x0 + x1) / 2, g + h, -dc, x1 - x0, 3.6, 1.1, 'wood', 0x5e4a36, true);
-    b.boxC(x0 - 0.04, g + 1.0, -dc + 0.5, 0.06, 2.0, 0.85, 'wood', 0x3e3024); b.boxC(x0 - 0.05, g + 1.55, -dc - 0.9, 0.04, 0.6, 0.6, 'glass', 0);
-    b.boxC(x0 - 0.06, g + 1.55, -dc - 0.9, 0.04, 0.72, 0.72, 'pWhite', 0xe0dcd0);
+    b.boxC(x0 - 0.045, g + 1.0, -dc + 0.5, 0.12, 2.0, 0.85, 'wood', 0x3e3024); b.boxC(x0 - 0.10, g + 1.55, -dc - 0.9, 0.04, 0.6, 0.6, 'glass', 0);
+    b.boxC(x0 - 0.045, g + 1.55, -dc - 0.9, 0.10, 0.72, 0.72, 'pWhite', 0xe0dcd0);
     b.cyl(9.0, g + h + 1.1, -dc - 1.0, 0.07, 0.07, 1.8, 'steel', 0x2e2e2c, 0, 0, 0, 8);
     b.boxC(5.9, g + 0.12, -dc + 0.5, 1.1, 0.12, 1.4, 'wood', 0x6a5640);
   }
@@ -641,7 +655,7 @@ export function makeGorge(D,Wd=90,iy=-34,span0=0){
       b.boxC(0, 6.15, -z, 4.9, 0.22, 0.22, SK, steel);
       b.boxC(0, -0.15, -z, 4.9, 0.3, 0.3, SK, steel);
     }
-    b.boxC(0, 0.22, -zc, 4.8, 0.08, len, 'dark', 0x3a3f3d); // deck plate
+    b.boxC(0, 0.22, -zc, 4.62, 0.08, len, 'dark', 0x3a3f3d); // continuous plate between the side beams
     for (let z = z0 + 0.3; z < z1; z += 0.65) b.boxC(0, 0.31, -z, 2.7, 0.1, 0.24, 'wood', 0x3b322b);
     for (const rx of [-0.76, 0.76]) b.boxC(rx, 0.39, -zc, 0.075, 0.1, len, 'dark', 0x8a8d90);
     return b;

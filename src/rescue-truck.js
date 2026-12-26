@@ -125,7 +125,7 @@ function walls(b,len,short,floor,layout) {
       b.block(x+.114*s,1.476,z+bay*.5-.059,.018,.045,.045,chrome);
       b.block(x-.108*s,2.449,z,.113,.072,bay-.115,0xafb6b0);
       // Gathered canvas blind beside a transparent side window.
-      for(let j=0;j<4;j++)b.block(x-.103*s,2.164,z-.256+j*.044,.061,.574,.053,j%2?0x647475:0x8d9a94);
+      for(let j=0;j<4;j++)b.block(x-.103*s,2.164,z-.256+j*.044,.061,.574,.044,j%2?0x647475:0x8d9a94);
     }
     b.block(x,1.789,.012,.159,1.885,.146,slate);
     b.sign(5,x+.099*s,1.456,-len+bay*.5,.71,.161,H*s);

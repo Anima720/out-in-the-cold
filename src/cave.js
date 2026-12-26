@@ -6,6 +6,7 @@ import { Builder, canvasTex, labelTex, gable } from './geom.js';
 import { M } from './mats.js';
 import { W } from './world.js';
 import { dressMine, dressHoist, laptop } from './industry.js';
+import { dressLanding, dressDepot, rockPillar } from './depot.js';
 import { setIndoor, indoorScene, IN } from './indoor.js';
 import { treeMeshes } from './trees.js';
 import { Human, J } from './humans.js';
@@ -204,9 +205,16 @@ function buildMine() {
   CV.coverB = [];
   for (const [x, z, t] of [[-0.6, -86.6, 1], [0.8, -94.6, 1], [-2.4, -79.2, 1], [2.4, -97.2, 1]]) cover(x, z, t, CV.coverB);
   // office (east): x 3.5..11, z -68..-56, H 3.2
-  solid(3.5, 0, -69.5, 12.5, 3.2, -68, 'concrete', 0x77736b); solid(3.5, 0, -56, 12.5, 3.2, -54.5, 'concrete', 0x77736b); solid(11, 0, -68, 12.5, 3.2, -56, 'concrete', 0x77736b);
+  // The office extends into the rock of the main tunnel. Keep collision at
+  // the original opening and bring the concrete lining out into the room.
+  solid(3.5, 0, -69.5, 12.5, 3.2, -68, 'concrete', 0x77736b, 'rock', false);
+  solid(3.5, 0, -56, 12.5, 3.2, -54.5, 'concrete', 0x77736b, 'rock', false);
+  B.box(3.478, -0.025, -69.5, 12.5, 3.2, -67.978, 'concrete', 0x77736b);
+  B.box(3.478, -0.025, -56.022, 12.5, 3.2, -54.5, 'concrete', 0x77736b);
+  solid(11, 0, -68, 12.5, 3.2, -56, 'concrete', 0x77736b);
   solid(3.5, 0, -68, 3.6, 3.2, -63.5, 'concrete', 0x77736b); solid(3.5, 0, -59.5, 3.6, 3.2, -56, 'concrete', 0x77736b);
-  solid(3.5, 3.2, -69.5, 12.5, 3.6, -54.5, 'concrete', 0x5d5a54);
+  solid(3.5, 3.2, -69.5, 12.5, 3.6, -54.5, 'concrete', 0x5d5a54, 'rock', false);
+  B.box(3.46, 3.178, -69.52, 12.52, 3.6, -54.48, 'concrete', 0x5d5a54);
   B.box(3.5, -0.05, -68, 11, 0.04, -56, 'concrete', 0x5f5c56);
   solid(7.0, 0, -63.4, 9.6, 0.82, -61.8, 'wood', 0x6e5a42, 'wood');
   { // the laptop is its own group: it disappears once the intel is taken (and at checkpoint 11)
@@ -222,7 +230,7 @@ function buildMine() {
   solid(-11.5, 0, -101.5, -3.5, 7, -100, 'rock', RK); solid(3.5, 0, -101.5, 11.5, 7, -100, 'rock', RK);
   solid(-11.5, 7, -127.5, 11.5, 8.5, -100, 'rock', RK2);
   B.box(-10, -0.05, -126, 10, 0.02, -100, 'mfloor', 0xa69e94);
-  for (const [x, z, r] of [[-5.5, -108, 1.1], [5.2, -111, 1.2], [-4.5, -118, 1.0], [6.2, -119.5, 1.1]]) { B.cyl(x, 3.5, z, r, r * 1.2, 7, 'rock', RK, 0, 0, 0, 10); CV.cols.push([x - r, 0, z - r, x + r, 7, z + r, 'rock']); cover(x, z - r - 0.6, 0, CV.coverB); }
+  for (const [x, z, r] of [[-5.5, -108, 1.1], [5.2, -111, 1.2], [-4.5, -118, 1.0], [6.2, -119.5, 1.1]]) { rockPillar(B, x, z, r, RK); CV.cols.push([x - r, 0, z - r, x + r, 7, z + r, 'rock']); cover(x, z - r - 0.6, 0, CV.coverB); }
   solid(-9.5, 1.0, -104.6, -2.5, 1.6, -103.6, 'steel', 0x585c5e, 'metal'); for (let x = -9; x < -2.5; x += 2) solid(x - 0.1, 0, -104.2, x + 0.1, 1.0, -104.0, 'steel', 0x484c4e, 'metal', true);
   cover(-6, -105.4, 0, CV.coverB);
   for (const [x, z] of [[7.5, -105], [-8, -114], [8, -124]]) { solid(x - 0.6, 0, z - 0.6, x + 0.6, 1.2, z + 0.6, 'crate', 0xffffff, 'wood'); cover(x, z - 1.2, 0, CV.coverB); }
@@ -235,7 +243,7 @@ function buildMine() {
   CV.cols.push([-1.9, 0, CZ - 1.75, 1.9, 3.0, CZ - 1.55, 'metal'], [-1.9, 0, CZ - 1.6, -1.65, 3, CZ + 1.6, 'metal'], [1.65, 0, CZ - 1.6, 1.9, 3, CZ + 1.6, 'metal']);
   CV.cage = new THREE.Vector3(0, 0, CZ);
   const dress = dressMine(B,g); CV.fault = dress.fault;
-  B.build({ ...M, ...dress },g);
+  B.build({ ...M, ...dress, ...dressLanding(B, g) }, g);
   CV.colsMine = CV.cols;
 }
 
@@ -249,10 +257,15 @@ function shedDetail(x, z, w, d, h, g0) {
   B.box(x - w / 2 - 0.04, g0 - 0.1, z - d / 2 - 0.04, x + w / 2 + 0.04, g0 + 0.35, z + d / 2 + 0.04, 'concrete', 0x6e6a63); // plinth
   // steel door on the south face, frame, lamp over it; two small windows; a downpipe; a vent stack
   const fz = z + d / 2 + 0.02;
-  B.boxC(x - w * 0.2, g0 + 1.05, fz + 0.03, 1.1, 2.1, 0.06, 'pGreen', 0xffffff); B.boxC(x - w * 0.2, g0 + 1.1, fz, 1.3, 2.25, 0.04, 'steel', 0x4a4c4a);
-  B.boxC(x - w * 0.2 + 0.4, g0 + 1.05, fz + 0.08, 0.05, 0.2, 0.05, 'steel', 0x2a2a2a);
+  B.boxC(x - w * 0.2, g0 + 1.05, fz + 0.05, 1.1, 2.1, 0.06, 'pGreen', 0xffffff); B.boxC(x - w * 0.2, g0 + 1.1, fz + 0.014, 1.3, 2.25, 0.072, 'steel', 0x4a4c4a);
+  B.boxC(x - w * 0.2 + 0.4, g0 + 1.05, fz + 0.10, 0.05, 0.2, 0.05, 'steel', 0x2a2a2a);
   B.boxC(x - w * 0.2, g0 + 2.45, fz + 0.12, 0.2, 0.12, 0.2, 'lampOff', 0); B.boxC(x - w * 0.2, g0 + 2.55, fz + 0.06, 0.28, 0.05, 0.2, 'steel', 0x333333);
-  for (const ox of [w * 0.12, w * 0.32]) { B.boxC(x + ox, g0 + 1.75, fz + 0.01, 0.9, 0.7, 0.04, 'glass', 0); B.boxC(x + ox, g0 + 1.75, fz + 0.03, 1.0, 0.8, 0.02, 'steel', 0x5c5f5a); B.boxC(x + ox, g0 + 1.75, fz + 0.05, 0.04, 0.7, 0.03, 'steel', 0x5c5f5a); B.boxC(x + ox, g0 + 1.37, fz + 0.1, 1.05, 0.06, 0.18, 'concrete', 0x77736c); }
+  for (const ox of [w * 0.12, w * 0.32]) {
+    B.boxC(x + ox, g0 + 1.75, fz + 0.046, 0.9, 0.7, 0.04, 'glass', 0);
+    B.boxC(x + ox, g0 + 1.75, fz + 0.01, 1.0, 0.8, 0.06, 'steel', 0x5c5f5a);
+    B.boxC(x + ox, g0 + 1.75, fz + 0.075, 0.04, 0.7, 0.03, 'steel', 0x5c5f5a);
+    B.boxC(x + ox, g0 + 1.37, fz + 0.1, 1.05, 0.06, 0.18, 'concrete', 0x77736c);
+  }
   B.cyl(x + w / 2 + 0.08, g0 + h / 2, z + d / 2 + 0.08, 0.05, 0.05, h, 'pGrey', 0x8a8e90, 0, 0, 0, 8);
   B.cyl(x + w * 0.25, top + 1.1, z - d * 0.15, 0.12, 0.12, 1.6, 'pRust', 0xffffff, 0, 0, 0, 10); B.cyl(x + w * 0.25, top + 1.95, z - d * 0.15, 0.2, 0.2, 0.08, 'pRust', 0xffffff, 0, 0, 0, 10);
 }
@@ -261,7 +274,11 @@ function hoistDetail() {
   // lamps, corner downpipes, the shaft number, a lean-to annex on the east wall
   const H = 9;
   for (const [x0, x1, z, sz] of [[-8.5, 8.5, 10.5, 1], [-8.5, 8.5, -6.5, -1]]) {
-    for (let x = -8.2; x <= 8.21; x += 3.28) B.boxC(x, H / 2, z + sz * 0.15, 0.5, H, 0.3, 'concrete', 0x8a867e);
+    for (let x = -8.2; x <= 8.21; x += 3.28) {
+      // The two central pilasters end above the door track, clear of the open passage.
+      const y = sz < 0 && Math.abs(x) < 3 ? 4.72 : 0;
+      B.boxC(x, (H + y) / 2, z + sz * 0.15, 0.5, H - y, 0.3, 'concrete', 0x8a867e);
+    }
     for (let x = -6.56; x <= 6.6; x += 3.28) {
       if (sz < 0 && Math.abs(x) < 3.4) continue; // over the big door
       B.boxC(x, 6.9, z + sz * 0.02, 2.4, 1.5, 0.05, 'glass', 0); for (const k of [-1, 0, 1]) B.boxC(x + k * 0.8, 6.9, z + sz * 0.05, 0.06, 1.5, 0.05, 'steel', 0x50534e);
@@ -391,7 +408,7 @@ function buildSurface() {
   for (const [x0, x1, z0, z1] of [[-8.5, -SX, -6.5, 10.5], [SX, 8.5, -6.5, 10.5], [-SX, SX, -6.5, SZ0], [-SX, SX, SZ1, 10.5]]) {
     solid(x0, 9, z0, x1, 9.4, z1, 'steel', 0x6b6e66, 'metal'); B.box(x0 + 0.05, 9.4, Math.max(z0, -6.45) + 0.05, x1 - 0.05, 9.5, Math.min(z1, 10.45) - 0.05, 'snow', 0xffffff);
   }
-  for (const [x0, x1, z0, z1] of [[-8, -SX, -6, 9.5], [SX, 8, -6, 9.5], [-SX, SX, -6, SZ0], [-SX, SX, SZ1, 9.5]]) B.box(x0, -0.02, z0, x1, 0.06, z1, 'concrete', 0x6a675f);
+  for (const [x0, x1, z0, z1] of [[-8, -SX, -6, 9.5], [SX, 8, -6, 9.5], [-SX, SX, -6, SZ0], [-SX, SX, SZ1, 9.5]]) B.box(x0, -0.02, z0, x1, 0.06, z1, 'landing', 0xffffff);
   // shaft collar: hazard-striped kerb and the landing plates (keps) the cage stops flush with
   for (let i = 0; i < 16; i++) { const u = -SX + (i + 0.5) * (SX * 2 / 16), c = i % 2 ? 0x1a1a1a : 0x9a8420; B.boxC(u, 0.09, SZ0 - 0.08, SX * 2 / 16, 0.07, 0.14, i % 2 ? 'dark' : 'steel', c); B.boxC(u, 0.09, SZ1 + 0.08, SX * 2 / 16, 0.07, 0.14, i % 2 ? 'dark' : 'steel', c); }
   for (const [x0, x1, z0, z1] of [[-SX, -1.95, SZ0, SZ1], [1.95, SX, SZ0, SZ1], [-1.95, 1.95, SZ0, 4.5], [-1.95, 1.95, 7.9, SZ1]]) solid(x0, -0.25, z0, x1, 0.04, z1, 'steel', 0x5c5e60, 'metal');
@@ -477,7 +494,7 @@ function buildSurface() {
   const mt = [[], [], []];
   for (let i = 0; i < 160; i++) { const x = (rng() < 0.5 ? -1 : 1) * (42 + rng() * 120), z = 30 - rng() * 240; const s = 0.7 + rng() * 0.7; mt[i % 3].push(new THREE.Matrix4().compose(new THREE.Vector3(x, surfGround(x, z) - 0.3, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, i * 2.39, 0)), new THREE.Vector3(s, s, s))); }
   CV.forest = treeMeshes(mt, { shadow: true }); g.add(CV.forest);
-  B.build({ ...M, glass: SGLASS(), lampOff: new THREE.MeshStandardMaterial({ color: 0xd8d2c0, emissive: 0xffd9a0, emissiveIntensity: 0.25, roughness: 0.4 }) }, g);
+  B.build({ ...M, ...dressDepot(B, g, tm, gLo, gS), glass: SGLASS(), lampOff: new THREE.MeshStandardMaterial({ color: 0xd8d2c0, emissive: 0xffd9a0, emissiveIntensity: 0.25, roughness: 0.4 }) }, g);
   // the main shaft under the hoist house: lagged rock walls, timber sets every 2.5 m, guides, pipes, lamps, two
   // level stations and the bottom landing (the cage really travels up it, from CV.cageY0 to the floor)
   const sh = new THREE.Group(), sb = new Builder(), RK = 0x5c544c, TB = 0x5a4632, Y0 = CV.cageY0 = -64, YB = -72;
@@ -489,7 +506,7 @@ function buildSurface() {
     sb.box(-SX - 0.4, yPrev, SZ0 - 0.4, SX + 0.4, y, SZ0, 'rock', RK);
     sb.box(-SX - 0.4, y, SZ0 - 0.4, -1.5, y + 3, SZ0, 'rock', RK); sb.box(1.5, y, SZ0 - 0.4, SX + 0.4, y + 3, SZ0, 'rock', RK);
     // station: short lit gallery, timber sets, rails, barrier, sign
-    sb.box(-1.5, y - 0.3, SZ0 - 6, 1.5, y, SZ0, 'mfloor', 0x958d84); sb.box(-1.9, y + 3, SZ0 - 6, 1.9, y + 3.4, SZ0, 'rock', RK);
+    sb.box(-1.5, y - 0.3, SZ0 - 6, 1.5, y + 0.016, SZ0 + 0.025, 'mfloor', 0x958d84); sb.box(-1.9, y + 3, SZ0 - 6, 1.9, y + 3.4, SZ0, 'rock', RK);
     sb.box(-1.9, y, SZ0 - 6, -1.5, y + 3, SZ0 - 0.4, 'rock', RK); sb.box(1.5, y, SZ0 - 6, 1.9, y + 3, SZ0 - 0.4, 'rock', RK); sb.box(-1.9, y, SZ0 - 6.4, 1.9, y + 3.4, SZ0 - 6, 'rock', 0x2a2622);
     for (let z = SZ0 - 1.2; z > SZ0 - 6; z -= 1.6) { sb.boxC(-1.38, y + 1.45, z, 0.2, 2.9, 0.2, 'wood', TB); sb.boxC(1.38, y + 1.45, z, 0.2, 2.9, 0.2, 'wood', TB); sb.boxC(0, y + 2.9, z, 3.0, 0.2, 0.22, 'wood', TB); }
     for (const x of [-0.62, 0.62]) sb.box(x - 0.04, y + 0.02, SZ0 - 6, x + 0.04, y + 0.12, SZ0 - 0.1, 'steel', 0x6a6e70);
@@ -502,7 +519,7 @@ function buildSurface() {
     const inOpen = ST.some(([sy]) => y > sy - 0.2 && y < sy + 3.2);
     if (!inOpen) sb.boxC(0, y, SZ0 + 0.1, SX * 2, 0.2, 0.2, 'wood', TB);
     sb.boxC(0, y, SZ1 - 0.1, SX * 2, 0.2, 0.2, 'wood', TB);
-    for (const sx of [-1, 1]) { sb.boxC(sx * (SX - 0.1), y, CZ, 0.2, 0.2, SZ1 - SZ0, 'wood', TB); sb.boxC(sx * 2.2, y, CZ, 0.25, 0.16, 0.5, 'wood', TB); }
+    for (const sx of [-1, 1]) { sb.boxC(sx * (SX - 0.11), y, CZ, 0.19, 0.17, SZ1 - SZ0 - 0.12, 'wood', TB); sb.boxC(sx * 2.2, y, CZ, 0.25, 0.16, 0.5, 'wood', TB); }
   }
   for (const sx of [-1, 1]) sb.box(sx * 2.08 - 0.09, YB, CZ - 0.11, sx * 2.08 + 0.09, 0.0, CZ + 0.11, 'wood', 0x6a5640); // cage guides
   for (const [x, z, r] of [[-2.2, 7.7, 0.09], [-2.2, 7.95, 0.06], [2.22, 4.5, 0.05]]) sb.cyl(x, (YB + 0) / 2, z, r, r, -YB, 'steel', 0x4a4c4e, 0, 0, 0, 8);

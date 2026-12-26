@@ -13,7 +13,11 @@ async def main():
         await hold(pg); ev=pg.evaluate
         await ev("__begin(4); __sim(.3); __P.pos.set(-3,__G.groundFn(-3,40),40); __P.yaw=0; __P.pitch=0")
         await ev("""window.__leanSample=()=>{const W=__WP,m=W.m,v=new __THREE.Vector3();W.scene.updateMatrixWorld(true);
-          if(m.optic==='x2')W.attm.scope.children[2].getWorldPosition(v);
+          if(m.optic==='x2'){
+            const glass=W.attm.scope.getObjectByName('2x / camera-centred reticle');
+            if(!glass?.isMesh||!glass.visible)throw Error('2x aiming surface missing');
+            glass.getWorldPosition(v);
+          }
           else if(m.optic==='reddot'||m.optic==='holo')W.attm.opt[m.optic].ret.getWorldPosition(v);
           else m.g.localToWorld(v.set(0,m.sightY,m.rearZ));
           v.project(W.cam);return {pixel:[v.x*innerWidth/2,v.y*innerHeight/2],off:__P.leanOff,roll:W.root.rotation.z,

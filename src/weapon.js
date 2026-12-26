@@ -1,3 +1,4 @@
+import { loadLauncher, ROUND } from './launcher-motion.js';
 import { alignPrism, focusEyepiece, SEAL } from './eye-relief.js';
 import { updateWork } from './north-tools.js';
 import { G, THREE, rr, clamp, damp, lerp, smooth } from './core.js';
@@ -200,7 +201,7 @@ function buildIgla() {
 
 // RPG-7: steel tube on the right shoulder, wooden heat guard, flared blast cone, trigger grip and front grip under the
 // tube, iron sights on brackets at the left (sight line x=0). The PG-7V round shows as the warhead ahead of the muzzle;
-// the reload rig carries a whole round (warhead, sustainer, booster) that the left hand slides in nose-last.
+// the reload rig carries a whole round (warhead, sustainer, booster) carried by the support hand.
 const RPG_TX = 0.06, RPG_MZ = -0.53;
 function buildRPG() {
   const g=new THREE.Group(),b=new Builder(),lb=new Builder(),X=RPG_TX,SY=.068;
@@ -455,8 +456,9 @@ export function switchTo(id) {
   if (!DEF[id].launcher && id !== 'pistol' && id !== WP.prim) return;
   if (id === WP.cur && !WP.sw) return;
   if (WP.sw && WP.sw.to === id) return;
+  const roundPhase=WP.m?.rk && WP.reloadT>=0 ? WP.reloadT/WP.reloadDur : WP.sw?.roundPhase;
   WP.reloadT = -1; WP.ubOn = false; WP.togT = -1;
-  WP.sw = { t: 0, to: id, swapped: false };
+  WP.sw = { t: 0, to: id, swapped: false, roundPhase };
   play('rustle', { vol: 0.25, rev: 0 });
 }
 // X: switch between the rifle and its underbarrel
@@ -477,8 +479,8 @@ function hitResult(hit, dir, dmg, force, heavy = false) {
     G.stats.hits++;
     if (!heavy && e.armor && !e.faction) dmg *= e.armor;                 // vehicles: rifle rounds do a fraction; the DShK does full damage
     if (e.isHelo && !heavy) { e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point }); G.fx.impact(hit.point, hit.normal, 'metal'); return 0; } // armour: sparks + hint, no hit marker
-    const killed = e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point, heavy });
-    G.fx.impact(hit.point, hit.normal, e.faction ? 'flesh' : 'metal');
+    const killed = e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point, heavy, zone: hit.zone });
+    G.fx.impact(hit.point, hit.normal, e.faction ? 'flesh' : hit.zone==='glass' ? 'glass' : 'metal');
     if (e.faction === 'us') return 0;
     if (e.faction || e.isSled || e.isHind || (e.isHelo && heavy)) play(killed ? 'kill' : 'hit', { vol: 0.45, rev: 0, noSlow: true });
     return killed ? 2 : 1;
@@ -894,25 +896,13 @@ export function updateViewmodel(dt, p) {
       const tBolt = PI ? T6 + 0.05 : AKB ? T6 + 0.19 : T6 + 0.07;
       if (W.rsnd === 2 && E && u > tBolt) { W.rsnd = 3; play(fam === 'ak' && A.b?.rack_ak ? 'rack_ak' : fs('bolt'), { vol: 0.75, rev: 0.1 }); if (!AKB && !PI) rx -= 0.05; }
     } else if (mdl.rk) {
-      // RPG-7: the launcher comes off the shoulder, muzzle up and to the left; the support hand lets go of the front grip,
-      // the left hand brings up a fresh PG-7V, lines it up, slides it in tail-first until the index pin clicks home,
-      // lets go, and goes back to the grip.
-      const K = mdl.rk;
-      if (!K.dp) {
-        const R = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.5, 0.5, 0.18));
-        K.dp = new THREE.Vector3(-0.02, 0.0, -0.5).sub(K.mz.clone().applyMatrix4(R)).sub(new THREE.Vector3(...mdl.hip));
-      }
-      const r = keys([[0, 0], [0.15, 1], [0.82, 1], [0.97, 0]], u);
-      rx += r * 0.5; ry += r * 0.5; rz += r * 0.18; x += r * K.dp.x; y += r * K.dp.y; z += r * K.dp.z;
-      rx -= Math.max(0, 1 - Math.abs(u - 0.7) / 0.03) * 0.05;
-      const d = keysV([[0.1, [-0.16, -0.36, -0.6]], [0.36, [-0.025, 0.035, -0.37]], [0.44, [0, 0, -0.33]], [0.6, [0, 0, -0.08]], [0.68, [0, 0, -0.012]], [0.7, [0, 0, 0]], [0.74, [0, 0, 0]]], u);
-      const q = keysV([[0.1, [0.5, 0.3, 0.6]], [0.36, [0.04, 0.03, 0]], [0.44, [0, 0, 0]]], u);
-      K.outer.visible = u > 0.1 && u < 0.7; K.rocket.visible = true;
-      K.outer.position.set(d[0], d[1], d[2]); K.outer.rotation.set(q[0], q[1], q[2]);
-      magVis = u >= 0.7;
-      if (W.rsnd === 0 && u > 0.12) { W.rsnd = 1; play('rustle', { vol: 0.4, rev: 0.05 }); }
-      if (W.rsnd === 1 && u > 0.45) { W.rsnd = 2; play('metal', { vol: 0.22, rate: 1.6, rev: 0.1 }); }
-      if (W.rsnd === 2 && u > 0.69) { W.rsnd = 3; play('magin', { vol: 0.8, rate: 0.8, rev: 0.1 }); }
+      // The round and glove share contact times, including the final check
+      // on the seated round. Only the completed reload transfers ammunition.
+      if (W.rsnd===0 && u>.067) { W.rsnd=1; play('rustle',{vol:.41,rate:.92,rev:.05}); }
+      if (W.rsnd===1 && u>ROUND.reach) { W.rsnd=2; play('rustle',{vol:.28,rate:1.26,rev:.04}); }
+      if (W.rsnd===2 && u>.513) { W.rsnd=3; play('metal',{vol:.27,rate:1.45,rev:.09}); }
+      if (W.rsnd===3 && u>ROUND.lock-.009) { W.rsnd=4; play('magin',{vol:.69,rate:.79,rev:.1}); }
+      if (W.rsnd===4 && u>ROUND.home-.024) { W.rsnd=5; play('rustle',{vol:.22,rate:1.16,rev:.05}); }
     } else if (W.cur === 'igla') { // disposable launch tube: the empty one goes down out of frame, a fresh one comes up
       const dip = keys([[0, 0], [0.32, 1], [0.66, 1], [0.95, 0]], u);
       y -= dip * 0.42; rx -= dip * 0.55; rz += dip * 0.3; x += dip * 0.05;
@@ -985,6 +975,12 @@ export function updateViewmodel(dt, p) {
     pos.set(pos.x*(1-k),lerp(pos.y,-mdl.sightY,k),lerp(pos.z,mdl.adsZ-mdl.rearZ,k));
     rot.set(rot.x*(1-k),rot.y*(1-k),rot.z*(1-k));
     W.root.rotation.z*=1-k;
+  }
+  if (mdl.rk) {
+    // During an interrupted reload lower the whole pose out of view.
+    // Snapping back to the empty grip here teleports the wrist and shell.
+    if (W.sw && !W.sw.swapped && W.sw.roundPhase!=null) reloadPhase=W.sw.roundPhase;
+    if (reloadPhase>=0) loadLauncher(mdl,reloadPhase);
   }
   driveHands(W,mdl,reloadPhase);
   W.root.visible = !W.hidden;

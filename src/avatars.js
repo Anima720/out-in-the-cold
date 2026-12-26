@@ -382,7 +382,8 @@ function solve(av, h, dt, st) {
   hitReact(st, h, dt, sit);
   const drop = 0.34 * st.crouchMv + 0.3 * Math.max(0, st.knee);
   // torso offsets (world-space, applied at each spine bone): twist toward the chest's yaw, lean with aim / crouch / hits
-  const twist = clamp(angDiff(st.legYaw, chestYaw), -1.0, 1.0);
+  const cab = seat?.cabPose;
+  const twist = cab ? cab.twist : clamp(angDiff(st.legYaw, chestYaw), -1.0, 1.0);
   const aimP = Math.asin(clamp(h.aim.y, -1, 1));
   // The mechanic is out of breath and favours one side until he regains his
   // footing. During the ladder climb the scripted hand contacts take priority.
@@ -403,6 +404,7 @@ function solve(av, h, dt, st) {
       if (i === B.S || i === B.S1 || i === B.S2) {
         const k = i === B.S ? 0.3 : 0.35;
         Qw[i].premultiply(_q2.setFromAxisAngle(UP, twist * k)).premultiply(_q2.setFromAxisAngle(_cr, -st.lean * k));
+        if (cab) Qw[i].premultiply(_q2.setFromAxisAngle(_cf, cab.roll * k));
         if (tired) Qw[i].premultiply(_q2.setFromAxisAngle(_cf, tired * k * (.052 + .032 * Math.cos(st.ti * 3.7))));
         if (h.flinch) Qw[i].premultiply(_q2.setFromAxisAngle(_cf, (h.flinchSide || 1) * h.flinch * 0.1 * k));
         const ha = st.hA.length(); if (ha > 1e-4) Qw[i].premultiply(_q2.setFromAxisAngle(_v.copy(st.hA).divideScalar(ha), ha * (i === B.S ? 0.22 : i === B.S1 ? 0.33 : 0.45)));
@@ -417,8 +419,21 @@ function solve(av, h, dt, st) {
   if (sit) { _v3.copy(m.off.P).applyQuaternion(Qw[B.P]).add(P[B.P]); _v3.subVectors(h.sit.seat, _v3); for (let i = 0; i < NB; i++) P[i].add(_v3); }
   else plantFeet(st, m, h, dt, drop, _cf, ik2);
   if (seat) footrests(st, m, seat);
+  if (cab) {
+    // Let the clavicle follow the high hand instead of stretching the forearm.
+    // A brief shrug after a graze protects the neck while both palms stay planted.
+    P[B.N].addScaledVector(seat.up, -.021 * cab.duck);
+    P[B.H].addScaledVector(seat.up, -.039 * cab.duck);
+    for (let i = 0; i < 2; i++) {
+      const shoulder = P[i ? B.RU : B.LU], length = i ? m.len.uaR + m.len.faR : m.len.uaL + m.len.faL;
+      shoulder.addScaledVector(seat.up, cab.duck * (cab.handed === (i ? 1 : -1) ? .036 : .017));
+      _v2.subVectors(i ? seat.barR : seat.barL, shoulder);
+      const distance = _v2.length(), reach = clamp(distance - length - .014, 0, .049);
+      if (reach) shoulder.addScaledVector(_v2, reach / distance);
+    }
+  }
   // ---- arms onto the grips (the gun rides on the mocap shoulder: grips and gun moved by the shoulder's offset)
-  const holds = !!(h.grips || (h.sit && h.sit.driver) || !h.noWeapon || h.handL || h.sidearm);
+  const holds = !!(st.cabStep || h.grips || (h.sit && h.sit.driver) || !h.noWeapon || h.handL || h.sidearm);
   st.arms += ((holds ? 1 : 0) - st.arms) * (1 - Math.exp(-10 * dt));
   if (bars) st.arms = 1;
   if (st.arms > 0.02) {
@@ -524,6 +539,7 @@ export function avMotion(av, h, dt) {
   st.w = clamp(st.w + (ok ? dt : -dt) / 0.25, 0, 1);
   if (st.w <= 0) { st.first = true; return false; }
   if (ok) solve(av, h, dt, st);
+  if (ok && st.cabStep) st.cabStep.blend(st, h, dt);
   if (av.crew) workerExpression(av.mesh, av.operator);
   const m = av.model, j = h.j;
   if (st.w < 1) { // blend with the joint-driven pose of this frame's joints

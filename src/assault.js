@@ -1,7 +1,6 @@
 // Part 4 assault vehicles: troop trucks, SUVs and snowmobiles charge the radar-station yard and unload soldiers.
-// Every vehicle follows its own lane (a spline tracked by the rear axle, so the body swings like a real vehicle) to its own
-// parking spot; the nine lanes are pairwise disjoint and clear of colliders, rocks and trees (checked offline), so no two
-// vehicles can ever pass through each other. The Juggernauts (three) walk in on foot down the centre of the road.
+// The rear axle follows a lane while a driver is in control. A disabled
+// cab can leave the route and stop against scenery or another vehicle.
 // Passengers are Raiders from the start: seated (Human.sit), `update`
 // overridden on the instance, `h.noCrowd` set. On arrival they dismount on a script — truck: the tailgate drops, they
 // stand, walk to the rear and jump down one by one; SUV: the doors swing open and they step out on both sides;
@@ -13,6 +12,8 @@ import { attachBody, rayBody, syncBody, detachBody, travelBlocked, bumpPlayer } 
 import { J } from './humans.js';
 import { explodeAt } from './vehicles.js';
 import { sledMesh, rideSled, sledSeat, sledSpray } from './snowmobile.js';
+import { chipWindow, watchCab } from './pane-damage.js';
+import { coast } from './runaway.js';
 import { roadRig, rideRoad } from './motor-vehicles.js';
 import { darken, releaseRig } from './motor-kit.js';
 import { board, poseRoadPassenger, turnInSeat, throughGlass, holdCasualty } from './motor-riders.js';
@@ -119,6 +120,7 @@ class Charger {
       return;
     }
     if (this.arrived) { this.at += dt; this.parked(); return; }
+    if (this.braking) return coast(this,dt);
     const k = this.k, c = this.curve, tx = this.tan.x, tz = this.tan.z;
     // target speed: brake for the parking spot, slow for bends (chord to a point 9 m ahead), never ram a vehicle ahead
     let vt = Math.min(this.vmax, Math.sqrt(2 * k.brake * Math.max(0, this.L - this.s - 0.3)) + 0.6);
@@ -129,29 +131,29 @@ class Charger {
       const dx = o.pos.x - this.pos.x, dz = o.pos.z - this.pos.z;
       if (dx * tx + dz * tz > 0 && dx * dx + dz * dz < 256 && Math.abs(dx * tz - dz * tx) < 3.5) vt = Math.min(vt, o.v * 0.85);
     }
-    this.v = this.braking ? Math.max(0, this.v - dt * 6.1) : damp(this.v, vt, vt < this.v ? 3.5 : 1.2, dt);
+    this.v = damp(this.v, vt, vt < this.v ? 3.5 : 1.2, dt);
     const prev=this.s;
-    this.s += (this.braking ? this.v : Math.max(.5, this.v)) * dt;
+    this.s += Math.max(.5, this.v) * dt;
     this.s=Math.min(this.s,this.L);
     this.pose(dt); this.place();
     if (travelBlocked(this)) {
       this.s=prev; this.v=0; this.pose(0); this.place(true);
       this.blockedT=(this.blockedT||0)+dt;
       // A wreck on the route must not strand the squad on the truck.
-      if (this.blockedT>1.25 || this.braking) this.arrive(true);
+      if (this.blockedT>1.25) this.arrive(true);
       return;
     }
     this.blockedT=0;
     bumpPlayer(this,this.v>3?this.v:0,this.kind==='truck'?80:this.kind==='suv'?60:45);
-    if (this.s >= this.L || (this.braking && !this.v)) { this.arrive(this.s < this.L); return; }
+    if (this.s >= this.L) { this.arrive(); return; }
     this.snd.setPos(this.pos); this.snd.setRate(k.snd[2] * (0.75 + (0.35 * this.v) / this.vmax));
     if (this.kind === 'sled') sledSpray(this, dt, this.v);
     if (this.toast && this.L - this.s < 55) { HUD.toast?.(this.toast); this.toast = null; }
   }
   arrive(emergency = false) {
     this.arrived = true; this.v = 0; this.at = 0;
-    if (emergency) this.pose(0);
-    else {
+    // Keep the last collision-free pose, even if it lies outside the lane.
+    if (!emergency) {
       const p = this.R.pts, n = p.length;
       this.yaw = Math.atan2(-(p[n - 1][0] - p[n - 2][0]), -(p[n - 1][1] - p[n - 2][1]));
       this.pos.x = p[n - 1][0] - Math.sin(this.yaw) * this.k.ax; this.pos.z = p[n - 1][1] - Math.cos(this.yaw) * this.k.ax; this.ground(0);
@@ -164,7 +166,6 @@ class Charger {
   // tailgate / doors after parking; the engine idles a few seconds, then dies
   parked() {
     const t = this.at;
-    for (const r of this.pax) if (r.ride.belt) holdCasualty(r, this.group.matrixWorld);
     if (this.gate) {
       const u = clamp((t - 0.25) / 0.42, 0, 1), w = clamp((t - 0.67) / 0.45, 0, 1);
       this.gate.rotation.x = 2.6 * u * u - 0.22 * Math.sin(w * Math.PI) * (1 - w);
@@ -177,6 +178,11 @@ class Charger {
       if (!d.snd) { d.snd = true; play('clack', { pos: this.pos, vol: 0.45, ref: 4, rate: 1.5 }); }
     }
     if (t < 3) syncBody(this);
+    for (const r of this.pax) {
+      if (r.ride.belt) holdCasualty(r, this.group.matrixWorld);
+      else if (this.rig && r.h.alive && r.ride.drv && r.ride.st==='ride')
+        poseRoadPassenger(this,r,this.group.matrixWorld);
+    }
     if (t > 5 && !this.idleOff) { this.idleOff = true; this.snd.stop(); }
   }
   wreck() {
@@ -198,7 +204,13 @@ class Charger {
     syncBody(this);
     G.p5Vehicle?.(this);
   }
-  hurt(dmg) { if (this.dead) return false; this.hp -= dmg; if (this.hp <= 0) { this.wreck(); return true; } return false; }
+  hurt(dmg,dir,part,joint,opts) {
+    if(this.dead)return false;
+    if(opts?.zone==='glass') chipWindow(this,opts.point,dir,false);
+    this.hp-=dmg;
+    if(this.hp<=0){this.wreck();return true;}
+    return false;
+  }
   rayTest(o, d, max, occupant) {
     return rayBody(this,o,d,max,this.kind!=='sled' && this.pax.length ? throughGlass : null,0,occupant);
   }
@@ -230,6 +242,7 @@ function addPax(v, seat, ord, jugg, door) {
   if (v.kind === 'sled') h.sit = { seat: new THREE.Vector3(), driver: !!seat[4], barL: new THREE.Vector3(), barR: new THREE.Vector3() };
   else {
     board(v, r);
+    if (v.kind==='suv'||r.ride.drv) watchCab(v,r);
     if (v.kind === 'suv' || r.ride.drv) v.doors[door].t0 = go - .22;
   }
   r.update = (dt) => paxStep(r, dt);
@@ -276,6 +289,7 @@ function paxStep(r, dt) {
     case 'turn': { // release the wheel and plant one boot on the running board
       if (!turnInSeat(v, h, d, m, d.t)) break;
       const truck = v.kind === 'truck';
+      d.clearCab?.();d.clearCab=null;
       h.grips = null; unseat(h, .97);
       if (v.cabDriver === h) v.cabDriver = null;
       d.from.set(d.sx * (truck ? 1.02 : .767), truck ? 1.043 : .239, d.ls.z + .068).applyMatrix4(m);
@@ -293,6 +307,7 @@ function paxStep(r, dt) {
       h.pos.y = d.lift < 0 ? d.from.y + d.vy * tt - 4.9 * tt * tt : lerp(d.from.y, d.to.y, smooth(u)) + d.lift * Math.sin(Math.PI * u);
       turnTo(h, d.yaw1, 7, dt);
       if (d.legs) h.vel.set((d.to.x - d.from.x) / d.T, 0, (d.to.z - d.from.z) / d.T); else { h.vel.set(0, 0, 0); h.firstPose = true; } // feet stay under him in the air
+      if (d.drv && v.rig && u > .58) h.noWeapon = false;
       if (u >= 1) {
         h.pos.copy(d.to); h.vel.set(0, 0, 0); d.st = 'land'; d.t = 0; h.crouchT = d.dip;
         h.noWeapon = false;

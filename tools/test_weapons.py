@@ -74,6 +74,12 @@ async def main():
             })()""")
             assert all(all(row[1:]) for row in optics),optics
             await assert_clean(pg,logs)
+        if MODE in ("logic","launcher"):
+            await ev("__begin(4); __sim(1.2); __P.pos.set(.2,.15,-3.6); __P.yaw=0; __P.pitch=.012")
+            reload=await out("RPG-7 / live round",(ROOT/"tools"/"launcher_probe.js").read_text(encoding="utf8"))
+            assert reload["wrist"]<.042 and reload["tip"]<.053 and reload["angle"]<.28,reload
+            assert reload["reach"]<.82 and reload["palm"]<.145,reload
+            await assert_clean(pg,logs)
         await ev("__begin(10)"); await ev("__sim(1.0)")
         await out("start", WS)
         if MODE == "logic":

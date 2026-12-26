@@ -1,5 +1,9 @@
 // North junction, 06:07. Coordinates are fixed to the switch. Unlike the
 // train chapter it is the rolling stock, not the terrain, that moves.
+import { WireBatch } from './wire-batch.js';
+import { bridgeLead, dressCrossing } from './north-crossing.js';
+import { dressJunction } from './north-landmarks.js';
+import { northernSnow } from './north-snow.js';
 import { THREE, G, V3, mulberry32, clamp, lerp, smooth, damp } from './core.js';
 import { Builder, TEX, canvasTex, mat4 } from './geom.js';
 import { M } from './mats.js';
@@ -44,7 +48,9 @@ function field(rng,b) {
   for(const [z0,z1] of [[-D,190],[-D-258,-D-90]]){
     const geo=new THREE.PlaneGeometry(620,z1-z0,120,Math.ceil((z1-z0)/4)).rotateX(-H).translate(0,0,(z1+z0)/2);
     const p=geo.attributes.position;
-    for(let i=0;i<p.count;i++)p.setY(i,railFloor(p.getX(i),p.getZ(i)));
+    // The last terrain vertex belongs to the rim. The floor function
+    // samples the riverbed exactly at either boundary of the gorge.
+    for(let i=0;i<p.count;i++)p.setY(i,railFloor(p.getX(i),clamp(p.getZ(i),z0+.01,z1-.01)));
     geo.computeVertexNormals();ground.add(geo,'bed',0xffffff,null,1/6);
   }
   ground.build(S.mats,S.root,{cast:false,recv:true});
@@ -63,8 +69,10 @@ function field(rng,b) {
     for(let z=-52;z<50;z+=4.2){
       if(side>0&&z>-34&&z<-22)continue;
       block(b,x,1,z,.14,2.02,.14,'wood');block(b,x,2.02,z,.19,.04,.18,'snow');
-      for(let j=0;j<4;j++)block(b,x+.09,.42+j*.37,z+2.1,.08,.23,4.28,'wood',0x988776);
-      block(b,x+.09,1.69,z+2.1,.125,.044,4.31,'snow');
+      // Meet at each post. Even a small overlap doubles all four faces of
+      // each joint, making differently weathered boards shimmer at range.
+      for(let j=0;j<4;j++)block(b,x+.09,.42+j*.37,z+2.1,.08,.23,4.2,'wood',0x988776);
+      block(b,x+.09,1.69,z+2.1,.125,.044,4.2,'snow');
       b.sphere(x-.39*side,.01,z,1.22,'snow',0xffffff,1+rng(),.25+.4*rng(),1+rng()*1.7,7);
     }
     S.boxes.push([x-.26,-1,-49,x+.26,2.3,48,'wood']);
@@ -94,7 +102,7 @@ function rails(b){
   const track=new Builder();
   for(const side of [-1,1]){
     const x=side*.76;
-    block(track,x,.124,-47,.09,.151,354,'steel',0x6e767f);
+    block(track,x,.124,-47,.09,.151,353.96,'steel',0x6e767f);
     block(track,x,.187,-47,.125,.053,354,'steel',0xadb4ba);
     block(track,x,.124,-388,.09,.151,148,'steel',steel);
     beam(track,[x,.142,11],[x-18.6,.142,-66],.11,.13,'steel',0x989e9e);
@@ -108,7 +116,9 @@ function rails(b){
     }
   }
   for(const [x,z] of [[0,-47],[-7.35,-19]]){
-    block(track,x,.012,z,3.62,.025,x===0?354:65,'gravel',0x969696,x===0?0:.237);
+    // Keep the branch below the main ballast at the junction. Its upper
+    // surface still clears the snow while both sets of sleepers remain proud.
+    block(track,x,x===0?.012:.002,z,3.62,.025,x===0?354:65,'gravel',0x969696,x===0?0:.237);
   }
   track.build(S.mats,S.root,{cast:false});
   const blade=new Builder();S.points=new THREE.Group();S.points.position.z=11;
@@ -133,8 +143,8 @@ function dispatcher(b){
       block(b,a,3.47,z,.24,.72,6,'wood');
     }
     for(const t of [-1,1]){
-      block(b,a,1.91,z+t*3.68,.32,3.84,.27,'wood',cream);
-      block(b,x,3.71,z+t*3.68,9.53,.21,.32,'pWhite');
+      block(b,a,1.93,z+t*3.68,.32,3.84,.27,'wood',cream);
+      if(side===1)block(b,x,3.71,z+t*3.68,9.53,.21,.32,'pWhite');
     }
     box(b,x+side*2.95,1.89,z+3.73,3.48,3.81,.2,'pGreen');
     block(b,x+side*1.22,1.9,z+3.87,.19,3.82,.24,'pWhite');
@@ -198,8 +208,8 @@ function switchHouse(b){
       const x=.76*side,z=.786*sign;
       cart.cyl(x,.463,z,.27,.27,.096,'dark',gunmetal,0,0,H,16);
       cart.cyl(x+side*.057,.463,z,.216,.216,.043,'steel',steel,0,0,H,12);
-      cart.cyl(x+side*.077,.463,z,.105,.105,.083,'pRed',0xffffff,0,0,H,12);
-      cart.cyl(x,.463,z,.042,.042,1.63,'steel',steel,0,0,H);
+      cart.cyl(x+side*.089,.463,z,.105,.105,.083,'pRed',0xffffff,0,0,H,12);
+      if(side===1)cart.cyl(0,.463,z,.042,.042,1.63,'steel',steel,0,0,H);
       block(cart,side*.964,.876,z,.11,.79,.126,'pGrey');
       block(cart,side*.82,1.4,sign*1.08,.083,1.22,.083,'pRust');
     }
@@ -253,6 +263,7 @@ function switchHouse(b){
   block(b,5.2,1.12,1.55,2.34,.138,.149,'pRed');
 }
 function overhead(b){
+  const wires=new WireBatch();
   for(let z=33;z>-D-332;z-=24){
     if(z<=-D&&z>=-D-90)continue;
     const x=13.2, y=8.37;
@@ -263,11 +274,16 @@ function overhead(b){
     beam(b,[x+1.38,y,z],[x,y-1.47,z],.09,.106);
     for(const dx of [-1.4,-.92,.92,1.4]){
       for(let k=0;k<3;k++)b.cyl(x+dx,y+.16+k*.12,z,.077,.11,.095,'pWhite');
-      if(z> -D-90 && z< -D+25)continue;
-      if(z> -D-285)cable(b,[[x+dx,8.82,z],[x+dx,7.56,z-12],[x+dx,8.82,z-24]],.016);
+      if(z>-D&&z-24<=-D){
+        bridgeLead(wires,x,z,dx,-D,1);
+        continue;
+      }
+      if(z<-D-90&&z+24>=-D-90)bridgeLead(wires,x,z,dx,-D-90,-1);
+      if(z> -D-285)wires.path([[x+dx,8.82,z],[x+dx,7.56,z-12],[x+dx,8.82,z-24]],.016,12);
     }
     if(z> -44)S.boxes.push([x-.141,-1,z-.148,x+.141,8,z+.146]);
   }
+  wires.build(S.root);
   const x=13.2,z=-26.52;
   box(b,x,.87,z,1.61,1.74,.64,'pGreen');
   block(b,x,1.791,z,1.77,.12,.75,'snow');
@@ -298,8 +314,10 @@ function build(){
   S.mats={...M,bed:W.mat.snow,red:lamp(0xff4312,4),green:lamp(0x81ffc3,3),live:lamp(0x66ffaa,2),
     warm:lamp(0xffb252,4.1),opal:lamp(0xf8f2d9,.7),lamp14:lamp(0xffffe4,7)};
   const b=new Builder();
-  field(mulberry32(1446),b);dispatcher(b);rails(b);overhead(b);switchHouse(b);b.build(S.mats,S.root);
-  const {grp,mid}=makeGorge(D);S.root.add(grp);S.span=mid;
+  field(mulberry32(1446),b);dispatcher(b);rails(b);overhead(b);switchHouse(b);
+  dressJunction(S,b); b.build(S.mats,S.root);
+  const {grp,mid}=makeGorge(D);S.root.add(grp);S.span=mid;S.gorge=grp;
+  S.crossingLamps=dressCrossing(grp,mid,D,railFloor);
   S.train=buildPassingTrain();S.root.add(S.train.group);
   const cabLamp=S.train.group.getObjectByProperty('isPointLight',true);
   if(cabLamp)S.cab={lamp:cabLamp,mount:cabLamp.parent,power:cabLamp.intensity};
@@ -314,6 +332,7 @@ function build(){
   S.air=hindMesh();S.root.add(S.air);
   S.headlight=light(0,2.36,110,0xffd9a2,0,19);
   S.fire=light(0,6,-D-14,0xff9c45,0,56);
+  northernSnow(S,'rail');
   G.scene.add(S.root);
 }
 
@@ -356,6 +375,9 @@ export function hideRail(){
 }
 export function animateRail(dt,n){
   S.t+=dt;S.trees.userData.refresh(G.camera.position.x,G.camera.position.z);
+  // Cull geometry beyond the haze while at the office. Warmup still sees
+  // the entire railway, including the trusses revealed by the camera cut.
+  S.gorge.visible=n.phase==='passing'||(D+G.camera.position.z-5)*W.fogDensity<2.37;
   const a=n.cart||0,d=5.14-a*14.6,x=-(11-d)*.24155;
   if(S.car.position.z!==d || S.car.position.x!==x){
     S.car.position.set(x,.023,d); syncBody(S.cartBody);
@@ -366,12 +388,15 @@ export function animateRail(dt,n){
   S.arm.rotation.x=damp(S.arm.rotation.x,n.isolated?H:0,2.6,dt);
   S.post.show(on,power&&(n.flash||n.phase==='passing'&&triples(n.elapsed))?1:0);
   S.mats.warm.color.set(power?0xffcb87:0x463925).multiplyScalar(power?3.7:.38);
+  S.lightSpill.value=power?1:0;
   S.deskLamp.intensity=power?18:0;S.canopy.intensity=power?23:0;
   const blink=n.blackout&&!n.isolated?1.4+Math.sin(S.t*6.7)*.97:0;
   S.failure.material.opacity=blink*.22;
   S.mats.live.color.set(power?0x61ffab:0xff3803).multiplyScalar(power?2:blink);
   if(n.phase==='passing')passage(dt,n);
   if(n.blackout)S.span.position.y=-31;
+  // The collapsing feeder span takes the bridge lamps with it.
+  S.crossingLamps.color.set(0xff8a32).multiplyScalar(power&&Math.abs(S.span.rotation.x)<.01?2.45:.07);
   if(n.blackout&&!n.isolated&&(S.crack-=dt)<0){
     S.crack=.41+1.36*Math.abs(Math.cos(S.t*1.35));
     FX.smoke(V3(13.16,1.73,-26.81),{vy:.64,size:.28,grow:2.91,life:2.2,alpha:.28,color:0x575b5e,wind:.23});

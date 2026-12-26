@@ -362,4 +362,6 @@ export function releaseRig(rig) {
   if(!rig)return;
   for(const w of rig.wheels.parent.children)w.dispose();
   rig.burnt?.forEach(m=>m.dispose());
+  for(const crack of rig.fractures||[]){crack.removeFromParent();crack.geometry.dispose();}
+  rig.fractures=null;
 }

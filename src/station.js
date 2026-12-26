@@ -153,7 +153,7 @@ export function buildStation() {
   for (const [cx, cz] of [[-8.07, -5.07], [8.07, -5.07], [-8.07, 5.07], [8.07, 5.07]]) {
     B.cyl(cx, 2.38, cz, 0.055, 0.055, 4.5, 'pGrey', 0x8a8e90, 0, 0, 0, 8);
     B.cyl(cx, 4.66, cz, 0.09, 0.06, 0.16, 'pGrey', 0x8a8e90, 0, 0, 0, 8);                         // hopper head
-    for (let y = 0.9; y < 4.4; y += 1.2) B.boxC(cx, y, cz, 0.14, 0.03, 0.14, 'steel', STL);
+    for (let y = 0.9; y < 4.4; y += 1.2) B.boxC(cx, y, cz, 0.14, 0.03, 0.16, 'steel', STL);
     B.cyl(cx + Math.sign(cx) * 0.08, 0.12, cz + Math.sign(cz) * 0.08, 0.055, 0.055, 0.22, 'pGrey', 0x8a8e90, Math.sign(cz) * 0.9, 0, -Math.sign(cx) * 0.9, 8); // shoe
   }
   for (const z of [-5.06, 5.06]) {
@@ -171,7 +171,7 @@ export function buildStation() {
     B.boxC(x, 3.3, -2.6, 0.05, 0.6, 0.9, 'steel', 0x4e5254, 0, 0, 0, 0.01);
     for (let i = 0; i < 6; i++) B.boxC(x + Math.sign(x) * 0.02, 3.08 + i * 0.09, -2.6, 0.03, 0.05, 0.84, 'pGrey', 0x6b7072, 0, 0, Math.sign(x) * 0.5);
   }
-  for (const [x0, z0, x1, z1] of [[-8.25, -5.25, 8.25, -4.9], [-8.25, 4.9, 8.25, 5.25], [-8.25, -4.9, -7.9, 4.9]]) B.box(x0, H + 0.85, z0, x1, H + 0.9, z1, 'steel', 0x6a6e70);
+  for (const [x0, z0, x1, z1] of [[-8.25, -5.25, 8.25, -4.9], [-8.25, 4.9, 8.25, 5.25], [-8.25, -4.9, -7.9, 4.9]]) B.box(x0, H + 0.82, z0, x1, H + 0.9, z1, 'steel', 0x6a6e70);
   for (const [x, z] of [[-6.2, 2.6], [5.6, 3.6], [-2.2, -3.9]]) { B.cyl(x, H + 0.6, z, 0.11, 0.11, 0.6, 'pGrey', 0x7d8183, 0, 0, 0, 10); B.cyl(x, H + 0.97, z, 0.22, 0.14, 0.12, 'pGrey', 0x7d8183, 0, 0, 0, 12); }
   // interior: consoles, racks, table, crates
   solid(-7.65, 0.15, -4.4, -6.3, 1.0, -0.3, 'steel', 0x6d7270, 'metal');

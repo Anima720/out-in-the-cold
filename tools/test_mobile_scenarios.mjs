@@ -114,6 +114,90 @@ try {
     clear();
   }
   console.log('PASS exposed cab occupants through glazing, low shots still hit metal');
+  // Damage the same Raider that rides in the cab. The first shot only
+  // wounds him. Losing a rear passenger must not change the vehicle path.
+  function roadTest(id,mode,hz=30) {
+    const truck=id.startsWith('truck'), obstacle=mode==='impact', live=mode==='wounded';
+    const step=1/hz, e=send(id,truck?5:3), occupant=e.pax[0], h=occupant.h;
+    const roll=()=>{
+      G.frame++; G.t+=step; G.real+=step; G.dt=step;
+      updateVehicles(step);
+      for (const r of e.pax) if(r.h.alive){
+        if(Object.hasOwn(r,'update'))r.update(step);
+        if(r.ride.st!=='done')r.h.update(step);
+      }
+    };
+    const ahead=(x,y,z)=>v(x,y,z).applyMatrix4(e.group.matrixWorld);
+    const shootCab=dmg=>{
+      const o=live ? ahead(-2.65,truck?2.51:1.73,truck?-2.47:-.29) : ahead(0,truck?2.4:1.56,-9);
+      const d=h.j[0].clone().addScaledVector(v(0,1,0),live?.051:0).sub(o).normalize(), hit=raycast(o,d,13);
+      assert.ok(hit?.ent===h&&hit.part==='head',id+' window shot');
+      const count=e.rig.fractures?.length||0;
+      const killed=hit.ent.hurt(dmg,d,hit.part,hit.joint,{bullet:true,point:hit.point});
+      assert.equal(e.rig.fractures?.length,count+1);
+      assert.ok(e.rig.fractures.at(-1).parent.material.name==='vehicle glass');
+      return killed;
+    };
+    for(let i=0;i<hz;i++)roll();
+    const hp=h.hp;
+    assert.ok(!shootCab(5)&&h.alive&&h.hp===hp-20&&!e.braking&&e.cabDriver===h);
+    if(live){
+      e.pax[1].h.hurt(160,v(0,0,-1),'head',0,{bullet:true});
+      assert.ok(!e.braking&&e.cabDriver===h);
+      const pane=e.rig.fractures[0], door=e.doors[0].g;
+      assert.ok(pane.parent.parent===door,'Side pane did not use the door hinge');
+      const at=()=>pane.localToWorld(v().fromBufferAttribute(pane.geometry.attributes.position,0));
+      const hinge=door.worldToLocal(at());
+      const stages=new Set();
+      for(let i=0;i<hz*36 && occupant.ride.st!=='done';i++){
+        roll();stages.add(occupant.ride.st);
+      }
+      assert.deepEqual([...stages],['ride','turn','jump','land','done']);
+      assert.equal(e.s,e.L);assert.ok(e.arrived&&!e.skid&&!e.cabDriver);
+      assert.ok(h.alive&&h.hp===hp-20&&!h.sit&&!h.noWeapon&&!h.noCrowd&&h.grounded);
+      assert.ok(G.enemies.includes(occupant)&&occupant.active&&!Object.hasOwn(occupant,'update'));
+      assert.ok(e.doors[0].snd&&Math.abs(door.rotation.y)>1);
+      assert.ok(door.worldToLocal(at()).distanceTo(hinge)<1e-5,'Glass mark drifted off the opening door');
+      // A subsequent fatal shot on foot must act only on this infantryman.
+      const end=e.pos.clone();h.hurt(300,v(0,0,1),'head',0,{bullet:true});roll();
+      assert.ok(!h.alive&&!e.braking&&!occupant.ride.belt&&e.pos.equals(end));
+      clear();assert.equal(e.rig.fractures,null);return;
+    }
+    const a=e.pos.clone(), angle=e.yaw, initial=e.v;
+    assert.ok(shootCab(36)&&!h.alive&&!e.cabDriver&&e.braking&&!e.dead);
+    if(obstacle){
+      const p=ahead(0,0,-8.5);
+      addBox(p.x-12,-9,p.z-.15,p.x+12,10,p.z+.15);
+    }
+    const n=e.pax.length;
+    let top=0,last=e.v;
+    for(let i=0;i<hz*4&&!e.arrived;i++){
+      const previous=e.pos.clone();
+      roll();
+      const movement=e.pos.distanceTo(previous);
+      assert.ok(movement<initial*step+.085&&e.v<=last+1e-6,id+' jumped or sped up');
+      last=e.v;top=Math.max(top,movement);
+    }
+    assert.ok(e.skid&&e.arrived&&!e.dead&&e.v===0&&top>.02);
+    assert.equal(e.skid.hit,obstacle);assert.ok(!travelBlocked(e));
+    const dist=e.pos.distanceTo(a),off=Math.abs((e.pos.x-a.x)*Math.cos(angle)-(e.pos.z-a.z)*Math.sin(angle));
+    if(obstacle)assert.ok(dist<5.3 && dist>2.9,id+' impact '+dist);
+    else assert.ok(dist>7 && dist<20 && off>1 && Math.abs(e.yaw-angle)>.25,id+' slide '+dist+'/'+off);
+    const b=e.pos.clone();
+    for(let i=0;i<hz*8;i++)roll();
+    assert.ok(b.equals(e.pos)&&e.pax.filter(r=>r.ride.st==='done'&&r.active&&r.h.alive&&!r.h.sit&&!r.h.noWeapon).length===n-1);
+    assert.ok(!occupant.active&&occupant.ride.belt&&!e.doors[0].snd&&e.s<e.L-40);
+    assert.ok(h.j[2].distanceTo(occupant.ride.ls.clone().applyMatrix4(e.group.matrixWorld))<.04);
+    clear();return [dist,off];
+  }
+  for(const id of ['truckW','truckE','suvW','suvE','suvNW']){
+    const low=roadTest(id,'skid'), high=roadTest(id,'skid',120);
+    assert.ok(low.every((a,i)=>Math.abs(a-high[i])<.21),id+' time step dependence '+low+' vs '+high);
+    roadTest(id,'wounded');
+    console.log('PASS',id,'skid, surviving driver exits armed, passenger death, 30/120Hz',low.map(x=>x.toFixed(2)));
+  }
+  roadTest('truckW','impact');
+  console.log('PASS out-of-control truck strikes a wall and unloads without snapping back');
   const stopped=send('suvE',0);
   addBox(125,-30,-14,126,30,22);
   advance(175,()=>updateVehicles(dt));

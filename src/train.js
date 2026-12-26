@@ -118,7 +118,7 @@ function bogie(b, zc, axles = 2) {
 function carChassis(b, c, color) {
   const L = c.z1 - c.z0, zc = (c.z0 + c.z1) / 2;
   b.boxC(0, 1.21, zc, 2.9, 0.3, L, 'dark', 0x2c2d2e); // top stays under the deck planks (avoids z-fighting)
-  b.boxC(0, 1.15, zc, 0.5, 0.3, L, 'dark', 0x252627);
+  b.boxC(0, 1.15, zc, 0.5, 0.3, L - 0.08, 'dark', 0x252627);
   for (const sx of [-1, 1]) b.boxC(sx * 1.5, 1.3, zc, 0.14, 0.34, L, 'paint', color);
   bogie(b, c.z0 + 2.3); bogie(b, c.z1 - 2.3);
   // couplers
@@ -134,7 +134,7 @@ function crate(b, x0, x1, z0, z1, h, tarp) {
   b.boxC(cx, y0 + h * 0.5, cz, w + 0.03, 0.08, d + 0.03, 'wood', 0xa88b62);
   if (tarp) {
     b.boxC(cx, y0 + h + 0.02, cz, w + 0.06, 0.06, d + 0.06, 'cloth', 0x4d5a45);
-    b.boxC(cx, y0 + h * 0.75, cz, w + 0.07, h * 0.5, d + 0.07, 'cloth', 0x4a5742);
+    b.boxC(cx, y0 + h * 0.75 - 0.009, cz, w + 0.07, h * 0.5, d + 0.07, 'cloth', 0x4a5742);
   }
   b.boxC(cx, y0 + h + (tarp ? 0.08 : 0.04), cz, w * 0.92, 0.07, d * 0.88, 'snow', SNOW);
   straps(b,cx,y0,cz,w,h,d,tarp);
@@ -180,7 +180,7 @@ function buildLoco(b, c) {
   }
   for (const z of [hz0 + 1.6, hz0 + 3.2]) { b.cyl(0, HT + 0.08, z, 0.62, 0.62, 0.08, 'dark', 0x1b1c1d, 0, 0, 0, 16); b.cyl(0, HT + 0.12, z, 0.5, 0.5, 0.03, 'snow', SNOW, 0, 0, 0, 14); }
   b.cyl(0.35, HT + 0.32, -61.2, 0.17, 0.2, 0.55, 'dark', 0x242424, 0, 0, 0, 8); // exhaust stack
-  b.boxC(0, HT + 0.03, -58.6, 1.2, 0.06, 1.2, 'dark', 0x3a3e3a); // hatch
+  b.boxC(0, HT + 0.065, -58.6, 1.2, 0.06, 1.2, 'dark', 0x3a3e3a); // hatch
   // ---- cab shell: wall pieces around the window and door openings, green outside, pale lining inside
   const IN = 0x8fa79a;
   const wp = (x0, x1, y0, y1, z0_, z1_, ix, iz) => {
@@ -221,7 +221,7 @@ function buildLoco(b, c) {
   b.boxC((d0 + d1) / 2, F - 0.01, rz + 0.06, d1 - d0, 0.04, 0.2, 'steel', 0x6a6d70);                   // sill plate
   b.boxC((-W2 + d0) / 2, 2.05, rb + 0.006, d0 + W2, 0.22, 0.02, 'paint', red); b.boxC((d1 + W2) / 2, 2.05, rb + 0.006, W2 - d1, 0.22, 0.02, 'paint', red);
   b.boxC((rw0 + rw1) / 2, ry0 - 0.02, rb + 0.04, rw1 - rw0 + 0.1, 0.05, 0.1, 'snow', SNOW);
-  for (const x of [d0 - 0.025, d1 + 0.025]) b.boxC(x, (F + dTop) / 2, rz, 0.05, dTop - F, 0.1, 'dark', 0x2b2f2b); // door jambs
+  for (const x of [d0 - 0.025, d1 + 0.025]) b.boxC(x, (F + dTop) / 2, rz, 0.064, dTop - F, 0.1, 'dark', 0x2b2f2b); // door jambs
   // roof
   b.boxC(0, R + 0.07, cz, W2 * 2 + 0.06, 0.14, z1 - z0 + 0.12, 'paint', 0x3c4d38);
   b.boxC(0, R + 0.17, cz, W2 * 2 - 0.2, 0.08, z1 - z0 - 0.1, 'snow', SNOW);
@@ -231,8 +231,10 @@ function buildLoco(b, c) {
   b.cyl(0.6, R + 0.55, -53.0, 0.012, 0.012, 0.9, 'dark', 0x222222, 0, 0, 0, 4);                         // radio whip
   // ---- interior: floor, driver's desk (right), assistant's desk (left), seats, cabinet, lamp
   b.boxC(0, F - 0.005, cz, W2 * 2 - 0.15, 0.01, z1 - z0 - 0.1, 'cabin', 0x2c2e2c);
-  b.boxC(0, (DECK + F) / 2, cz, W2 * 2 - 0.1, F - DECK, z1 - z0 - 0.1, 'dark', dk);
-  const dz0 = z0 + 0.07, dzF = -55.5, dTopY = F + 0.9;
+  // Recess the metal support below the finished floor and the desks a
+  // little into the lining. The walking plane remains exactly at F.
+  b.boxC(0, (DECK + F - 0.01) / 2, cz, W2 * 2 - 0.1, F - DECK - 0.01, z1 - z0 - 0.1, 'dark', dk);
+  const dz0 = z0 + 0.06, dzF = -55.5, dTopY = F + 0.9;
   b.boxC((0.12 + 1.41) / 2, (F + dTopY) / 2, (dz0 + dzF) / 2, 1.29, dTopY - F, dzF - dz0, 'cabin', 0x5d7466);  // driver desk body
   b.boxC((0.12 + 1.41) / 2, dTopY + 0.015, (dz0 + dzF) / 2 + 0.05, 1.31, 0.03, dzF - dz0 + 0.04, 'cabin', 0x2a2c2b); // desk top
   b.boxC((0.12 + 1.41) / 2, dTopY + 0.17, -55.92, 1.29, 0.36, 0.06, 'cabin', 0x2f3833, -0.6, 0, 0);       // sloped instrument panel
@@ -327,12 +329,12 @@ function buildGondola(b, c) {
   }
   for (const ez of [c.z0 + 0.06, c.z1 - 0.06]) for (const sx of [-1, 1]) {
     const x0 = sx * 0.62, x1 = sx * 1.45;
-    b.boxC((x0 + x1) / 2, (DECK + WALL) / 2, ez, Math.abs(x1 - x0), WALL - DECK, 0.12, 'paint', rust);
+    b.boxC((x0 + x1) / 2, (DECK + WALL + 0.024) / 2, ez, Math.abs(x1 - x0), WALL - DECK - 0.024, 0.12, 'paint', rust);
     b.boxC((x0 + x1) / 2, WALL + 0.05, ez, Math.abs(x1 - x0), 0.06, 0.16, 'snow', SNOW);
     addBox(Math.min(x0, x1), DECK, ez - 0.06, Math.max(x0, x1), WALL, ez + 0.06, 'metal');
   }
   // ore fill
-  b.boxC(0, (DECK + ORE) / 2, zc, 2.84, ORE - DECK, L - 0.24, 'ore', 0x8a8580);
+  b.boxC(0, (DECK + 0.03 + ORE) / 2, zc, 2.84, ORE - DECK - 0.03, L - 0.24, 'ore', 0x8a8580);
   addBox(-1.42, DECK, c.z0 + 0.12, 1.42, ORE, c.z1 - 0.12, 'ore');
   loadedOre(b,c,ORE);
   for (const [x,z] of c.heaps) {

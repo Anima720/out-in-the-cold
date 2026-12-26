@@ -1,11 +1,14 @@
 // Switch 14. The four landmarks carry their own collision data and working fittings.
 // +Z is the south approach. This yard has its own coordinate frame, separate from the moving train.
+import { WireBatch } from './wire-batch.js';
+import { dressYard } from './north-landmarks.js';
+import { northernSnow } from './north-snow.js';
 import { THREE, G, mulberry32, clamp, damp } from './core.js';
 import { Builder, TEX } from './geom.js';
 import { M } from './mats.js';
 import { attachBody, detachBody } from './mobile-collision.js';
 import { rescueTruck } from './rescue-truck.js';
-import { beam, block, cable, sign } from './industry.js';
+import { beam, block, sign } from './industry.js';
 import { W } from './world.js';
 import { addBox } from './physics.js';
 import { treeMeshes } from './trees.js';
@@ -90,15 +93,15 @@ function shed(b,x,z,width,key,title,sub,hasDoor) {
   for(const a of [-1,1]) {
     solid(b,x+w*a,2.15,z-3.2,.25,h,6.5,key);
     solid(b,x+(w+1)*.5*a,2.15,z,w-1,h,.28,key);
-    for(let j=1.25;j<w;j+=.56)block(b,x+j*a,2.15,z+.17,.052,h,.086,'steel',steel);
-    for(const j of [0,2.2,4.4,6.3])block(b,x+(w+.13)*a,2.15,z-j,.12,h,.21,'steel',steel);
+    for(let j=1.25;j<w;j+=.56)block(b,x+j*a,2.15,z+.17,.052,h-.04,.086,'steel',steel);
+    for(const j of [0,2.2,4.4,6.3])block(b,x+(w+.13)*a,2.15,z-j,.12,h-.04,.21,'steel',steel);
     const wx=x+a*(w*.58+.56);
     block(b,wx,2.41,z+.22,2.52,1.69,.11,'steel',black);
     for(const i of [-1,0,1]) for(const j of [-1,1])
       block(b,wx+.778*i,2.41+.369*j,z+.285,.722,.678,.033,'window',j===-1?0xe9d7c2:0xfff9ea);
     block(b,wx,1.54,z+.29,2.74,.144,.31,'snow');
     block(b,x+a*1.08,1.41,z+.195,.15,2.82,.22,'steel',black);
-    block(b,x+a*w,.25,z-3.2,.44,.56,6.65,'concrete');
+    block(b,x+a*w,.23,z-3.2,.44,.60,6.65,'concrete');
   }
   solid(b,x,2.2,z-6.4,width,4.4,.32,'concrete');
   solid(b,x,3.5,z,2,1.58,.28,key);
@@ -145,7 +148,7 @@ function shed(b,x,z,width,key,title,sub,hasDoor) {
     block(vb,0,0,.7,1.62,.134,1.42,'pGrey');
     for(let i=-3;i<=3;i++)block(vb,.22*i,.086,.7,.07,.044,1.31,'steel',black);
     vb.build(S.mats,vent);
-    block(b,x-2.71,.017,z+2.35,1.62,.03,1.45,'dark',0x07090c);
+    block(b,x-2.71,.017,z+2.35,1.58,.03,1.45,'dark',0x07090c);
     for(const a of [-1,1]){
       block(b,9.29+.827*a,.047,-17.815,.078,.122,1.56,'pGrey');
       block(b,9.29,.047,-17.815+.73*a,1.64,.105,.08,'steel',0xa59978);
@@ -255,11 +258,12 @@ function build(){
   shed(b,12,-20.2,10.7,'pRust','НАСОСНАЯ','АВАРИЙНЫЙ СБРОС',false);
   switchBox(b,3.4,2.92,'power');switchBox(b,6.6,-28.49,'fuse');
   rescueVan(b,.8,-43.5);
+  const wires=new WireBatch();
   const lamps=[[-4,8,1],[-4,-3,-1],[6,-15,1],[-5,-25,1],[6,-39,-1]];
   for(const [x,z,d] of lamps)lamp(b,x,z,d);
   for(let i=1;i<lamps.length;i++){
     const [x,z]=lamps[i-1], [xx,zz]=lamps[i];
-    cable(b,[[x,5.71,z],[(x+xx)/2,4.63,(z+zz)/2],[xx,5.71,zz]],.021);
+    wires.path([[x,5.71,z],[(x+xx)/2,4.63,(z+zz)/2],[xx,5.71,zz]],.021,14);
   }
   // Water main running from the pump across the track. A breach marks the trapped technician.
   for(const z of [-15.5,-16.3]){
@@ -283,10 +287,9 @@ function build(){
   for (const a of [-1,1]) {
     const x=22*a;
     solid(b,x,.63,-15,.46,1.51,70,'concrete');
-    for(let z=-50;z<=20;z+=5) {
-      block(b,x,1.14,z,.17,2.79,.17,'steel',steel);
-      for(let i=0;i<3;i++)block(b,x,1.58+i*.34,z,.027,.026,5.2,'steel',black);
-    }
+    for(let z=-50;z<=20;z+=5)block(b,x,1.14,z,.17,2.79,.17,'steel',steel);
+    for(let i=0;i<3;i++)
+      wires.path(Array.from({length:15},(_,j)=>[x,1.58+i*.34,-50+j*5]),.014);
     for(const z of [-50,20]) solid(b,a*11.7,1.2,z,20.7,2.6,.27,'pGreen');
   }
   for (const z of [-52,21]) S.boxes.push([-27,-2,z-.09,27,9,z+.09,'metal','inv']);
@@ -311,11 +314,13 @@ function build(){
     b.cyl(x,y,z,.21,.25,.16,'brake',0xffffff);
     haze(x,y+.22,z,0xff2816,2,.78);
   }
-  b.build(S.mats,S.root);
+  wires.build(S.root);
+  dressYard(b); b.build(S.mats,S.root);
   S.a=point(-8.9,2.48,-3.82,0xffa059,55,12);
   S.b=point(10.8,3,-17.95,0xff9449,42,13);
   S.c=point(1.45,3.32,-41.55,0x699aff,38,16);
   S.d=point(2.2,2.74,5.33,0xffa967,38,11);
+  northernSnow(S,'yard',lamps);
   G.scene.add(S.root);
 }
 export function showNorth() {

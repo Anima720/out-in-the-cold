@@ -78,7 +78,7 @@ function pipe(b,path,r,c,elbow=.55,key='alloy'){
     if(a.distanceToSquared(to)>.0001)stem(b,a,to,r,c,key,s);
     if(j>1&&a.distanceToSquared(to)>.1) {
       const u=to.clone().sub(a).normalize(),width=Math.min(.11,r*.49);
-      stem(b,a,a.clone().addScaledVector(u,width),r*1.16,iron,'trim',s);
+      stem(b,a.clone().addScaledVector(u,-.012),a.clone().addScaledVector(u,width),r*1.16,iron,'trim',s);
     }
     a=next;
   }
@@ -514,7 +514,7 @@ function turbine(b,x,i){
       rod(p,0,0,.759,.215,.055,brass,'trim','z',18);
       bolts(p,0,0,.792,.18,6,iron,.026);
       plaque(p,6+i,0,-1.82,.911,1.21,.418);
-      plaque(p,24,0,-2.055,.911,3.68,.093);
+      plaque(p,24,0,-2.087,.911,3.68,.093);
       // Inspection lamp hung over the bearing face, on a bent steel stem.
       const ox=i===0?-1.61:1.61,bulb=i===0?0xffc67a:0x8bd5ed;
       pipe(p,[[ox,-1.47,.534],[ox,.097,.534],[ox,.097,1.17]],.045,iron,.179,'trim');

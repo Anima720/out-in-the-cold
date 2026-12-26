@@ -91,11 +91,15 @@ function heatShield(b,x){
 
 export function grenadeTube(VM,g,x,sy,mz){
   const R=workshop(VM),b=new Builder(),m=mat4(x,0,0);
-  turned(b,[[mz,.0177],[mz,.0235,F.parker],[mz+.001,.0244],[mz+.016,.0244],[mz+.018,.0212],
+  // Moving tail bands have a radius of 20.3 mm. Keep the inside liner
+  // clear of the bands throughout the visible feed, including its last frame.
+  turned(b,[[mz,.0207],[mz,.0235,F.parker],[mz+.001,.0244],[mz+.016,.0244],[mz+.018,.0212],
     [-.307,.0212],[-.297,.0224],[-.284,.0224],[-.28,.021],[-.144,.021],[-.14,.022],
     [.131,.022],[.133,.021],[.248,.021],[.257,.022],[.275,.023],[.31,.026],[.345,.033],
     [.4,.048],[.421,.052],[.429,.052],[.433,.049,F.parker],[.433,.045,F.iron],
-    [.401,.042,F.dark],[.338,.025,F.shadow],[.307,.018,F.black],[mz,.0177,F.black]],blue,A,m,30);
+    [.401,.042,F.dark],[.338,.025,F.shadow],[.307,.0207,F.black],[mz,.0207,F.black]],blue,A,m,30);
+  band(b,mz+.003,.0022,.0242,.02472,F.iron,A,m,32);
+  band(b,mz+.012,.0016,.0243,.02462,F.graphite,A,m,32);
   for(const z of [-.457,-.272,-.2,.179,.273])band(b,z,.012,.0208,.0245,F.iron,A,m,22);
   band(b,-.472,.0036,.0206,.0237,F.grey,C,m,20);
   band(b,.416,.009,.049,.0534,F.iron,A,m,28);

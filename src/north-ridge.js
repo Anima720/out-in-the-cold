@@ -1,6 +1,7 @@
 // North Line · the rescue circuit above the washed-out viaduct.
 // s is distance north (-Z), x is east. Station positions are at the controls,
 // except for start (feet) and dish (the focus of the distant reflector).
+import { northernSnow } from './north-snow.js';
 import { THREE, G, V3, clamp, smooth, lerp, mulberry32 } from './core.js';
 import { Builder, mat4, canvasTex, TEX } from './geom.js';
 import { M } from './mats.js';
@@ -382,12 +383,12 @@ function viaduct(b){
     const len=d-a,k=drop/len,fy=s=>y-k*(s-a);
     const angle=-Math.atan(k);
     panel(b,x,y-drop*.5,-(a+d)*.5,9.2,1.16,Math.hypot(len,drop),dark,angle);
-    cap(b,x,y+.77-drop*.5,-(a+d)*.5,9.25,.47,Math.hypot(len,drop),angle);
+    cap(b,x,y+.77-drop*.5,-(a+d)*.5,9.25,.47,Math.hypot(len,drop)+.08,angle);
     const n=Math.round(Math.abs(len)/6);
     for(const sign of sides){
       const xx=x+4.15*sign;
       strut(b,[xx,y+7.24,-a],[xx,y+7.24-drop,-d],.51,rust,.54);
-      strut(b,[xx,y-.9,-a],[xx,y-.9-drop,-d],.72,oxide,.94);
+      strut(b,[xx,y-.9,-a-.04],[xx,y-.9-drop,-d+.04],.72,oxide,.94);
       strut(b,[x+.85*sign,y+1.1,-a],[x+.85*sign,y+1.1-drop,-d],.18,ink);
       for(let j=0;j<=n;j++){
         const s=lerp(a,d,j/n),py=fy(s);
@@ -1039,7 +1040,7 @@ function relayHouse(b,x,y,z){
   panel(b,x,y+1.46,z,w,2.77,d,green);
   for(const a of sides){
     for(const k of sides)panel(b,x+a*w/2,y+1.42,z+k*d/2,.154,2.91,.151,slate);
-    panel(b,x+a*w/2,y+.32,z,.098,.37,d,oxide);
+    panel(b,x+a*w/2,y+.32,z,.098,.37,d-.12,oxide);
     const rx=a*.34;
     panel(b,x,y+3.19,z+a*.99,w+.58,.176,2.24,slate,rx);
     cap(b,x,y+3.31,z+a*.99,w+.7,.18,2.35,rx);
@@ -1544,6 +1545,7 @@ function build(){
   survey(b,RIDGE.surveyA,0);survey(b,RIDGE.surveyB,1);
   relay(b);RIDGE.beacons.forEach((p,i)=>beacon(b,p,i));summit(b);complete(b);
   rescueTruck();const fallen=new Builder();washout(fallen);approach(fallen);detail(fallen,3,82);
+  northernSnow(S,'ridge');
   S.key=new THREE.PointLight(0x4e8dff,24,9.7,1.9);S.key.position.set(-1.18,3.34,-.87);S.root.add(S.key);
   S.fill=new THREE.PointLight(0xffb570,21,8.8,1.83);S.fill.position.set(-2.94,2.1,-1.41);S.root.add(S.fill);
 }

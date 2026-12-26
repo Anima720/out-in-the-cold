@@ -1,5 +1,6 @@
 // Each weapon has one visible hand per side. Magazines, covers and rounds
 // supply contact frames and fingertip poses, never another visible arm.
+import { ROUND } from './launcher-motion.js';
 import { THREE, V3, clamp, smooth } from './core.js';
 
 const rigs = new WeakMap();
@@ -133,9 +134,10 @@ function workingHand(r,cam,m,w,u){
   }
   if(m.rk){
     const grip=m.rk.hand;
-    if(u<.13)return reach(r,cam,null,grip,u/.13,-.068,-.051,.102);
-    if(u<.736)return stay(r,cam,grip,ramp(u,.704,.744)*.78);
-    if(u<.886)return reach(r,cam,grip,null,(u-.736)/.15,-.101,-.04,.024,.78*ramp(.736,.704,.744));
+    const {reach:take,release,clear,home}=ROUND;
+    if(u<take)return reach(r,cam,null,grip,u/take,-.115,-.088,.076);
+    if(u<clear)return stay(r,cam,grip,.87*ramp(u,release,clear));
+    if(u<home)return reach(r,cam,grip,null,(u-clear)/(home-clear),-.101,-.091,.027,.87);
     return stay(r,cam);
   }
   if(!rl)return stay(r,cam);

@@ -2,7 +2,8 @@
 // their seated pose and the transition down to the snow are scripted.
 import { G, THREE, V3, lerp, smooth } from './core.js';
 import { J } from './humans.js';
-import { H, seated, driveSeat } from './motor-kit.js';
+import { H, seated } from './motor-kit.js';
+import { driveCab, turnDriver, settleDriver } from './driver-motion.js';
 
 const inverse=new THREE.Matrix4(),p=V3(),q=V3(),axis=V3(1,0,0);
 export function board(v,r) {
@@ -31,6 +32,7 @@ export function board(v,r) {
 export function holdCasualty(r,m) {
   const h=r.h,d=r.ride;
   if(!d.belt||h.removed||!h.rag)return;
+  if(d.drv)return settleDriver(h,d,m);
   const u=smooth((G.t-d.fell)/.42);
   const anchor=d.belt[J.P];
   axis.set(Math.cos(d.ly),0,-Math.sin(d.ly));
@@ -48,8 +50,8 @@ export function poseRoadPassenger(v,r,m) {
   const {ride:d,h}=r,{ls:o}=d,s=h.sit;
   // Passengers brace at the dash or on their thighs. The men in the bed
   // keep their rifles. Align both feet with the floor rather than world Y.
-  if(d.drv)driveSeat(v.rig,h,o.x,o.y,o.z);
-  else {
+  if(d.drv)return driveCab(v,h,d,m);
+  {
     const cs=Math.cos(d.ly),sn=Math.sin(d.ly);
     s.forward.set(-sn,0,-cs).transformDirection(m);s.up.set(0,1,0).transformDirection(m);
     const dz=v.kind==='suv' ? .356 : .434;
@@ -61,12 +63,17 @@ export function poseRoadPassenger(v,r,m) {
     }
   }
   const glance=.094*Math.sin(.996*G.t+d.ord*2.276)+.046*Math.cos(2.138*G.t+d.ord);
-  const ahead=d.drv?v.rig.steer*.764:Math.cos(.73*G.t+d.ord)*.238;
+  // Brace against the vehicle's roll without making the whole squad move in sync.
+  const sway=Math.sin(G.t*2.16+d.ord*1.84);
+  s.lean=.037+.023*sway+.065*v.rig.steer*Math.sin(d.ly);
+  if(h.grips)s.barR.addScaledVector(s.up,.012*sway);
+  const ahead=Math.cos(.73*G.t+d.ord)*.238;
   const look=h.yaw+ahead+glance;
   h.aim.set(-Math.sin(look),-.027+.047*Math.cos(2.09*G.t+d.ord),-Math.cos(look)).normalize();
 }
 
 export function turnInSeat(v,h,d,m,t) {
+  if(d.drv)return turnDriver(v,h,d,m,t);
   const truck=v.kind==='truck',duration=truck ? .51 : .393;
   const u=smooth(t/duration),a=-d.sx*H*u,s=h.sit,o=d.ls;
   const x=lerp(o.x,d.sx*(truck ? .931 : .758),u),z=o.z+u*.055;
