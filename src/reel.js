@@ -29,7 +29,7 @@ const pages=[
   [71,'span','SCORE　 /　FIELD RECORDINGS','音乐与声音',['Beneath the White Sky　　Gemini','矿区电报与救援动机　　OpenAI','枪械与环境实录　　CC0']],
   [81.3,'gulf','END TITLE THEME','Opening Credits',['Hans Zimmer　 /　Lorne Balfe','《使命召唤：现代战争 2》原声']],
   [91.7,'desk','CRAFT　 /　TECHNOLOGY','技术与素材',['three.js　　wquguru / fable52-fps-repro','Microsoft Rocketbox　　WebXR Hand Input','Poly Haven　　ambientCG']],
-  [101.8,'flight','SPECIAL THANKS','特别感谢',['Infinity Ward　　Sledgehammer Games','Raven Software','以及所有在 2011 年冬天打通','「Down the Rabbit Hole」的玩家']],
+  [101.8,'lanterns','SPECIAL THANKS','特别感谢',['Infinity Ward　　Sledgehammer Games','Raven Software','以及所有在 2011 年冬天打通','「Down the Rabbit Hole」的玩家']],
   [112.9,'lamps','END OF TRANSMISSION','致谢',['本作为粉丝自制、非商业、非官方作品。','《使命召唤》及相关角色版权归 Activision 所有。']],
   [122.2,'vigil','METAL 0-1','完毕。',[]],
 ];
@@ -94,8 +94,12 @@ export function updateReel(t,start,length,replay){
   let row,u,d,id;
   if(roll){
     row=pages[i];u=elapsed-row[0];d=(pages[i+1]?.[0]??length)-row[0];id=i;
-    if(i===11&&read('northLast')==='1')row=[row[0],'vigil',...row.slice(2)];
-    if(i===12&&read('northLast')!=='1')row=[row[0],'relay',...row.slice(2)];
+    // The pump gallery and Kolya's ticket belong only to a completed rescue.
+    const last=read('northLast');
+    if(i===6&&last==='2')row=[row[0],'descent',...row.slice(2)];
+    if(i===11&&last==='1')row=[row[0],'vigil',...row.slice(2)];
+    if(i===11&&last==='2')row=[row[0],'extract',...row.slice(2)];
+    if(i===12&&last!=='1')row=[row[0],'relay',...row.slice(2)];
     if(pages[i+1]&&u>1)preload(pages[i+1][1]);
   }else{
     const [a,z,key,title,line]=captions[i];

@@ -60,6 +60,11 @@ def main():
             frame(pg)
             pg.screenshot(path=str(SHOTS/('north_test_'+name+'.png')))
 
+        def still(name):
+            pg.wait_for_function("""art=>{const e=document.querySelector('.north-still');
+                return e&&!e.hidden&&e.dataset.art===art&&e.querySelector('img')?.naturalWidth>=1000&&__G.stillFrame}""",arg=name)
+            snap(name)
+
         def summit(both, guided=False):
             phase('surveyA')
             assert ev("__G.north.guided") == guided
@@ -90,6 +95,9 @@ def main():
             phase('message')
             ev('__sim(15,1/30)')
             phase('crossing')
+            still('lanterns')
+            ev('__sim(6.8,1/30)' if both else 'nextCard()')
+            still('flight')
             ev('nextCard()')
             assert ev("__G.state==='end' && localStorage.tiema_ck==='5'")
             assert ev('localStorage.tiema_northLast')==('2' if both else '1')
@@ -154,7 +162,9 @@ def main():
         ev("""walkTo(-5.77,-3.1);walkTo(-2.94,-3.37);walkTo(-3,-13);walkTo(2,-13.65);
             walkTo(2,-26.6);walkTo(6.61,-26.63);f(1.18)""")
         phase('hatch')
-        ev('__sim(.55);f();nextCard()')
+        ev('__sim(.55);f()')
+        still('descent')
+        ev('nextCard()')
         phase('intake')
         ev('walkTo(0,-17.5);waitForPressure()')
         phase('bypass')
@@ -175,7 +185,9 @@ def main():
         ev("__sim(3.4)")
         phase('escort')
         ev("""walkTo(9,-15);walkTo(7.6,-16.52);walkTo(2,-19);walkTo(1,-24);
-            walkTo(.21,-30);walkTo(.52,-40.4);__sim(13,1/30);f(1.36);nextCard()""")
+            walkTo(.21,-30);walkTo(.52,-40.4);__sim(13,1/30);f(1.36)""")
+        still('extract')
+        ev('nextCard()')
         summit(True)
         print('PASS both outcomes and preserved campaign save',flush=True)
         pg.locator('[data-a=menu]').click()

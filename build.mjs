@@ -14,7 +14,7 @@ const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const cover = fs.readFileSync('assets/art/threshold.webp').toString('base64');
 const lobby = fs.readFileSync('src/lobby.css', 'utf8').replace('/*COVER*/', () => cover)
   + '\n' + fs.readFileSync('src/reel.css','utf8') + '\n' + fs.readFileSync('src/north.css','utf8');
-const stills=Object.fromEntries(['span','desk','relay','gulf','flight','vigil','lamps'].map(key=>
+const stills=Object.fromEntries(['span','desk','relay','gulf','flight','vigil','lamps','descent','extract','lanterns'].map(key=>
   [key,fs.readFileSync(`assets/art/epilogue/${key}.webp`).toString('base64')]));
 const tpl = fs.readFileSync('template.html', 'utf8').replace('/*LOBBY*/', () => lobby);
 const vo = {};

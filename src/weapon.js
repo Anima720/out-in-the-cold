@@ -78,12 +78,14 @@ function reloadRig(m, lw, opts = {}) {
   const mp = src.userData.prims ? src.userData.prims.map((q) => q.box ? { box: [[q.box[0][0] + src.position.x, q.box[0][1] + src.position.y, q.box[0][2] + src.position.z], q.box[1], q.box[2]] }
     : q.cyl ? { cyl: [[q.cyl[0][0] + src.position.x, q.cyl[0][1] + src.position.y, q.cyl[0][2] + src.position.z], q.cyl[1], q.cyl[2], q.cyl[3]] } : q) : [{ box: [mc.toArray(), mh.toArray(), [0, 0, 0]] }];
   const PY = THREE.MathUtils.lerp(box.max.y, box.min.y, opts.gy ?? 0.55);
-  let PZ = mc.z, bd = 1e9;
-  for (const q of mp) if (q.box && q.box[1][2] > 0.01 && q.box[1][1] > 0.01) { const d = Math.abs(q.box[0][1] - PY); if (d < bd) { bd = d; PZ = q.box[0][2]; } }
+  let PZ = mc.z, rear = mc.z + mh.z, right = mc.x + mh.x, bd = 1e9;
+  for (const q of mp) if (q.box && q.box[1][2] > 0.01 && q.box[1][1] > 0.01) { const d = Math.abs(q.box[0][1] - PY); if (d < bd) {
+    bd = d; PZ = q.box[0][2]; rear = PZ + q.box[1][2]; right = q.box[0][0] + q.box[1][0];
+  } }
   const PC = [box.min.x - 0.0015, PY, PZ + 0.004];
   hand(b, { side: 'L', tag: 'magHand', grip: mp, palm: PC, fwd: f.toArray(), up: u.toArray(),
     curl: [[1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9], [1.6, 1.7, 0.9]], spread: -0.4,
-    thumb:{path:[[-.009,PY+.024,PZ+mh.z+.018],[.018,PY+.017,PZ+mh.z+.012],[mh.x+.014,PY+.011,PZ+mh.z-.001]]},
+    thumb:{path:[[-.013,PY+.028,rear+.020],[.017,PY+.016,rear+.010],[right+.016,PY+.009,rear-.008]]},
     // The PKM box has a flat side and an overhanging lid. Keep the thumb below the lid.
     ...(opts.bolt==='belt'?{palm:[-.003,-.129,-.036],fwd:[.20,-.02,-1],up:[-1,-.11,-.2],
       thumb:{path:[[-.012,-.077,-.013],[-.007,-.050,-.043],[-.003,-.061,-.060]]}}:{}),

@@ -174,7 +174,13 @@ export function summitStep(n,dt){
       }break;
     }
     case 'message':
-      if((!n.lines.length&&n.subtitle<=.1)||hit('Space'))transition('flight','断桥当夜　/　搜救航线','第三盏灯','直升机越过北坡最后一盏灯。东站屋顶传来一个微弱的信号。飞行员压低了机头。','end',8.1);
+      if((!n.lines.length&&n.subtitle<=.1)||hit('Space')){
+        transition('lanterns','08:17　/　北坡旧航路','三盏灯',
+          '维克托沿来路走回去。他把挡风板又钉紧了一点。雪会盖住脚印，灯得一直亮到晚上。',[
+            'flight','断桥当夜　/　搜救航线','东站',
+            '「看见第三盏了。转向东站。」\n机头越过山口。耳机里，那个微弱的呼号又响了一次。','end',7.2
+          ],6.7);
+      }
       break;
   }
 }

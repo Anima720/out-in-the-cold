@@ -85,11 +85,13 @@ def main():
         pg.wait_for_timeout(480)
         expect('__captured()||__released()')
         if ev('__G.paused'):resume()
-        if ev('!!document.fullscreenElement'):
-            pg.keyboard.press('F11')
-            pg.wait_for_timeout(480)
-            expect('__captured()||__released()')
-            if ev('__G.paused'):resume()
+        expect('document.fullscreenElement===document.documentElement')
+        pg.keyboard.press('F11')
+        expect('!document.fullscreenElement')
+        pg.wait_for_timeout(480)
+        expect('__captured()||__released()')
+        if ev('__G.paused'):resume()
+        assert ev("__events.filter(e=>e[0]==='fullscreenchange').length===2")
         assert ev('__captured()')
         # Control remains with the user after an intentional unlock.
         pg.keyboard.press('Escape');expect('__released()')

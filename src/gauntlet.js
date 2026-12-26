@@ -268,8 +268,8 @@ function guardLayout(surface) {
   return { anchors, idx, reflected };
 }
 
-export function addGlove(b, base, frame, mirror, key, H, S) {
-  const g = gloveShell(H,S,coords,mirror,tagDX,tagDY);
+export function addGlove(b, base, frame, mirror, key, H, S, prims, gripDist) {
+  const g = gloveShell(H,S,coords,mirror,tagDX,tagDY,prims,gripDist);
   const { anchors, idx, reflected } = layouts[mirror?1:0] ||= guardLayout(g);
   const p = g.attributes.position.array, n = g.attributes.normal.array;
   const pos = new Float32Array(anchors.length * 3), color = new Float32Array(pos.length);

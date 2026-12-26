@@ -23,7 +23,7 @@ import { startLine,lineStep } from './north-line.js';
 import { startYard,yardStep } from './north-yard.js';
 import { startGallery,galleryStep } from './north-gallery.js';
 import { startSummit,summitStep } from './north-summit.js';
-import { dialogue, hush, panel, prompt, remember } from './north-action.js';
+import { dialogue, hush, panel, prompt, remember, transition } from './north-action.js';
 import { startShift,clearShift,slide,dial,updateShift } from './north-ui.js';
 import { leaveWork } from './north-tools.js';
 import { countSignals } from './signals.js';
@@ -183,7 +183,9 @@ function updateNorth(dt){
   if(n.transition){
     if(n.elapsed>=n.transition.seconds||n.elapsed>.38&&hit('Space')){
       const next=n.transition.next;
-      if(next==='end')ending(n);else enter(next);
+      if(Array.isArray(next))transition(...next);
+      else if(next==='end')ending(n);
+      else enter(next);
     }
     return;
   }

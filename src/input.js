@@ -3,7 +3,7 @@ import { G } from './core.js';
 export const input = {
   down: new Set(), pressed: new Set(),
   mdx: 0, mdy: 0, lmb: false, rmb: false, lmbPressed: false, wheel: 0,
-  locked: false, lockFailed: false, waiting: false, keyLook: false,
+  locked: false, lockFailed: false, waiting: false, keyLook: false, fsT: 0,
   mx: 0.5, my: 0.5, sens: 1, enabled: false,
 };
 
@@ -81,7 +81,8 @@ export function requestLock(canvas=CV) {
 
 function toggleFullscreen() {
   const d=document,el=d.documentElement;
-  if(playing()&&input.locked)switching=performance.now()+1200;
+  input.fsT=performance.now();
+  if(playing()&&input.locked)switching=input.fsT+1200;
   try {
     const p=(d.fullscreenElement||d.webkitFullscreenElement)
       ?(d.exitFullscreen||d.webkitExitFullscreen)?.call(d)
@@ -93,7 +94,7 @@ function toggleFullscreen() {
 export function initInput(canvas) {
   CV=canvas;
   addEventListener('keydown',e=>{
-    if(e.code==='Escape'){switching=0;return;}
+    if(e.code==='Escape'){switching=0;if(G.state!=='cine')return;}
     if(e.code==='F11'){e.preventDefault();if(!e.repeat)toggleFullscreen();return;}
     if(G.paused||(G.state!=='play'&&G.state!=='cine'))return;
     if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab'].includes(e.code))e.preventDefault();

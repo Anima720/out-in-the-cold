@@ -131,7 +131,7 @@ export function yardStep(n,dt){
     case 'hatch':{
       const at=near(L.fuse,2.9);
       prompt(at?'按 <kbd>F</kbd> 下到检修廊':null);
-      if(at&&n.elapsed>.28&&hit('KeyF'))transition('vigil','07:00　/　北线泵房','水线','绞车只能把人拉上来。得先放低水位，科利亚才能走到井口。','intake');
+      if(at&&n.elapsed>.28&&hit('KeyF'))transition('descent','07:00　/　北线泵房','水线','绞车只能把人拉上来。得先放低水位，科利亚才能走到井口。','intake');
       break;
     }
     case 'knock':{
@@ -200,7 +200,7 @@ export function yardStep(n,dt){
       prompt(at?(waiting?'等同伴抵达救援车':n.detour?'按住 <kbd>F</kbd> 扶两人上车':'按住 <kbd>F</kbd> 接上车载电台'):null);
       if(hold(dt,at&&!waiting,'KeyF',1.11)){
         if(n.detour){
-          transition('lamps','07:32　/　北门','车票背面','司机在名单上找不到空格，撕下一张车票，写上第十八个名字。司机发动了车。电瓶重新充上电，安雅从杂音里听出了主井的呼号。','ridge2',7.5);
+          transition('extract','07:32　/　北门','车票背面','司机在名单上找不到空格，撕下一张车票，写上第十八个名字。司机发动了车。电瓶重新充上电，安雅从杂音里听出了主井的呼号。','ridge2',7.5);
         }else{
           n.freq=34;
           objective('radioVan','沿短波刻度找到南井救援队',L.truck,'车载电台');

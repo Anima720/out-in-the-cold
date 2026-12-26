@@ -62,7 +62,7 @@
 .north-still figure:after {content:"";position:absolute;inset:0;background:linear-gradient(0deg,#081319ed,transparent 65%),linear-gradient(90deg,#0510178a,transparent 69%);}
 .north-still article {position:absolute;left:9vw;bottom:17vh;max-width:55vw;font-size:clamp(15px,2.32vh,30px);color:#eaf3f8;}
 .north-still h3 {font-size:clamp(35px,6.5vh,94px);letter-spacing:.2em;font-weight:900;margin:.23em 0;}
-.north-still p {font-size:1.04em;line-height:1.67;max-width:33em;margin:0;}
+.north-still p {white-space:pre-line;font-size:1.04em;line-height:1.67;max-width:33em;margin:0;}
 .north-still span {position:absolute;right:5vw;bottom:3.65vh;color:#91abb8;letter-spacing:.19em;font-size:clamp(11px,1.48vh,17px);}
 #ui .winter-picture {position:absolute;inset:0;background:#090d11;}
 .winter-picture:after {content:"";position:absolute;inset:0;background:linear-gradient(90deg,#030c12ed,#0812199c 52%,transparent 88%)}

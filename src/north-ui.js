@@ -42,7 +42,7 @@ export function slide(image,tag,h,body){
   if(!image){still.hidden=true;still.replaceChildren();G.stillFrame=false;return;}
   still.hidden=false;
   still.innerHTML=`<figure></figure><article><small>${tag}</small><h3>${h}</h3><p>${body}</p></article><span>空格　继续</span>`;
-  setStill(still.firstElementChild,image);G.stillFrame=true;
+  still.dataset.art=image;setStill(still.firstElementChild,image);G.stillFrame=true;
 }
 function page(tag,h,body,footer){
   board.hidden=false;
