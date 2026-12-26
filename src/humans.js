@@ -282,7 +282,9 @@ function fallbackBody(f) {
 export function initHumans() {
   initAvatars();
   initContacts();
-  for (const [name, cap] of [['ru', 72], ['us', 4], ['jg', 3], ['kr', 2]]) {
+  // Six living defenders may share the station. fitCount still draws only
+  // occupied slots and allocSlot can recycle a fallen soldier for a replacement.
+  for (const [name, cap] of [['ru', 72], ['us', 6], ['jg', 3], ['kr', 2]]) {
     const f = HR.f[name] = { name, cap, meshes: {}, weapons: [], body: [], list: [],
       free: Array.from({ length: cap }, (_, i) => cap - 1 - i), used: new Set() };
     addParts(f, carriedArms(name), armMaterial(), true);

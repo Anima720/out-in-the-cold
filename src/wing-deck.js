@@ -1,6 +1,11 @@
 import { THREE as T, mulberry32, smooth } from './core.js';
 import { Skin, mount, LR, X, Y, Z, add, mid, ink, seal, rim, nickel } from './airframe-kit.js';
 import { billboards } from './wing-fx.js';
+import { flightDeck, launchRig } from './wing-apron.js';
+import { island } from './wing-island.js';
+import { plate as pt, frame, escorts } from './wing-hull.js';
+import { deckCrew } from './wing-crew.js';
+import { launch, run } from './wing-timing.js';
 import { stencil27 } from './wing-kit.js';
 
 const hull=0x596974,grey=0x8797a0,rail=0x81929b,light=0xcbd3cc;
@@ -8,7 +13,6 @@ const yellow=0xe5af38,red=0xab4429,navy=0x244562,deck=0x424e56;
 const outline=[[-104,-14,14],[-76,-22,22],[-33,-25,28],[-11,-28,30],[35,-37,32],[93,-32,32],[144,-24,24]];
 
 function ship(b){
-  const pt=([z,l,r],s,y,width=1)=>[(s<0?l:r)*width,y,z];
   for(let i=1;i<outline.length;i++){
     const a=outline[i-1],c=outline[i];
     b.quad(pt(a,-1,0),pt(a,1,0),pt(c,1,0),pt(c,-1,0),deck,'deck',Y);
@@ -114,7 +118,7 @@ function galleries(b){
       box(-1.69,-2.42,0,2.487,1.881,span-.62,seal);
       for(const j of LR){
         const v=j*(span/2-.158);
-        b.tube(q(.881,-3.51,v),q(-6.32,-6.22,v),.224,rail,'coat',6);
+        b.tube(q(.881,-3.51,v),frame(l,r,s,u+v/(r[0]-l[0]),-6.22),.224,rail,'coat',6);
         b.tube(q(.881,-3.51,v),q(.881,-2.58,v),.054,rim);
       }
       b.tube(q(.89,-2.597,-span/2),q(.89,-2.597,span/2),.038,light);
@@ -238,66 +242,55 @@ function escort(b,x,z,k){
   b.box(p(0,24,-7),[8,.66,1],rim);
   b.ball(p(0,15,5),2.281,light);
   b.ball(p(0,29,-7),.21,0xff5221,'lit');
-}
-
-function deckCrew(kit,parent,x,z,heading,jersey,director=false){
-  const crew=mount(parent,director?'launch director':'deck crew',[x,0,z]);
-  crew.rotation.y=heading;
-  const b=new Skin(),hip=director?.685:.924;
+  const block=(u,v,q,w,h,d,c,key='coat')=>b.box(p(u,v,q),[w*k,h*k,d*k],c,key);
+  // Low aft hangar, sloping screen under the pilothouse, deck fittings
+  // and a trussed mast keep escorts legible against the horizon.
+  block(0,6.86,22.33,11.96,5.796,14.67,hull);
+  block(0,9.89,22.33,12.51,.314,15.21,grey);
+  block(0,8.15,-24.025,10.02,4.72,6.36,grey);
+  block(0,10.714,-22.85,11.27,.42,9.272,light);
+  block(0,12.798,-14.436,12.379,.519,17.883,grey);
+  block(0,13.16,-12.958,10.44,.475,13.117,rim);
+  block(0,15.317,12.12,6.045,.679,9.218,seal);
+  block(0,16.68,13.366,4.596,2.743,3.869,rim);
+  block(0,18.114,13.366,4.917,.518,4.614,seal);
+  block(0,7.361,29.816,9.321,4.28,.356,seal);
   for(const s of LR){
-    const knee=director?(s<0?[s*.238,.146,.129]:[s*.24,.471,.39]):[s*.166,.483,.105*s];
-    const boot=director?(s<0?[-.266,.118,-.317]:[.262,.113,.362]):[s*.236,.088,.115*s];
-    b.tube([s*.147,hip,.04],knee,.12,0x515848,'coat',9,.102);
-    b.tube(knee,boot,.093,0x484e44,'coat',9,.076);
-    b.ball(knee,[.112,.121,.108],0x303833);
-    b.pad(add(boot,Z,.058),[.16,.167,.325],.046,ink);
-    b.box(add(boot,[0,-.081,.053]),[.162,.032,.328],tyreShade);
-  }
-  kit.finish(b,crew);
-  const body=mount(crew,'cranial and vest',[0,hip,0]),upper=new Skin();
-  upper.lathe([0,0,0],Y,[[-.107,.151,.116],[.049,.188,.13],[.092,.194,.153],[.357,.237,.159],
-    [.458,.258,.161],[.507,.119,.086]], [jersey,seal,jersey,jersey,jersey],'coat',12);
-  upper.ball([0,.521,.046],[.104,.129,.1],0x46393a);
-  upper.ball([0,.643,.069],[.146,.168,.157],0x6c483b);
-  upper.ball([0,.703,.045],[.161,.153,.168],jersey);
-  upper.ball([0,.652,.154],[.142,.07,.099],0x15242c,'metal');
-  upper.tube([-.15,.709,.24],[.15,.709,.24],.011,grey);
-  upper.tube([-.151,.744,-.046],[.151,.744,-.046],.029,light);
-  upper.box([0,.231,-.145],[.33,.048,.05],light);
-  upper.box([0,.354,-.166],[.271,.112,.028],navy);
-  upper.box([0,.359,-.189],[.144,.024,.014],light);
-  upper.box([-.198,.089,-.105],[.087,.147,.077],seal);
-  upper.tube([-.199,.141,-.118],[-.269,.327,-.134],.008,ink);
-  const arms=[];
-  for(const s of LR){
-    upper.ball([s*.152,.646,.043],[.052,.104,.083],0x293236);
-    upper.tube([s*.152,.614,.088],[s*.071,.54,.238],.013,ink);
-    upper.tube([s*.106,.132,-.148],[s*.144,.469,-.144],.022,light);
-    upper.tube([s*.106,.132,.148],[s*.144,.469,.144],.022,light);
-    const arm=mount(body,'signal',[s*.217,.419,.035]),sleeve=new Skin();
-    sleeve.tube([0,0,0],[s*.036,.303,.015],.091,jersey,'coat',9,.074);
-    sleeve.tube([s*.032,.242,.008],[s*.036,.283,.01],.078,light);
-    sleeve.ball([s*.038,.296,.016],.073,jersey);
-    sleeve.tube([s*.038,.302,.018],[s*.035,.556,.108],.071,jersey,'coat',8,.052);
-    sleeve.ball([s*.03,.604,.129],[.061,.105,.044],ink);
-    if(director)sleeve.tube([s*.043,.655,.131],[s*.034,.738,.142],.018,ink);
-    else sleeve.tube([s*.03,.639,.121],[s*.028,.972,.188],.027,s<0?0xfe9828:0x7ef199,'lit');
-    kit.finish(sleeve,arm);arms.push(arm);
-  }
-  kit.finish(upper,body);
-  return function update(t){
-    if(director){
-      const ready=smooth((t-2.35)/.87),release=smooth((t-3.82)/.557),clear=smooth((t-5.12)/.61);
-      body.rotation.x=.116+.226*release+.33*clear;
-      body.rotation.y=-.327+.812*release;
-      arms[0].rotation.set(.209-.52*ready-1.72*release-.44*clear,0,.91-.528*ready-.151*release,'YXZ');
-      arms[1].rotation.set(.98-1.03*ready+1.04*release,0,-1.01+.739*ready-1.992*release,'YXZ');
-    }else{
-      for(let i=0;i<2;i++)arms[i].rotation.z=(i?1:-1)*(-.87+.65*Math.sin(t*2.4+z)+1.2*smooth((t-5.1)/1.3));
+    b.tube(p(s*3.931,13.28,-3.146),p(s*.887,23.973,-7),.24,light,'coat',6);
+    b.tube(p(s*4.47,10.604,5),p(0,22.51,-7),.158,rail,'coat',5);
+    b.tube(p(s*3.127,12.773,-14.66),p(s*3.295,19.334,-15.35),.097,rim,'coat',5);
+    block(s*3.064,14.306,-9.033,1.615,2.274,2.59,hull);
+    b.ball(p(s*3.064,15.869,-9.033),1.219*k,light,'coat',9,5);
+    block(s*5.542,11.819,-14.371,.279,1.031,16.446,seal);
+    for(let j=0;j<8;j++){
+      block(s*5.736,11.974,-21.367+j*1.976,.14,.648,1.648,j%3?0xa58153:0x547b87,'bridge');
+      block(s*6.081,7.356,-18.687+j*5.876,.423,.837,2.743,seal);
+      block(s*6.304,7.366,-18.687+j*5.876,.23,.367,1.628,j%2?0x6da2b5:0x9a7542,'bridge');
     }
-  };
+    b.tube(p(s*7.44,5.54,-32),p(s*7.739,4.122,43),.069,rail,'coat',5);
+    b.tube(p(s*7.44,6.344,-32),p(s*7.739,4.961,43),.069,light,'coat',5);
+    for(let j=0;j<=15;j++){
+      const v=j/15;
+      const a=mid(p(s*7.44,5.54,-32),p(s*7.739,4.122,43),v);
+      b.tube(a,add(a,Y,k*.84),.074,rail,'coat',5);
+    }
+    for(let j=0;j<4;j++){
+      const z=3.18+j*3.479;
+      b.tube(p(s*5.938,9.495,z-1.185),p(s*5.938,9.495,z+1.185),.641,light,'coat',8);
+      block(s*5.938,9.483,z,1.422,1.185,.147,rim);
+    }
+    b.tube(p(s*5.943,7.261,-10.18),p(s*5.943,10.033,-12.234),.196,rail);
+    b.tube(p(s*1.632,15.631,21.323),p(s*1.632,25.896,21.323),.091,light,'coat',5);
+    b.tube(p(s*1.632,25.896,21.323),p(0,28.918,-7),.039,seal,'coat',5);
+    block(s*1.641,10.921,21.329,1.479,2.144,2.271,grey);
+    b.ball(p(s*1.641,12.624,21.329),1.018*k,light,'coat',9,5);
+  }
+  for(let j=0;j<4;j++){
+    block(0,15.991+j*2.019,-6.927,6.21-j*.658,.255,4.303-j*.343,rail);
+  }
+  b.ring(p(0,4.593,40.615),Y,4.775*k,.146,light,'coat',20);
+  for(const y of [6.433,8.347])block(0,y,-26.348,9.834,.37,1.75,ink);
 }
-const tyreShade=0x172124;
 
 // Reuse the actual aircraft buffers. Parked planes never share animation
 // state with the launched one, and all parked copies cost one draw per part.
@@ -317,26 +310,12 @@ function parked(kit,parent,jet,placements){
 }
 
 export function buildCarrier(kit,scene,camera,jet){
+  kit.mats.pane.opacity=.271;
   const group=mount(scene,'exercise carrier'),b=new Skin();
-  kit.mats.deck=kit.own(new T.MeshStandardMaterial({
-    vertexColors:true,map:kit.spray,roughness:.76,metalness:.293
-  }));
-  kit.mats.deck.onBeforeCompile=shader=>{
-    shader.vertexShader='varying vec2 deckXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\ndeckXZ=position.xz;');
-    shader.fragmentShader='varying vec2 deckXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',[
-      '#include <map_fragment>',
-      'vec2 plate=abs(fract(deckXZ/vec2(4.223,7.547)+.5)-.5);',
-      'vec2 weld=1.-smoothstep(vec2(.001),max(fwidth(plate)*1.25,vec2(.006)),plate);',
-      'float rubber=abs(abs(deckXZ.x)-1.86);',
-      'float track=(1.-smoothstep(.061,.47,rubber))*(1.-smoothstep(-35.,-7.,deckXZ.y));',
-      'float stain=texture2D(map,deckXZ*vec2(.009,.003)).r;',
-      'diffuseColor.rgb*=.79+1.11*(stain-.79)-.149*max(weld.x,weld.y)-.39*track;'
-    ].join('\n'));
-  };
-  kit.mats.deck.customProgramCacheKey=()=> 'wing-nonskid';
+  kit.mats.deck=flightDeck(kit);
   ship(b);galleries(b);catapult(b);tractor(b,-8.77,9.479);tractor(b,14.69,9.811);
-  escort(b,-137,-245,.968);escort(b,196,-484,1.249);escort(b,-232,155,.861);
+  for(const args of escorts)escort(b,...args);
+  const signals=island(kit,group,camera,b,outline),launchFx=launchRig(kit,group,camera,b);
   kit.finish(b,group);
   const crew=[
     deckCrew(kit,group,4.126,-9.068,-.153,0xf1b21a,true),
@@ -374,6 +353,9 @@ export function buildCarrier(kit,scene,camera,jet){
   const steam=billboards(kit,group,camera,78),rnd=mulberry32(17714),q=new T.Vector3();
   const plumes=Array.from({length:76},()=>({x:rnd()-.5,z:rnd(),h:rnd(),phase:rnd()}));
   return function update(t,travel,power){
+    group.visible=t<19.45;
+    if(!group.visible)return;
+    signals(t);launchFx(t,travel,power);
     for(const f of crew)f(t);
     dish.rotation.y=t*2.2;
     const alpha=1-smooth((travel-93)/11);
@@ -386,9 +368,9 @@ export function buildCarrier(kit,scene,camera,jet){
       if(i<16){
         const u=(p.phase+t*.532)%1;
         q.set(.317*p.x-u*.81,.14+u*.69,-5.87+p.z*1.39+u*.717);
-        steam.add(q,1.344+u,.28*Math.sin(u*Math.PI)*(1-smooth((t-5.24)/.8)),0xdeeaf0,u*1.67);
+        steam.add(q,1.132+u,.116*Math.sin(u*Math.PI)*(1-smooth((t-launch-.14)/.8)),0xc7d2de,u*1.67);
       }else{
-        const since=t-5.1-2.68*Math.sqrt(p.z);
+        const since=t-launch-run*Math.sqrt(p.z);
         if(since<0||since>2.12)continue;
         const u=since/2.12;
         q.set(p.x*(.79+4.83*u)-.97*u,.093+u*(.732+2.62*p.h),-5.75-96*p.z+u*1.87);

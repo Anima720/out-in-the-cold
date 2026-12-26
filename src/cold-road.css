@@ -39,7 +39,7 @@
 #ui.on-ice .loc { top:11vh; right:3.5vw; bottom:auto; }
 #ui.on-ice.letterbox .loc { left:6vw; top:auto; right:auto; bottom:18vh; }
 #ui.on-ice .loc b { font-size:1.34em; }
-#ui.on-ice .loc span:nth-of-type(n+2) { display:none; }
+#ui.on-ice:not(.letterbox) .loc span:nth-of-type(n+2) { display:none; }
 @media(max-width:920px),(max-height:590px){
   .ice-run { font-size:11px; }
   .ice-gauge,.ice-nav { bottom:4vh; padding:.56em .72em; width:12.7em; }
@@ -48,3 +48,52 @@
   #ui.on-ice .loc { display:none; }
   #ui.on-ice.letterbox .loc { display:block; }
 }
+
+/* Aircraft display stays over the optical feed and below the pause sheet. */
+#ui.airborne > :is(.watch-status,.focus-target,.loc,.sub,.hit,.toast,.dmg,.low,.scope,.red,.threat,.charge,.hold,.ftag) { display:none!important; }
+#ui:has(.menu.on) .sortie-ui { display:none; }
+.sortie-ui { position:absolute; inset:0; overflow:hidden; z-index:2; pointer-events:none; color:#ebfff5; font:600 clamp(12px,1.83vh,19px)/1.36 Consolas,'Microsoft YaHei',sans-serif; text-shadow:0 1px 4px #001516; }
+.sortie-ui canvas { position:absolute; width:100%; height:100%; }
+.operator-mode,.operator-clock { position:absolute; top:4.1vh; padding:.61em 1.09em; display:grid; gap:.14em; }
+.operator-mode { left:3vw; border-left:2px solid #7de0c4; background:linear-gradient(90deg,#05181bcf,#00101618); }
+.operator-clock { right:3vw; text-align:right; border-right:2px solid #ffd293; background:linear-gradient(270deg,#05181bcf,#00101618); }
+.operator-mode small,.operator-clock small { color:#a2e4ce; letter-spacing:.1em; font-size:.82em; }
+.operator-mode b,.operator-clock b { font-size:1.4em; letter-spacing:.07em; }
+.operator-mode span,.operator-clock span { font-size:.86em; color:#cfe4df; }
+.operator-clock .urgent { color:#ff986a; }
+.operator-help,.operator-load,.operator-alert { position:absolute; white-space:nowrap; left:50%; transform:translateX(-50%); padding:.38em .91em; background:#041416bf; }
+.operator-mode .operator-load { position:static; transform:none; color:#ffd293; background:transparent; padding:.15em 0 0; font-size:.94em; }
+.operator-alert { top:18vh; color:#ffd293; }
+.operator-alert:empty { display:none; }
+.operator-help { bottom:2.1vh; font-size:.87em; letter-spacing:.03em; }
+.flying .operator-load { bottom:auto; left:auto; right:3.12vw; top:23vh; transform:none; font-size:.91em; }
+@media(max-height:520px),(max-width:750px){
+ .sortie-ui { font-size:10px; }
+ .operator-mode,.operator-clock { top:2.6vh; padding:.35em .63em; }
+ .operator-mode span,.operator-clock span { display:none; }
+ .operator-help { white-space:normal; width:max-content; max-width:90%; text-align:center; text-wrap:balance; }
+}
+
+/* Air handoff. The live station remains visible behind the cloud volume. */
+#ui.on-ice .toast { bottom:calc(6vh + 8.8em); }
+#ui:has(.menu.on) .watch-transfer,.watch-transfer[hidden]{ display:none; }
+.watch-transfer {
+  position:absolute; inset:0; pointer-events:none; z-index:4; color:#f6fbff;
+  font:600 clamp(11px,1.63vh,18px)/1.35 'Microsoft YaHei',sans-serif;
+  text-shadow:0 1px 5px #061323,0 1px 12px #001728bd;
+  background:linear-gradient(90deg,#02131e42,transparent 36%,transparent 75%,#03152230);
+}
+.watch-transfer::before,.watch-transfer::after {
+  content:""; position:absolute; left:0; right:0; height:var(--letterbox,0); background:#02080d;
+}
+.watch-transfer::before{top:0}
+.watch-transfer::after{bottom:0}
+.transfer-tape,.transfer-alt { position:absolute; top:11.4vh; display:flex; align-items:center; }
+.transfer-tape { left:5vw; align-items:flex-start; flex-direction:column; gap:.35em; }
+.transfer-tape small,.transfer-alt span{letter-spacing:.22em;color:#c8ede7}
+.transfer-tape strong { letter-spacing:.135em; font-size:1.91em; }
+.transfer-tape i { width:100%;height:2px;background:#f5c478;transform-origin:left;box-shadow:0 0 8px #ec9a5b; }
+.transfer-alt { right:5vw; font-family:Consolas,'Microsoft YaHei',monospace; gap:.5em; }
+.transfer-alt b { font-size:2.1em; letter-spacing:.08em; }
+.transfer-alt em { font-style:normal; color:#89d3c5; }
+.transfer-skip { position:absolute; right:5vw; bottom:9.5vh; font-size:.9em; }

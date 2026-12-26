@@ -28,7 +28,13 @@ async def main():
               cab:__D.grinch&&__D.grinch.cab?__D.grinch.cab.st:null, door:__T.cab&&__T.cab.doorOpen, sleds:__G.sleds.filter(x=>!x.dead).map(x=>x.side).join(''), cars:__T.cars.map(c=>c.landed?'L':c.falling?'F':'-').join('')})"""))
             if not phases or phases[-1][0]!=s['ph']: phases.append((s['ph'],T)); print(T, json.dumps(s), flush=True)
             if s['ph'] in ('cars','clear','gunready','turret') and any(m[1] < 1.0 and m[0] in ('follow','hold') for m in s['mates']): below+=1
-            if s['ph']=='p5': print(T, 'handoff to part 4', json.dumps(s)); handoff=True; break
+            if s['ph']=='southBank':
+                assert jumped and s['err']==0 and len(s['mates'])==2, s
+                route=(ROOT/'tools'/'winter_route.js').read_text(encoding='utf-8')
+                winter=await ev(route)
+                print(T,'winter chapters to station',winter,flush=True)
+                handoff=await ev("__D.phase==='p5' && __D.ck===4 && __G.lvl===5")
+                break
             if s['st']!='play' and s['ph']!='end': print('STATE', s); break
             if not s['m']:
                 await ev("__input.down.delete('KeyA'); __input.down.delete('KeyD')")

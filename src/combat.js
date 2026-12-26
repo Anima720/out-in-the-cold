@@ -44,6 +44,16 @@ export function shootAtPlayer(muzzle, o = {}) {
   // A cached sighting can never authorize a live shot. Check from the real muzzle first.
   // null means no round left the barrel. false still means a genuine miss.
   if (!P?.alive) return null;
+  const defender=o.shooter?.watchTarget;
+  if(defender){
+    if(!defender.alive||defender.removed||defender.hidden)return null;
+    const point=_st.copy(defender.j[J.Ne]);point.y-=.12;
+    if(!los(muzzle,point)||friendlyInLine(o.shooter,muzzle,point))return null;
+    const spread=clamp((o.pellets?.64:o.pBase?.26:.395)/Math.max(1,muzzle.distanceTo(point)),.008,.062);
+    shootAt(o.shooter,muzzle,point,{...o,defendersOnly:true,skip:o.shooter.faction,spread});
+    AI.lastFireT=G.t;
+    return true;
+  }
   const visHead = los(muzzle, P.eye, o.ignore), visChest = los(muzzle, P.chest, o.ignore);
   if (!visHead && !visChest) return null;
   if (friendlyInLine(o.shooter, muzzle, visChest ? P.chest : P.eye)) return null;
@@ -74,6 +84,7 @@ export function shootAtPlayer(muzzle, o = {}) {
   for (let k = 1; k < (o.pellets || 0); k++) { // buckshot: the rest of the pellets pepper the surroundings
     _sq.copy(_sd).add(_se.set(rr(-0.06, 0.06), rr(-0.05, 0.05), rr(-0.06, 0.06))).normalize();
     const h = rayBoxes(muzzle, _sq, Math.min(60, dist + 6), true, false, o.ignore);
+    if(h?.box?.watchPost)h.box.watchPost.hurt(o.dmg||8);
     if (h) G.fx.impact(_sm.copy(muzzle).addScaledVector(_sq, h.t), h.normal, h.mat);
   }
   if (Math.random() < (o.tracer ?? 0.45)) G.fx.tracer(muzzle, end, { start: 1, width: o.width || 0.025, speed: 300 });
@@ -95,12 +106,12 @@ export function shootAt(shooter, muzzle, target, o = {}) {
   const end = h ? h.point.clone() : muzzle.clone().addScaledVector(_sd, 300);
   let killed = false;
   if (h) {
-    if (h.ent && h.ent.hurt && o.dmg) {
+    if (h.ent && h.ent.hurt && o.dmg && (!o.defendersOnly||h.ent.defender)) {
       if (h.ent.faction === 'us' || !(o.hitChance !== undefined && Math.random() > o.hitChance)) {
         const hp0 = h.ent.hp; killed = h.ent.hurt(o.dmg, _sd, h.part, h.joint, { force: 5, bullet: true });
         if (o.by && AI.dbg) AI.dbg.push([Math.round(hp0), Math.round(h.ent.hp), h.part, h.ent.alive, !!h.ent.downed, !!h.ent.invuln, !!h.ent.sit, h.ent.faction]);
       }
-      G.fx.impact(h.point, h.normal, h.ent.faction ? 'flesh' : 'metal');
+      G.fx.impact(h.point, h.normal, !h.mobile&&h.ent.faction ? 'flesh' : 'metal');
     } else G.fx.impact(h.point, h.normal, h.mat);
   }
   if (Math.random() < (o.tracer ?? 0.35)) G.fx.tracer(muzzle, end, { start: 1, speed: 300 });
@@ -177,10 +188,11 @@ export function enemyFire(e, mz, dist, o = {}) {
   if (w === WPN.pkm) e.firedMG = true;
   return shootAtPlayer(mz, { shooter: e.h, dmg: dmgAt(w, dist), acc: accAt(w, dist) * (o.acc ?? 1), snd: WDEF[e.wk]?.far ?? w.snd, rate: w.sr, vol: w.vol, tracer: w.tr, pellets: w.pellets, flash: w.gk === 'shotgun' ? 1.5 : w.gk === 'smg' ? 0.8 : 1 });
 }
-// enemy shot at a teammate (mates are invulnerable story characters: visual only)
+// Story squadmates retain their protection. A station guard is vulnerable
+// even when hit by a burst fired at an earlier reported position.
 export function enemyFireAt(e, mz, tgt) {
   const w = e.w || WPN.ak;
-  shootAt(e.h, mz, tgt, { dmg: 0, skip: e.h.faction, spread: w.gk === 'shotgun' ? 0.07 : 0.04, tracer: w.tr, vol: w.vol * 0.7, snd: WDEF[e.wk]?.far ?? w.snd, rate: w.sr });
+  shootAt(e.h, mz, tgt, { dmg:e.watch?w.dmg:0, defendersOnly:true, skip: e.h.faction, spread: w.gk === 'shotgun' ? 0.07 : 0.04, tracer: w.tr, vol: w.vol * 0.7, snd: WDEF[e.wk]?.far ?? w.snd, rate: w.sr });
 }
 // scope glint of a marksman taking aim (visible from far away)
 export function glint(e, dist) {

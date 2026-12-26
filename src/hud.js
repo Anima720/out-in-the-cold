@@ -212,7 +212,7 @@ export function updateHUD(dt) {
   // friendly name tag when looking at a teammate
   { let best = null, ba = 0.09;
     if (G.state === 'play' && G.mates) { G.camera.getWorldDirection(_v2);
-      for (const m of G.mates) { const h = m.h; if (!h.alive || h.hidden || !h.name) continue;
+      for (const m of G.mates) { const h = m.h; if (!h.alive || h.hidden || !h.name || (G.survival&&h.sit)) continue;
         _v3.copy(h.j[0]).sub(G.camera.position); const d = _v3.length(); if (d > 30 || d < 1) continue;
         const a = Math.acos(clamp(_v3.dot(_v2) / d, -1, 1)); if (a < ba) { ba = a; best = h; } } }
     if (best) { _v3.copy(best.j[0]).setY(best.j[0].y + 0.38).project(G.camera);

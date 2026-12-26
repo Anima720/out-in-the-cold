@@ -92,7 +92,7 @@ export function startBank(r,k){
     <strong>南闸，留给最后一班车</strong>
     <p>马卡洛夫的人封了桥，在闸外停了辆带机枪的卡车。我们把机房西门撬开了。</p>
     <p>扳下黄柄，别松手。沿冰面认三闪灯，过峡口就是北岸雷达站。</p>
-    <em>别把值班表交给他们。　—— 维修班</em>
+    <em>别交出值班表。让这场仗停下吧。　—— 维修班</em>
     <span><kbd>F</kbd> 收起</span></section>
     <div class="bank-status" hidden><span></span><b></b><i></i></div>
     <div class="road-skip" hidden><kbd>空格</kbd> 跳过</div>`;
@@ -104,7 +104,7 @@ export function startBank(r,k){
   const fire=v(-18.61,2.55,34.51),fire2=v(-17.64,2.76,33.6);
   const wreckFire=loop('wind',{vol:.21,pos:fire,ref:11,rate:.52});
   r.dispose=()=>{motor.stop();diesel.stop();wreckFire.stop();set.dispose();};
-  r.afterPose=()=>cinematic(r);
+  r.placeCamera=()=>cinematic(r);
   let latch=-1,smokeAt=0,lastNumber=-1,defenders=[];
   const load=set.cable;
   load.hit.roadTarget=()=>{
@@ -123,6 +123,7 @@ export function startBank(r,k){
   }
   function enterRoad(){
     r.step('locate');letterbox(false);
+    say('BANK_PAPER',.64,()=>r.phase==='locate');
     skip.hidden=true;HUD.fade(0,.46);
     HUD.locCard(['桥下余火','南岸抢修道　/　06:27','“睡魔” 军士长　·　Metal 0-1','“弃于寒冬” · 第四部分']);
     order('顺着三闪灯，查看维修班的交接单',ROAD_NOTE,'值班夹');
@@ -136,10 +137,12 @@ export function startBank(r,k){
     send([[-3.12,10.87],[-.83,11.38,'ak12'],[6.76,9.5,'smg'],[-10.2,9.31],[3.03,2.38,'ak12'],[1.54,3.21,'svd']],initialPosts);
     goMate(a,[[-3.88,25.63],[-3.46,21.99]],'defend',5.1);
     goMate(b,[[3.68,24.46],[4.57,20.42]],'defend',4.9);
-    say('P1_SAND_03',.3);musicMode('p2fight');
+    if(!r.readNote)say('BANK_ROUTE',.04,()=>r.phase==='approach');
+    say('P1_SAND_03',.3,()=>r.phase==='approach'&&G.enemies.some(live));musicMode('p2fight');
   }
   function activate(){
     r.step('winch');r.hold=0;
+    say('BANK_HANDLE',.16,()=>r.phase==='winch'&&!r.hold);
     D.ck=31;G.saveCk?.(31);
     order('按住 F 接通卷扬机，打开南闸',ROAD_SWITCH,'黄柄');
     goMate(a,[[-2.38,-3.86],[2.88,-6.3]],'defend',4.6);
@@ -155,6 +158,7 @@ export function startBank(r,k){
   }
   function startWinch(){
     r.step('lift');r.lever=1;
+    say('BANK_LIFT',.15,()=>r.phase==='lift'&&r.elapsed<3);
     status.hidden=false;note.textContent='南闸　/　起升中';
     HUD.setMarker(null);HUD.objective('掩护南闸，挡住沿抢修道追来的敌人');
     motor.setVol(.29);musicMode('fight');
@@ -165,7 +169,7 @@ export function startBank(r,k){
     send([[1.39,22.41,'smg'],[-2.58,19.22],[5.22,20.41],[-7.46,19.21,'ak12']],rearPosts);
   }
   function through(){
-    r.step('board');motor.setVol(.063);status.hidden=true;
+    r.step('board');say('BANK_GONE',.11,()=>r.phase==='board');motor.setVol(.063);status.hidden=true;
     order('夺取闸外的武装卡车，沿冰面去雷达站',ROAD_TRUCK,'车尾');
     a.yaw0=b.yaw0=0;
     goMate(a,[[-1.68,-16.3],[-1.77,-24.41],[-2.53,-30.72],[-2.17,-35.17]],'defend',5.57);
@@ -174,6 +178,7 @@ export function startBank(r,k){
   }
   function leaveBank(){
     r.step('escape');letterbox(true);skip.hidden=false;
+    say('BANK_START',.13,()=>r.phase==='escape');
     HUD.objective(null);HUD.setMarker(null);HUD.setPrompt(null);
     musicMode('bridge');diesel.setVol(.48);
     for(const [i,m] of r.crew.entries()){
@@ -182,7 +187,7 @@ export function startBank(r,k){
     for(const e of G.enemies)e.active=false;
   }
   if(ck){
-    r.step('winch');order('按住 F 接通卷扬机，打开南闸',ROAD_SWITCH,'黄柄');
+    r.step('winch');say('BANK_HANDLE',.38,()=>r.phase==='winch');order('按住 F 接通卷扬机，打开南闸',ROAD_SWITCH,'黄柄');
     musicMode('p5calm');
   }else{
     r.step('arrival');letterbox(true);skip.hidden=false;musicMode('p5calm');
@@ -208,7 +213,10 @@ export function startBank(r,k){
       const near=distance(ROAD_NOTE)<=2.44;
       G.otherPrompt=near;HUD.setPrompt(near?'<kbd>F</kbd> 查看交接单':null);
       if(near&&hit('KeyF')){
-        r.step('read');HUD.setPrompt(null);HUD.objective(null);HUD.setMarker(null);
+        r.step('read');r.readNote=true;
+        say('BANK_ROUTE',.1,()=>r.phase==='read'||r.phase==='approach');
+        say('BANK_TRUST',.42,()=>r.phase==='read');
+        HUD.setPrompt(null);HUD.objective(null);HUD.setMarker(null);
         slip.hidden=false;P.enabled=false;P.lockLook=P.shield=WP.hidden=true;
         P.vel.set(0,0,0);play('rustle',{vol:.52});
       }else if(P.pos.z<25.4){
@@ -218,7 +226,7 @@ export function startBank(r,k){
       if(t>.19&&(hit('KeyF')||hit('Space')||hit('Enter')))assault();
     }else if(r.phase==='approach'){
       if(!r.pinTip&&t>2.4&&P.pos.z>13&&latch<0){
-        r.pinTip=true;HUD.toast('击中吊架的橙色锁销，可放下钢管封路');
+        r.pinTip=true;say('BANK_PIN',.1,()=>r.phase==='approach'&&latch<0&&P.pos.z>14);HUD.toast('击中吊架的橙色锁销，可放下钢管封路');
       }
       if(P.pos.z<14.9||!G.enemies.some(live)){
         r.step('cross');
@@ -240,7 +248,11 @@ export function startBank(r,k){
       r.open=clamp(t/seconds,0,1);set.raise(r.open);
       if(!r.flank&&t>7){
         r.flank=true;
+        say('BANK_REAR',.1,()=>r.phase==='lift'&&r.elapsed<11);
         send([[-11.8,19,'svd'],[6.29,19.43,'ak12'],[1.29,17,'smg']],rearPosts);
+      }
+      if(!r.urge&&t>16.5){
+        r.urge=true;say('BANK_STALL',.1,()=>r.phase==='lift'&&r.elapsed<22);
       }
       if(!r.front&&t>10.2){
         r.front=true;

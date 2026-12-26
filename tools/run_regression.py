@@ -27,6 +27,8 @@ CASES = {
     'ai_shots': ['shot_ai.py'],
     'review_shots': ['capture_review.py'],
     'lean': ['test_lean.py'],
+    'watch': ['test_survival.py', '--images', '--endurance'],
+    'sortie': ['test_sortie.py', '--images'],
 }
 
 def process_snapshot():

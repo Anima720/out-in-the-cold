@@ -5,14 +5,17 @@ import { existsSync } from 'node:fs';
 import { read, save } from '../src/preferences.js';
 const path = new URL('../src/survival-rules.js', import.meta.url);
 const rules = existsSync(path) ? await import(path) : {};
-const { wavePlan, createRun, advance, resolveEnemy, survivalBest, saveRecord, shopStatus, purchase, SHOP, callSupport, bestTarget } = rules;
+const { wavePlan, createRun, advance, resolveEnemy, survivalBest, saveRecord, shopStatus, purchase, SHOP, callSupport, bestTarget, fieldCount } = rules;
 
 test('the radar defense has a rules module independent of campaign scripting', () => {
   assert.equal(typeof wavePlan, 'function');
 });
 test('formations change, pressure increases and a long run stays within actor limits', () => {
   const rounds = Array.from({length:120}, (_,i) => wavePlan(i+1));
-  assert.deepEqual(rounds.slice(0,5).map(w=>w.units.length), [5,8,10,13,15]);
+  assert.deepEqual(rounds.slice(0,5).map(w=>w.units.filter(u=>!u.vehicle).length), [5,8,10,13,15]);
+  assert.deepEqual(rounds.slice(0,5).map(w=>w.units.length), [5,9,11,14,16]);
+  assert.deepEqual(rounds.slice(0,5).map(w=>w.units.filter(u=>u.vehicle).map(u=>u.role)),
+    [[],['suv'],['truck'],['btr'],['hind']]);
   assert.equal(new Set(rounds.slice(0,5).map(w=>w.name)).size, 5);
   assert.deepEqual([...new Set(rounds[0].units.map(u=>u.lane))], ['north']);
   assert.ok(rounds[1].units.some(u=>u.lane==='west') && rounds[1].units.some(u=>u.lane==='east'));
@@ -24,11 +27,24 @@ test('formations change, pressure increases and a long run stays within actor li
     assert.ok(w.units.length<90 && w.units.length>=w.cap);
     assert.ok(w.units.every(u=>u.gap>=.2 && u.gap<8));
     assert.ok(w.units.filter(u=>u.role==='jugg').length<=3);
+    const vehicles=w.units.filter(u=>u.vehicle);
+    const n=i+1;
+    assert.equal(vehicles.length,n===1?0:n>=8&&(n%2===0||n%5===0)?2:1);
+    for(const v of vehicles){
+      assert.equal(v.bounty,{suv:75,truck:90,btr:230,hind:260}[v.role]);
+      if(v.role==='truck'||v.role==='suv'){
+        const at=w.units.indexOf(v);
+        const crew=w.units.slice(at+1,at+3);
+        assert.equal(crew.length,2);
+        assert.ok(crew.every(u=>!u.vehicle&&['smg','ak','ak12','saiga'].includes(u.role)),
+          'light transport lacks dismounts in wave '+n);
+      }
+    }
     if (i) assert.ok(w.tempo>rounds[i-1].tempo);
   }
   assert.ok(rounds[8].units.length>rounds[2].units.length);
   assert.ok(rounds[8].cap>rounds[1].cap);
-  assert.ok(rounds[30].units[0].gap<rounds[0].units[0].gap);
+  assert.ok(rounds[30].units.find(u=>!u.vehicle).gap<rounds[0].units[0].gap);
 });
 test('first contact waits for prep or Enter, kills count once, clear is paid once', () => {
   const s=createRun(), ids=[];
@@ -79,6 +95,28 @@ test('no passive income or record for waiting out an entire enemy wave', () => {
   assert.equal(s.money,money);
   assert.ok(s.wave<=1);
 });
+test('vehicle and driver share one bounty, including half credit for an assisted SUV kill',()=>{
+  const s=createRun();
+  let expected=s.money;
+  for(let n=1;n<=5;n++){
+    const plan=s.plan;
+    assert.equal(s.cleared,n-1);
+    for(let i=0;i<1000&&s.cleared<n;i++){
+      advance(s,.05,true,(unit,id)=>{
+        const cash=unit.bounty*(unit.vehicle ? .5 : 1);
+        assert.equal(resolveEnemy(s,id,unit.vehicle?'support':'kill'),cash);
+        assert.equal(resolveEnemy(s,id,'kill'),0);
+        expected+=cash;
+      });
+    }
+    expected+=plan.bonus;
+    assert.equal(s.cleared,n);
+    assert.equal(s.supportKills,n-1);
+    assert.equal(s.serial,s.kills);
+    assert.equal(s.money,expected);
+    if(n===2)assert.equal(s.money%1,.5);
+  }
+});
 test('the live cap holds while reinforcements queue, even over 100 waves', () => {
   const s=createRun();
   let high=0, withheld=0, total=0;
@@ -126,7 +164,8 @@ function stock() {
 test('store validates affordability and stock, preserves overfill and counts exact debits', () => {
   const s=createRun(), kit=stock(), w=kit.weapon, p=kit.player;
   const start=s.money;
-  assert.equal(SHOP.length,7);
+  assert.equal(SHOP.length,12);
+  assert.deepEqual(SHOP.map(o=>o.id),[1,2,3,4,5,6,7,8,9,10,11,12]);
   assert.equal(purchase(s,0,kit),false);
   assert.equal(purchase(s,1,kit),false);
   assert.equal(purchase(s,2,kit),false);
@@ -150,29 +189,130 @@ test('store validates affordability and stock, preserves overfill and counts exa
   assert.equal(s.spent,20000-s.money);
   assert.equal(shopStatus(s,4,kit).ok,false);
 });
-test('support is stocked once, consumed only on dispatch and cannot be spammed', () => {
+test('airstrikes are stocked once, consumed only on dispatch and cannot be spammed', () => {
   const s=createRun(), kit=stock();
   s.money=10000;
-  for(const n of [5,6,7]){
-    assert.ok(purchase(s,n,kit));
-    assert.equal(purchase(s,n,kit),false);
-    assert.equal(callSupport(s,n,()=>true),false);
-  }
+  assert.ok(purchase(s,5,kit));
+  assert.equal(purchase(s,5,kit),false);
+  assert.equal(callSupport(s,5,()=>true),false);
   advance(s,.1,true,()=>{});
-  for(const n of [5,6,7]){
-    assert.equal(callSupport(s,n,()=>false),false);
-    assert.ok(callSupport(s,n,()=>true));
-    assert.ok(s.cool[n]>0);
-    assert.equal(callSupport(s,n,()=>true),false);
-    assert.equal(purchase(s,n,kit),false);
-  }
+  assert.equal(callSupport(s,5,()=>false),false);
+  assert.ok(callSupport(s,5,()=>true));
+  assert.equal(s.cool[5],30);
+  assert.equal(callSupport(s,5,()=>true),false);
+  assert.equal(purchase(s,5,kit),false);
   const before=s.money;
   for (let i=0;i<1400;i++)advance(s,.05,false,()=>{});
   assert.equal(s.money,before);
-  assert.ok(purchase(s,7,kit));
+  assert.ok(purchase(s,5,kit));
   s.phase='dead';
-  assert.equal(callSupport(s,7,()=>true),false);
+  assert.equal(callSupport(s,5,()=>true),false);
   assert.equal(purchase(s,5,kit),false);
+});
+test('an escort can launch during preparation and reserves its slot until the wreck is clear',()=>{
+  const kit=stock(),s=createRun(),item=SHOP[6];
+  assert.equal(item.price,900);assert.equal(item.duration,undefined);assert.equal(item.cooldown,0);
+  s.money=2700;s.wing={heloActive:false,helo:null};
+  assert.ok(purchase(s,7,kit));assert.equal(purchase(s,7,kit),false);
+  const time=s.timer;
+  assert.equal(callSupport(s,7,()=>false),false);assert.ok(s.stock[7]);
+  const launch=()=>{s.wing.heloActive=true;s.wing.helo={hp:1600};return true;};
+  assert.ok(callSupport(s,7,launch));
+  assert.equal(s.timer,time);assert.equal(s.phase,'prepare');
+  assert.ok(!s.stock[7]&&!s.cool[7]);
+  for(let i=0;i<1400;i++)advance(s,.05,false,()=>{});
+  assert.equal(s.money,1800);assert.equal(shopStatus(s,7,kit).reason,'在空中');
+  assert.equal(purchase(s,7,kit),false);
+  s.wing.helo=null;
+  assert.equal(shopStatus(s,7,kit).reason,'坠落中');assert.equal(purchase(s,7,kit),false);
+  s.wing.heloActive=false;assert.ok(purchase(s,7,kit));
+  s.wing.heloActive=true;
+  assert.equal(callSupport(s,7,launch),false);assert.ok(s.stock[7]);
+  s.wing.heloActive=false;assert.ok(callSupport(s,7,launch));
+  s.phase='dead';s.wing.heloActive=false;
+  assert.equal(purchase(s,7,kit),false);s.stock[7]=true;assert.equal(callSupport(s,7,launch),false);
+});
+test('J and K charge exactly once, preserve a cancelled placement and count only standing player assets',()=>{
+  const kit=stock();
+  for(const [id,key,price,limit] of [[11,'J',120,3],[12,'K',640,2]]){
+    const s=createRun(),item=SHOP[id-1];
+    assert.deepEqual([item.hotkey,item.price,item.limit,item.deploy],[key,price,limit,true]);
+    assert.ok(item.duration>1&&item.duration<3);
+    s.covers=[{owner:'squad'},{owner:'player',dead:true}];s.sentries=[];
+    const assets=id===11?s.covers:s.sentries;
+    const start=s.timer;
+    assert.equal(fieldCount(s,id),0);
+    s.money=price-1;assert.equal(purchase(s,id,kit),false);
+    s.money=(limit+1)*price;
+    for(let i=0;i<limit;i++){
+      if(i===1)advance(s,.05,true,()=>{});
+      assert.ok(purchase(s,id,kit));
+      const spent=s.spent;
+      assert.equal(purchase(s,id,kit),false);
+      assert.equal(callSupport(s,id,()=>false),false);
+      assert.equal(s.spent,spent);assert.ok(s.stock[id]);
+      if(i===limit-1){
+        assets.push({owner:'player'});
+        assert.equal(callSupport(s,id,()=>true),false,'capacity changed during construction');
+        assert.ok(s.stock[id]);assets.pop();
+      }
+      assert.ok(callSupport(s,id,order=>{assets.push({owner:'player'});return order.id===id;}));
+      assert.equal(fieldCount(s,id),i+1);assert.ok(!s.stock[id]&&!s.cool[id]);
+      if(!i)assert.equal(s.timer,start);
+    }
+    assert.equal(s.money,price);assert.equal(s.spent,price*limit);
+    assert.equal(purchase(s,id,kit),false);
+    assets.pop();assert.ok(purchase(s,id,kit));assert.equal(s.money,0);
+    s.phase='dead';assert.equal(callSupport(s,id,()=>true),false);
+  }
+});
+test('six seats include inbound teams, one casualty buys one replacement and a full squad still permits a sortie',()=>{
+  const s=createRun(),kit=stock();
+  s.money=4000;
+  for(let i=0;i<3;i++)assert.ok(purchase(s,6,kit));
+  assert.equal(purchase(s,6,kit),false);
+  assert.equal(s.stock[6],6);assert.equal(s.money,4000-3*540);
+  assert.equal(callSupport(s,6,()=>false),false);
+  assert.equal(s.stock[6],6);
+  const launch=order=>{
+    for(let i=0;i<order.count;i++)s.squad.push({duty:'aboard'});
+    return true;
+  };
+  for(let i=0;i<3;i++)assert.ok(callSupport(s,6,launch));
+  assert.equal(s.squad.length,6);assert.ok(!s.stock[6]);
+  assert.equal(purchase(s,6,kit),false);
+  assert.ok(purchase(s,8,kit));assert.ok(callSupport(s,8,()=>true));
+  s.squad.pop();s.money=270;
+  assert.equal(shopStatus(s,6,kit).price,270);assert.ok(purchase(s,6,kit));
+  assert.equal(s.money,0);assert.equal(s.stock[6],1);
+  assert.ok(callSupport(s,6,launch));assert.equal(s.squad.length,6);
+});
+test('manual air support has three prices, distinct timers and consumes only on a successful handoff', () => {
+  const kit=stock();
+  for(const [id,price,duration] of [[8,600,20],[9,1200,45],[10,1800,40]]){
+    const s=createRun(),item=SHOP[id-1];
+    assert.equal(item.price,price);assert.equal(item.duration,duration);
+    assert.ok(item.cooldown>=duration);
+    s.money=price-1;
+    assert.equal(purchase(s,id,kit),false);
+    s.money++;
+    assert.equal(purchase(s,id,kit),true);
+    assert.equal(s.money,0);assert.equal(s.spent,price);
+    const remaining=s.timer;
+    assert.equal(callSupport(s,id,()=>false),false);
+    assert.equal(s.timer,remaining,'a rejected handoff must not start the wave');
+    assert.equal(s.stock[id],true);assert.equal(s.cool[id],undefined);
+    assert.equal(callSupport(s,id,order=>order.id===id),true);
+    assert.equal(s.timer,0,'no paid flying time is lost waiting for the first enemy');
+    assert.equal(s.stock[id],false);
+    assert.equal(s.cool[id],item.cooldown);
+    assert.equal(callSupport(s,id,()=>true),false);
+    s.money=price;
+    assert.equal(purchase(s,id,kit),false);
+    advance(s,item.cooldown+.1,false,()=>{});
+    assert.equal(purchase(s,id,kit),true);
+    assert.equal(callSupport(s,id,()=>true),true);
+  }
 });
 test('strike prefers a live marked contact, then the densest formation, ignoring the fallen', () => {
   const target=(x,z)=>({h:{alive:true,pos:{x,y:0,z}}});
@@ -183,4 +323,16 @@ test('strike prefers a live marked contact, then the densest formation, ignoring
   assert.equal(bestTarget(group,d),c);
   for (const e of group)e.h.alive=false;
   assert.equal(bestTarget(group,null),null);
+});
+test('a marked aircraft, hidden unit or passenger never redirects an air-to-ground strike',()=>{
+  const unit=()=>({h:{alive:true,pos:{x:2,y:1,z:-14}}});
+  const truck=unit();truck.vehicle={air:false};
+  const crew=unit();crew.h.sit={};
+  const boarding=unit();boarding.ride={};
+  const hidden=unit();hidden.h.hidden=true;
+  const gone=unit();gone.h.removed=true;
+  const aircraft=unit();aircraft.vehicle={air:true};
+  const excluded=[crew,boarding,hidden,gone,aircraft];
+  for(const mark of excluded)assert.equal(bestTarget([...excluded,truck],mark),truck);
+  assert.equal(bestTarget(excluded,aircraft),null);
 });

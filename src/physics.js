@@ -93,18 +93,23 @@ function rayStatic(o, d, max, bullet, glass) {
 
 export function rayGround(o, d, max) {
   if (G.groundFn) { // march over uneven terrain, then bisect
+    // Narrow snow banks can fit between the distant 1.5 m terrain probes.
+    // Retain the first exact hit unless a nearer hill interrupts the shot.
+    const dug=G.survival?.earth?.intersect(o,d,max);
+    if(dug)max=dug.t;
     let tPrev = 0;
     for (let t = 0.5; t <= max + 0.5; t += t < 20 ? 0.5 : 1.5) {
       const tt = Math.min(t, max);
       if (o.y + d.y * tt <= G.groundFn(o.x + d.x * tt, o.z + d.z * tt)) {
         let a = tPrev, b = tt;
         for (let k = 0; k < 8; k++) { const m = (a + b) / 2; if (o.y + d.y * m <= G.groundFn(o.x + d.x * m, o.z + d.z * m)) b = m; else a = m; }
+        if(dug&&dug.t-b<.007)return dug;
         const p = new THREE.Vector3(o.x + d.x * b, o.y + d.y * b, o.z + d.z * b);
         return { t: b, point: p, normal: new THREE.Vector3(0, 1, 0), mat: 'snow' };
       }
       tPrev = tt; if (tt >= max) break;
     }
-    return null;
+    return dug||null;
   }
   if (d.y > -1e-4) return null;
   let t = (bedY(o.x) - o.y) / d.y;
@@ -144,7 +149,13 @@ export function raycast(o, d, max, ignore = null, opts = {}) {
     if (r && r.t < max) { best = r; best.ent = e; max = r.t; }
   }
   const mobile=traceBodies(o,d,max,ignore,{bullet:true,occupant:best?.ent || null});
-  if (mobile && (!best || mobile.t<max)) best=mobile;
+  if (mobile && (!best || mobile.t<max)) {
+    // An allied reinforcement vehicle still stops the round. Do not give
+    // the shooter's team a damage target or a hit marker for its own hull.
+    if(G.survival&&opts.factionSkip&&mobile.ent?.defender&&mobile.ent.faction===opts.factionSkip)
+      delete mobile.ent;
+    best=mobile;
+  }
   if (best && !best.point) best.point = new THREE.Vector3().copy(o).addScaledVector(d, best.t);
   return best;
 }
@@ -153,6 +164,7 @@ const _d = new THREE.Vector3();
 export function los(a, b, ignore=null) {
   _d.subVectors(b, a); const L = _d.length(); if (L < 1e-4) return true;
   _d.multiplyScalar(1 / L);
+  if(G.survival?.earth&&Math.min(a.y,b.y)<.32&&G.survival.earth.occluded(a,b))return false;
   return !rayBoxes(a, _d, L - 0.05, true, false, ignore);
 }
 

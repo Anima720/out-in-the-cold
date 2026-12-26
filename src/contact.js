@@ -1,12 +1,14 @@
 // Sight is sampled from the current pose. AI decisions consume copies, never live player vectors.
 // A report keeps the witness's original timestamp and cannot itself be relayed.
 import { G, THREE } from './core.js';
+import { J } from './humans.js';
 import { los, groundY, rayBoxes } from './physics.js';
 
 const MEMORY = 6, REPORT = 2.4, RADIO = 26;
 const v = () => new THREE.Vector3();
 const _test = v(), _dir = v();
 export function clearContact(e) {
+  if(e.watch){e.watch.focus=null;e.h.watchTarget=null;}
   e.seen = e.seenLow = false;
   e.lastSeenT = -Infinity; e.losT = e.hiddenT = 0;
   e.contact = e.lob = e.suppPoint = e.downPoint = e.dtg = e.dodge = null;
@@ -40,13 +42,20 @@ function listen(e) {
 
 // Vehicles pass themselves as 'ignore' to avoid seeing their own hull. They do not use infantry radio.
 export function scanContact(e, dt, eye, range = Infinity, ignore = null, force = false) {
-  const p = G.player;
+  let p = G.player;
   e.losT = (e.losT || 0) - dt;
   if (force || e.losT <= 0 || (e.seen && !knownContact(e))) {
     // Stagger the regular checks. A shot, or a completed peek, always gets a fresh check.
     e.losT = (ignore ? 0.16 : 0.23) + (e.h?.phase % 1 || 0) * 0.065;
-    const visible = p?.alive && !e.h?.firstPose && eye.distanceToSquared(p.eye) < range * range
+    let visible = p?.alive && !e.h?.firstPose && eye.distanceToSquared(p.eye) < range * range
       && (los(eye, p.eye, ignore) ? p.eye : los(eye, p.chest, ignore) ? p.chest : null);
+    // Only the station challenge installs this hook. The sighting still
+    // goes through the common memory and radio rules below.
+    if(e.watch?.findDefender&&!e.h.firstPose){
+      const defender=e.watch.findDefender(e,eye,range,visible);
+      e.h.watchTarget=defender;
+      if(defender){p=defender;visible=defender.j[J.Ne];}
+    }
     e.seen = !!visible;
     if (visible) {
       const c = record(e);

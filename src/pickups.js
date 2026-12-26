@@ -89,7 +89,16 @@ export function updatePickups() {
   const P = G.player;
   G.pickPrompt = null;
   if (!key('KeyF')) lockF = false;
-  if (!P || !P.alive || P.mounted) { hold = 0; target = null; return; }
+  if (!P || !P.alive || P.mounted || G.sortie) {
+    hold = 0; target = null;
+    // The station can be defended for many waves without leaving the gun.
+    // Retire loot along with its body even while ground controls are disabled.
+    for (let i=G.pickups.length-1;i>=0;i--) {
+      const h=G.pickups[i].h;
+      if (h.removed || h.hidden) G.pickups.splice(i,1);
+    }
+    return;
+  }
   let swap = null, sd = Infinity;
   eye.copy(P.pos); eye.y += .95;
   for (let i = G.pickups.length - 1; i >= 0; i--) {

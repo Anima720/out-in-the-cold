@@ -1,7 +1,9 @@
 // The playable dialogue is indexed once. Duplicate IDs are an error, including
 // collisions between chapters that happen to initialize in a different order.
 // Format: cue, character, spoken text, simplified Chinese subtitle, radio link.
+import { WINTER_CUES } from './winter-lines.js';
 const cues=[
+  ...WINTER_CUES,
   // cave
   ['P1_TRUCK_00','TRUCK', 'Boss. Boss! You with us?', '头儿。头儿！还清醒吗？'],
   ['P1_GRIN_01','GRINCH', "Whole mountain came down. Price got the President out — bird's long gone.", '整座山都塌了。普莱斯把总统带出去了——直升机早飞了。'],

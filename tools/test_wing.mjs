@@ -57,7 +57,12 @@ function movie(){
   const second=film.scene.getObjectByName('28 • wingman');
   const gear=aircraft.getObjectByName('tow link');
   assert.ok(film.scene!==G.scene&&film.camera!==G.camera);
-  assert.equal(film.duration,12.8);
+  assert.equal(film.duration,24);
+  const pilot=aircraft.getObjectByName('flight lead • visor');
+  const director=film.scene.getObjectByName('launch director');
+  const shuttle=film.scene.getObjectByName('catapult shuttle');
+  const axle=gear.getObjectByName('twin nose wheels'),bar=gear.getObjectByName('launch bar');
+  const deck=film.scene.getObjectByName('exercise carrier');
   const at=t=>film.update(t-film.time);
   const project=o=>o.getWorldPosition(vec()).project(film.camera);
   function framed(o,margin=1){
@@ -66,26 +71,43 @@ function movie(){
     assert.ok(p.z<1&&p.z>0);
   }
   assert.equal(at(1.4),false);framed(aircraft);
-  at(3.45);framed(aircraft);framed(film.scene.getObjectByName('launch director'));
+  at(3.45);framed(aircraft);
   const initial=aircraft.position.clone();
   film.pause();film.update(3,false);close(film.time,3.45);
   assert.ok(initial.equals(aircraft.position));assert.equal(draws,2);
   film.pause(false);at(4.92);
   assert.ok(gear.visible&&initial.equals(aircraft.position));
-  width=812;height=812;at(5.731);
+  const mark=(name,x,y,z)=>({name,getWorldPosition:v=>v.set(x,y,z)});
+  framed(mark('island',22,10,32));
+  width=812;height=812;at(6.71);
   close(film.camera.aspect,1);framed(aircraft);
-  assert.ok(aircraft.position.z<-5&&aircraft.position.z>-7);
   width=1920;height=1080;
-  for(const t of [6.63,6.65,7.52,7.66,7.78,8.6,8.61,9.7,10.8,11.7,12.51]){
-    at(t);framed(aircraft,.68);
-    if(t>=10.8)framed(second);
+  for(const t of [6.91,7.67,8.39]){at(t);framed(pilot,.5);}
+  assert.ok(pilot.rotation.y<-.6);
+  for(const t of [8.41,9.23,9.69]){
+    at(t);framed(director.getObjectByName('deck cranial'),.6);framed(aircraft,.71);
   }
-  assert.ok(!gear.visible&&second.visible&&aircraft.position.y>38);
-  assert.equal(at(12.8),true);
+  for(const t of [9.71,10.19,10.78,11.74]){
+    at(t);framed(mark('nose wheel',0,.291,-4.609),.62);framed(shuttle,.85);
+  }
+  at(12.75);framed(aircraft);
+  at(14.2);assert.ok(initial.equals(aircraft.position));close(shuttle.position.z,-5.649);
+  at(14.89);close(aircraft.position.z,-101.4/16);close(shuttle.position.z,aircraft.position.z-5.649);
+  close(axle.rotation.x,aircraft.position.z/.291);close(bar.rotation.x,0);
+  at(15.58);close(aircraft.position.z,-101.4/4);assert.ok(gear.visible&&shuttle.visible);
+  for(const t of [16.52,16.789,16.96,17.31,17.59,18.407,19.42,19.45,20.841,22.314,23.934]){
+    at(t);framed(aircraft,.68);
+    if(t===16.96)close(aircraft.position.z,-101.4);
+    if(t===17.59)assert.ok(bar.rotation.x>1.2&&gear.visible&&!shuttle.visible);
+    if(t>=19.45){framed(second,.81);assert.ok(!deck.visible&&second.visible);}
+    else assert.ok(deck.visible&&!second.visible);
+  }
+  assert.ok(!gear.visible&&!shuttle.visible&&aircraft.position.y>90);
+  assert.equal(at(24),true);
   assert.equal(clears,draws);
   film.stop();film.stop();assert.equal(film.update(1),true);
   assert.equal(film.scene.children.length,0);released();
-  for(const t of [0,3.96,5.322,10.498]){
+  for(const t of [0,4.889,10.498,14.878,18.214,22.89]){
     const skip=startWingIntro({renderer}),check=expectReleased(skip.scene);
     skip.update(t,false);skip.stop();skip.pause(false);skip.stop();
     assert.equal(skip.scene.children.length,0);check();
@@ -136,7 +158,8 @@ function orbit(){
   const {scene,camera,sentinel}=setup();
   const a={h:{alive:true,hidden:true,pos:vec(7,0,-30)}};
   const b={h:{alive:true,removed:true,pos:vec(-18,0,-40)}};
-  const hits=[],wing=createAirWing({scene,camera,getTargets:()=>[a,b],random:mulberry32(199),
+  const hits=[],reports=[],wing=createAirWing({scene,camera,getTargets:()=>[a,b],random:mulberry32(199),
+    radio:code=>reports.push(code),
     strike:(p,r,d)=>hits.push({p,r,d})});
   const check=expectReleased(scene);
   assert.ok(!wing.callHelo(-5)&&!wing.callHelo(NaN));
@@ -165,11 +188,37 @@ function orbit(){
   a.h.alive=false;b.h.removed=false;
   wing.update(3.12);assert.ok(hits.length>9);
   for(const h of hits.slice(9))assert.ok(h.p.distanceTo(b.h.pos)<1.1);
-  wing.update(27);
+  const firstPilot=wing.helo;
+  assert.equal(firstPilot.maxHp,1600);
+  wing.update(127);
+  assert.ok(wing.heloActive&&firstPilot.alive&&!wing.callHelo());
+  assert.deepEqual(reports,['helo-on']);
+  assert.ok(firstPilot.pos.equals(root.position)&&firstPilot.vel.length()>2);
+  assert.ok(!firstPilot.hurt(NaN)&&!firstPilot.hurt(-10));
+  wing.pause();assert.ok(!firstPilot.hurt(1200));wing.pause(false);
+  assert.equal(firstPilot.hp,1600);assert.ok(firstPilot.hurt(1011,vec(.4,0,1)));
+  assert.ok(firstPilot.hurt(22));wing.update(.5);
+  assert.deepEqual(reports,['helo-on','helo-hit']);
+  assert.equal(firstPilot.hp,567);
+  assert.ok(scene.getObjectByName('drifting spray').visible);
+  assert.ok(firstPilot.hurt(1000));assert.equal(firstPilot.hp,0);
+  assert.ok(!firstPilot.alive&&!firstPilot.hurt(12)&&!wing.helo);
+  assert.ok(wing.heloActive&&!wing.callHelo());
+  assert.deepEqual(reports,['helo-on','helo-hit','helo-down']);
+  assert.ok(!root.getObjectByName('gunship searchlight').visible);
+  const y0=root.position.y;
+  wing.pause();wing.update(8);assert.equal(y0,root.position.y);wing.pause(false);
+  wing.update(1);assert.ok(root.position.y<y0-4);wing.update(4);
   assert.equal(wing.heloActive,false);assert.equal(root.visible,false);
   const n=hits.length;wing.update(4);assert.equal(hits.length,n);
-  assert.ok(wing.callHelo(7));wing.update(7);assert.ok(!wing.heloActive);
+  b.vehicle={};b.h.pos.set(0,24,-43);b.h.vel=vec(5,0,0);
+  assert.ok(wing.callHelo(7));wing.update(17);assert.ok(wing.heloActive);
+  assert.equal(wing.helo.hp,1600);assert.ok(!firstPilot.hurt(1000));assert.equal(wing.helo.hp,1600);
+  assert.equal(reports.at(-1),'helo-on');
+  assert.ok(hits.length>n&&hits.slice(n).every(h=>h.p.x>0&&Math.abs(h.p.y-24)<.0001));
+  const secondPilot=wing.helo;
   wing.dispose();assert.deepEqual(scene.children,[sentinel]);check();
+  assert.ok(!secondPilot.alive&&!secondPilot.hurt(1)&&!wing.helo);
 }
 
 // Mock only Web Audio nodes used by the real game sound mixer. Verify that
@@ -197,7 +246,8 @@ function audio(){
   for(const s of ['wind','heli','explosion','rocket','clang','clack','clink','dshk_far','imp_hard'])A.b[s]={duration:1};
   try{
     const f=startWingIntro({renderer:{getSize:s=>s.set(1366,768)}});
-    f.update(7.74,false);assert.equal(A.loops.size,3);f.stop();
+    f.update(13.975,false);f.update(.26,false);
+    assert.equal(A.loops.size,4);assert.ok(A.voices>=2);f.stop();
     assert.deepEqual([...A.loops],[other]);assert.equal(A.voices,0);
     const {scene,camera}=setup();
     const wing=createAirWing({scene,camera,strike:()=>{},

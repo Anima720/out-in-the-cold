@@ -19,8 +19,11 @@ const bundle=await build({stdin:{resolveDir:root,contents:`
   export * from './src/survival-field.js';
 `}, write:false, bundle:true, platform:'node', format:'esm'});
 globalThis.window={};
+const ctx=new Proxy({createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)})},
+  {get:(o,k)=>o[k]||(()=>({addColorStop(){}}))});
+globalThis.document={createElement:()=>({getContext:()=>ctx})};
 const {G,THREE,reseed,mulberry32,P,S,TX,initHumans,clearHumans,J,D,AI,requestToken,TOK,createRun,advance,purchase,callSupport,createAirWing,
-  deployEnemy,updateField,fireSupport,sendTeam}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+  deployEnemy,updateField,fireSupport,sendTeam,takeWatch,clearSquad}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 const dt=1/60;
 TX.camoRU=TX.camoUS={map:null,normalMap:null,orm:null};
 G.scene=new THREE.Scene(); G.groundFn=()=>0; G.fx={impact(){},decal(){},flash(){},tracer(){},bloodPool(){},muzzle(){}};
@@ -28,6 +31,7 @@ initHumans();
 const rnd=Math.random;
 let s;
 function reset(){
+  if(s)clearSquad(s);
   Math.random=mulberry32(80311); reseed(55);
   clearHumans(); G.mates.length=G.enemies.length=G.boxes.length=0;
   G.resetCombat(); G.lvl=5; G.state='play'; G.t=0; G.dt=dt; G.hud=null;
@@ -47,6 +51,13 @@ try {
   reset(); tick();
   const first=G.enemies[0];
   const funds=s.money;
+  first.h.sit={};
+  fireSupport(s,first.h.pos.clone(),8,500);
+  assert.ok(first.h.alive&&s.money===funds,'passenger hit through the vehicle body');
+  first.h.sit=null;first.h.hidden=true;
+  fireSupport(s,first.h.pos.clone(),8,500);
+  assert.ok(first.h.alive&&s.money===funds,'hidden passenger hit before deployment');
+  first.h.hidden=false;
   fireSupport(s,new THREE.Vector3(100,0,100),7.5,500);
   assert.equal(s.money,funds);
   assert.equal(first.h.alive,true);
@@ -101,9 +112,9 @@ try {
   const enemy=G.enemies[0];
   enemy.h.pos.set(-2,0,-20); enemy.h.firstPose=true; enemy.h.animate(dt);
   const before=s.money;
-  assert.equal(sendTeam(s,50),true);
+  assert.equal(sendTeam(s,2),true);
   const troops=[...G.mates];
-  assert.equal(sendTeam(s,50),false);
+  assert.equal(sendTeam(s,7),false);
   assert.equal(G.mates.length,2);
   AI.forceDown=0;
   for(let i=0;i<60*28 && enemy.h.alive;i++) {
@@ -115,10 +126,84 @@ try {
   assert.ok(s.money>before);
   assert.equal(s.kills,1); assert.equal(s.supportKills,1);
   for(let i=0;i<60*53;i++){ G.t+=dt; updateField(s,dt); }
-  assert.equal(G.mates.length,0);
-  assert.ok(troops.every(m=>m.h.hidden),'active shooters must stop targeting withdrawn allies');
+  assert.equal(G.mates.length,2,'living defenders stay until killed');
+  clearSquad(s);
+  assert.ok(troops.every(m=>m.h.removed));
   assert.ok(!G.humans.some(h=>h.faction==='us'));
-  console.log('PASS gunmen can shoot, kill, earn support credit and leave the field');
+  console.log('PASS gunmen can shoot, kill, earn support credit and remain on station');
+
+  reset();
+  assert.equal(takeWatch(s,Infinity),false);
+  assert.equal(takeWatch(s,0),false);
+  const retire=takeWatch(s,20);
+  assert.equal(typeof retire,'function');
+  assert.equal(G.mates.length,2);
+  const guards=G.mates.slice();
+  tick();
+  assert.ok(sendTeam(s,2));
+  const paid=G.mates.slice(2);
+  assert.equal(G.mates.length,4);
+  assert.ok(G.mates.every(m=>m.h.slot>=0));
+  assert.equal(takeWatch(s,20),false,'the same sortie cannot request another handoff');
+  retire();retire();
+  assert.equal(G.mates.length,4);
+  assert.ok(guards.every(m=>!m.h.removed));
+  assert.ok(paid.every(m=>G.mates.includes(m)&&!m.h.hidden));
+  const finishNext=takeWatch(s,45);
+  retire();
+  assert.equal(G.mates.length,4,'an old callback cannot end a new handoff');
+  assert.ok(s.relief);
+  for(let i=0;i<46*20;i++)updateField(s,.05);
+  assert.equal(G.mates.length,4);
+  assert.ok(paid.every(m=>G.mates.includes(m)&&!m.h.hidden));
+  assert.ok(!s.relief);
+  const endThird=takeWatch(s,40);
+  finishNext();
+  for(let i=0;i<6*20;i++)updateField(s,.05);
+  assert.equal(G.mates.length,4);
+  assert.ok(paid.every(m=>!m.h.removed));
+  endThird();
+  clearSquad(s);
+  assert.equal(G.mates.length,0);
+  assert.ok(!G.humans.some(h=>h.faction==='us'));
+  s.phase='dead';assert.equal(takeWatch(s,20),false);
+  console.log('PASS relief guards and purchased infantry stay after manual and timed handoffs');
+
+  reset();tick();
+  const reliefEnemy=G.enemies[0];
+  reliefEnemy.h.pos.set(-2,0,-21);reliefEnemy.h.animate(dt);
+  assert.ok(takeWatch(s,45));
+  for(let i=0;i<60*35&&reliefEnemy.h.alive;i++){
+    G.t+=dt;updateField(s,dt);
+    for(const m of G.mates){m.update(dt);m.h.update(dt);}
+    reliefEnemy.h.update(dt);
+  }
+  assert.equal(reliefEnemy.h.alive,false);
+  assert.equal(s.supportKills,1);assert.equal(s.earned,20);
+  console.log('PASS replacement guards engage while the player is airborne, with support credit');
+
+  reset();tick();
+  assert.ok(sendTeam(s,2));assert.ok(sendTeam(s,2));
+  const returnToPost=takeWatch(s,40);
+  const both=G.mates.slice();
+  assert.equal(both.length,4);
+  for(let i=0;i<680&&s.cleared<1;i++){
+    tick(.05);
+    for(const m of G.mates){m.update(.05);m.h.update(.05);}
+    for(const e of G.enemies)if(e.h.alive){
+      e.h.pos.set((e.watch.id-3)*2,0,-24);
+      e.h.update(.05);
+    }
+  }
+  assert.equal(s.cleared,1,'combined ground defense can stop an exposed first wave');
+  assert.equal(s.supportKills,5);
+  assert.equal(s.money,200+5*20+120);
+  assert.equal(G.mates.length,4,'a wave transition must not recall the relief guards');
+  tick();assert.equal(s.wave,2);
+  returnToPost();
+  assert.equal(G.mates.length,4);
+  assert.ok(G.mates.every(m=>both.includes(m)&&m.h.alive));
+  console.log('PASS both squads defend concurrently across a wave transition, no duplicate credit');
 
   for(const finish of [false,true]) {
     reset(); tick();

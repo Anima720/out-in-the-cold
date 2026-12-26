@@ -35,7 +35,7 @@ function workCoat(base) {
 // sleeve can follow the elbow during a turn or knock. The actual wrist returned
 // by the contact solver includes any displacement caused by the grip.
 const cuffs=new WeakMap();
-function grasp(g,b,mats,o){
+export function grasp(g,b,mats,o){
   const {m}=hand(b,{...o,cuff:false});
   const arm=new THREE.Group(),cloth=new Builder();
   arm.name=o.tag+'-sleeve';
@@ -48,7 +48,7 @@ function grasp(g,b,mats,o){
   cuffs.set(g,{arm,across:V3().setFromMatrixColumn(m,0)});
 }
 const axis=V3(),side=V3(),up=V3(),frame=new THREE.Matrix4(),inv=new THREE.Quaternion();
-function support(g,x,y,z){
+export function support(g,x,y,z){
   const {arm,across}=cuffs.get(g);
   axis.set(x,y,z).sub(g.position).applyQuaternion(inv.copy(g.quaternion).invert()).sub(arm.position).normalize();
   side.copy(across).projectOnPlane(axis).normalize();

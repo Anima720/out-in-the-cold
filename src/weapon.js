@@ -1,6 +1,7 @@
 import { armPrints } from './carried-arms.js';
 import { loadLauncher, ROUND } from './launcher-motion.js';
 import { alignPrism, focusEyepiece, SEAL } from './eye-relief.js';
+import { engineerHands } from './watch-tool.js';
 import { updateWork } from './north-tools.js';
 import { G, THREE, rr, clamp, damp, lerp, smooth } from './core.js';
 import { fireRocket } from './vehicles.js';
@@ -656,6 +657,7 @@ export function updateViewmodel(dt, p) {
     W.scene.environmentIntensity = Math.max(.58,(G.scene.environmentIntensity ?? 1) * lerp(1,.65,ind));
     W.fill.intensity=.68+(1-Math.min(1,sk))*.21+ind*.04;
   }
+  if((G.survival?.building||W.fieldTool?.visible)&&engineerHands(W,VM,G.survival?.building))return;
   if(G.north){W.attm.scope.visible=false;updateWork(W,p,VM,dt);return;}
   // Cant the complete gun/optic around the eye's view axis, not the weapon's grip origin.
   W.root.rotation.z = W.inspect ? 0 : -(p.leanOff || 0) * 0.3 * (1 - W.adsT);   // hip: gun cants with the lean; ADS: rigid with the eye so sight/reticle stay on the crosshair

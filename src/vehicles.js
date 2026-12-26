@@ -28,6 +28,7 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _d = new THREE.Vector3
 // ---------- explosions & damage ----------
 export function explodeAt(pos, size = 1, radius = 7, maxDmg = 70, o = {}) {
   G.fx.explosion(pos, size, o);
+  G.survival?.engineer?.blast(pos,radius,maxDmg);
   const P = G.player;
   const d = pos.distanceTo(P.chest);
   if (d < radius && !o.noPlayerDmg) P.damage(maxDmg * Math.pow(1 - d / radius, 1.4), pos);

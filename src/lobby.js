@@ -11,7 +11,7 @@ import { showTitleTheme, updateTitleVolume } from './title-theme.js';
 const CHAPTERS = [
   [10, '01', '坍塌', '地下 430 米。矿灯还亮着，有人比你们更急着离开。'],
   [20, '02', '升井', '暴雪封住了矿区。货场里，最后一列运矿车即将出发。'],
-  [0,  '03', '铁马', '沿车厢向前，夺回车头。越过峡谷就是雷达站。'],
+  [0,  '03', '铁马', '沿车厢向前，夺回车头。北去的铁路穿过一座孤桥。'],
   [30, '04', '桥下余火', '断桥下，三短闪。顺着维修班留下的路标，打开通往冰面的南闸。'],
   [40, '05', '冰河急行', '一辆缴获的卡车，一条正在解冻的冬季便道。别让追兵封住峡口。'],
   [4,  '06', '最后阵地', '把情报送出去。只要信号还在，就有人能听见。'],
@@ -103,6 +103,7 @@ function challengeBrief() {
     <div class="watch-keys">
       <div><kbd>B</kbd>暂停整备，购买弹药、护甲和支援</div>
       <div><kbd>5</kbd>空袭　<kbd>6</kbd>援军　<kbd>7</kbd>武装直升机</div>
+      <div><kbd>8</kbd>选点轰炸　<kbd>9</kbd>驾驶舰载机　<kbd>0</kbd>炮艇</div>
       <div><kbd>T</kbd>标记目标　<kbd>Enter</kbd>提前迎敌</div>
     </div>
     <button class="btn primary" data-a="survival">进入挑战 <span>›</span></button>

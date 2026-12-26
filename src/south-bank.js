@@ -2,7 +2,9 @@
 // Walkable ground, the skid marks and the snow mesh use the same profile.
 import { THREE as T, mulberry32, smooth, clamp } from './core.js';
 import { M } from './mats.js';
+import { W } from './world.js';
 import { Panels } from './motor-kit.js';
+import { buildMachinery } from './south-machinery.js';
 import { treeMeshes } from './trees.js';
 import { addBox } from './physics.js';
 import { roadLamp, pulseLamp, signalFace, softAmber } from './repair-lamp.js';
@@ -113,11 +115,12 @@ function landscape(parent,rng){
     const ridges=smooth((Math.abs(x)-14)/12);
     const lumps=1.52*Math.sin(.31*x+.234*z)+.87*Math.sin(.44*z-.174*x)+rng()*.51;
     y+=ridges*lumps;
+    if(x>12.8&&x<15&&z>-15.4&&z<-3.7)y=Math.min(0,y);
     p.setY(i,y-.015);
     uv.setXY(i,x/5.1,z/5.1);
   }
   geo.computeVertexNormals();
-  const snow=new T.Mesh(geo,M.snow);snow.receiveShadow=true;parent.add(snow);
+  const snow=new T.Mesh(geo,W.mat.snow);snow.receiveShadow=true;parent.add(snow);
   const ice=new T.Mesh(new T.PlaneGeometry(89,197).rotateX(-H),M.ice);
   const iu=ice.geometry.getAttribute('uv');
   for(let i=0;i<iu.count;i++)iu.setXY(i,iu.getX(i)*10,iu.getY(i)*22);
@@ -147,11 +150,77 @@ function landscape(parent,rng){
   return forest;
 }
 
+// Thin banks of wind-packed snow sit against the *outside* of the solid
+// cover. One surface for the whole yard, including all wall contact shading.
+function snowAprons(root,cargo,blocks){
+  const pos=[],uv=[],shade=[],idx=[];
+  const rand=mulberry32(76135);
+  function strip(x0,z0,x1,z1,depth,height){
+    const dx=x1-x0,dz=z1-z0,L=Math.hypot(dx,dz),n=Math.ceil(L/.34);
+    const nx=dz/L,nz=-dx/L,first=pos.length/3,phase=rand()*6.28;
+    for(let i=0;i<=n;i++){
+      const t=i/n,along=t*L;
+      const envelope=smooth(Math.min(1,t*5,(1-t)*5));
+      const width=depth*(.78+.16*Math.sin(along*2.4+phase)+.18*rand());
+      const peak=height*(.73+.16*Math.cos(along*1.7+phase)+.2*rand())*envelope;
+      for(let k=0;k<=4;k++){
+        const u=k/4,reach=width*u-.036;
+        const x=x0+dx*t+nx*reach,z=z0+dz*t+nz*reach;
+        const drift=peak*[.92,1,.69,.29,0][k];
+        const y=southGround(x,z)+drift-.029;
+        pos.push(x,y,z);uv.push(x/5.1,z/5.1);
+        const c=(.56+.44*smooth((u+.03)/.63))*(.97+.03*rand());
+        shade.push(c*.98,c*.994,c);
+        if(i&&k){
+          const j=first+i*5+k;
+          idx.push(j-6,j-1,j-5,j-5,j-1,j);
+        }
+      }
+    }
+  }
+  function edge(x,z,w,d=1.3){
+    for(const a of [-1,1]){
+      const u=w*.53,v=d*.56;
+      strip(x+a*u,z+a*d*.5,x-a*u,z+a*d*.5,a>0?.62:.49,a>0?.18:.134);
+      strip(x+a*w*.5,z-a*v,x+a*w*.5,z+a*v,.46,.12);
+    }
+  }
+  for(const [x,z,w,,d] of cargo)edge(x,z,w,d);
+  for(const [x,z,w] of blocks)edge(x,z,w,1.02);
+  for(const [x,z,d,side] of [[9.09,14.68,12.54,1],[-7.4,-6.65,11.38,-1],
+    [-7.54,-33,18.2,-1],[8.04,-37.74,10.04,1],[5.08,-11.47,5,1]]){
+    strip(x,z+side*d*.51,x,z-side*d*.51,1.32,.43);
+  }
+  for(const sign of [-1,1]){
+    const x=sign>0?13.87:-12.93;
+    for(let z=-46;z<51;z+=7.72){
+      if(sign>0&&z>-21&&z<20)continue;
+      strip(x,z+3.3+4.9*sign,x,z+3.3-4.9*sign,1.29+rand()*.46,.5+rand()*.21);
+    }
+    strip(sign*13.89,-21.71,sign*5.41,-21.71+sign*.001,.9,.31);
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  g.setAttribute('color',new T.Float32BufferAttribute(shade,3));
+  g.setIndex(idx);g.computeVertexNormals();
+  const mat=M.snow.clone();mat.vertexColors=true;
+  const o=new T.Mesh(g,mat);o.receiveShadow=true;
+  o.name='Packed snow / service road';root.add(o);
+  return mat;
+}
 function crate(b,x,z,w,h=1.04,d=1.3){
   const wood=0x756246,top=southGround(x,z)+h;
   b.block(x,top-h*.52,z,w,h*1.03,d,wood,0,0,0,0,'cloth');
   for(const side of [-1,1]){
     b.block(x+side*(w*.5-.15),top-h*.5,z,.085,h+.03,d+.05,0x474236);
+    const face=z+side*(d*.5+.015);
+    for(let j=1;j<5;j++)b.block(x,top-j*h/5,face,w-.08,.012,.015,0x473928);
+    for(const a of [-1,1]){
+      b.block(x+a*(w*.5-.164),top-h*.5,face,.069,h,.054,coal);
+      b.block(x+a*(w*.5-.164),top-.25,face+side*.038,.107,.128,.058,iron);
+      b.block(x+a*(w*.5-.271),top-.245,face,.057,.119,.029,0xdcc797);
+    }
     for(const s of [-1,1]){
       b.block(x,top-h*.5+s*(h*.5-.085),z+side*d/2,w,.12,.095,0x99805a);
       b.link([x-s*(w*.5-.1),top-.14,z+side*(d/2+.016)],[x+s*(w*.5-.1),top-h+.11,z+side*(d/2+.016)],.051,0x8b7856,5);
@@ -255,33 +324,9 @@ function winchHouse(b){
     for(let i=0;i<5;i++)b.block(x,.23+i*.48,-4.737,.15,.22,.04,yellow);
   }
   for(const z of [-5.6,-9.5,-13.78])b.block(9.48,4.12,z,8.45,.25,.2,coal);
-  for(const x of [7,11.8]){
-    b.rod(x,3.66,-10,.04,.91,steel);
-    b.block(x,3.26,-10,.49,.11,1.86,coal);
-    b.block(x,3.17,-10,.4,.06,1.72,0xffedb7,0,0,0,0,'light');
-  }
-  b.block(7.64,1.23,-10.44,2.13,2.52,.71,0x394544);
-  b.block(7.64,1.26,-10.03,1.94,2.15,.15,0x626b5d);
-  for(let i=0;i<3;i++){
-    b.rod(7.07+i*.56,2.06,-9.919,.18,.075,coal,H);
-    b.rod(7.07+i*.56,2.06,-9.869,.121,.039,0xdce6d8,H);
-    b.rod(7.07+i*.56,2.124,-9.841,.014,.104,red,0,i-.5);
-  }
-  for(let i=0;i<3;i++){
-    b.rod(7.1+i*.52,2.9,-10.45,.081,1.8,coal);
-    b.link([7.1+i*.52,3.79,-10.45],[7.1+i*.52,3.88,-13.93],.077,coal);
-  }
-  for(let i=0;i<9;i++)b.block(7.64,.46+i*.065,-9.915,1.58,.024,.1,coal);
   addBox(6.51,-.1,-10.86,8.76,2.76,-9.9,'metal');
-  // Diesel breech and exhaust stack.
-  b.block(11.51,.37,-11.8,3.23,.69,2.53,0x333d3a);
-  b.rod(11.5,1.28,-11.79,.77,2.66,0x7a6038,0,H,14);
-  for(let i=-1;i<=1;i++)b.rod(11.54+i*.89,1.28,-11.79,.81,.15,coal,0,H,14);
-  b.rod(12.2,4.16,-12.18,.24,5.64,coal);
-  b.rod(12.2,6.71,-12.18,.32,.22,rustColour);
   addBox(9.88,-.1,-13.11,13.22,2.02,-10.5,'metal');
 }
-const rustColour=0x96492f;
 
 function liftGate(parent,b){
   const gate=new T.Group(),g=new Panels();
@@ -393,8 +438,8 @@ export function buildSouthBank(root){
   }
   const fire=new T.PointLight(0xff6e2a,71,18,1.6);
   fire.position.set(-17.5,2.41,34.2);root.add(fire);
-  const lampLight=new T.PointLight(0xffba77,16,9,1.6);
-  lampLight.position.set(7.55,3.04,-9);root.add(lampLight);
+  const lampLight=new T.PointLight(0xffba77,19,9,1.6);
+  lampLight.position.set(8.05,3.08,-9);root.add(lampLight);
   // Left-hand crash barriers with the winter road milestones.
   for(let z=-42;z<=57;z+=3.3){
     const y=southGround(-12.9,z);
@@ -422,17 +467,16 @@ export function buildSouthBank(root){
   substation(b,10.87,-37.74,5.67,10.04,4.6,0x736750);
   winchHouse(b);
   sign('ЮГ   /   07',8.43,3.81,-4.783,2.65,.792,'#8b351f','#ffddaa');
-  sign('МОТОР',7.62,2.63,-10.19,1.62,.365,'#242f31','#ffca72');
-  const lever=new T.Group(),stick=new Panels();
-  stick.block(0,0,.18,.083,.119,.44,yellow);
-  stick.rod(0,0,.43,.061,.54,0xed5933,0,H);
-  stick.build(lever,'lever');
-  lever.position.set(7.64,1.45,-9.84);root.add(lever);
-  const datum=practical(7.64,1.46,-9.59,.4);
-  for(const [x,z,w,h,d] of [[-9,28,3.24,1.41,1.85],[-5.36,20.3,2.44],[6,16.1,2.24,1.45],[1.53,5.19,2.31,.88],[-4.65,1.02,1.56,1.39],[-8.41,4.83,1.94],[11.75,-2.84,2.65],[2.17,-14.76,2.14,1.48],[-8.92,-15.9,1.67],[-5.79,-26.5,1.9],[-5.28,-36.9,1.94],[5.51,-32.44,2.12,1.24]])crate(b,x,z,w,h,d);
-  for(const p of [[.61,24.44,4.12],[8,21.81,2.53],[-10,16.5,2.22],[-2.71,7.18,3.11],[5.37,1.22,3.14],[-5.22,-5.88,2.48],[.2,-8.52,2.61],[-4.22,-17.36,2.48],[-.35,-26.94,2.46],[9.3,-29.66,3.13]])parapet(b,...p);
+  const machinery=buildMachinery(root,b,sign,practical);
+  const cargo=[[-9,28,3.24,1.41,1.85],[-5.36,20.3,2.44],[6,16.1,2.24,1.45],[1.53,5.19,2.31,.88],[-4.65,1.02,1.56,1.39],[-8.41,4.83,1.94],[11.75,-2.84,2.65],[2.17,-14.76,2.14,1.48],[-8.92,-15.9,1.67],[-5.79,-26.5,1.9],[-5.28,-36.9,1.94],[5.51,-32.44,2.12,1.24]];
+  for(const item of cargo)crate(b,...item);
+  const blocks=[[.61,24.44,4.12],[8,21.81,2.53],[-10,16.5,2.22],[-2.71,7.18,3.11],[5.37,1.22,3.14],[-5.22,-5.88,2.48],[.2,-8.52,2.61],[-4.22,-17.36,2.48],[-.35,-26.94,2.46],[9.3,-29.66,3.13]];
+  for(const item of blocks)parapet(b,...item);
+  maps.push(snowAprons(root,cargo,blocks));
   const cable=derrick(root,b);
-  const raise=liftGate(root,b);
+  let open=0;
+  const move=liftGate(root,b);
+  const raise=u=>{open=u;move(u);};
   sign('07   ·   ЗИМНИК',0,7.63,-21.13,5.8,1.12,'#3a494f','#ffd9a0');
   for(const s of [-1,1]){
     b.block(s*4.68,6.53,-21.16,.7,.42,.41,coal);
@@ -454,9 +498,9 @@ export function buildSouthBank(root){
     pulseLamp(t);
     fire.intensity=79+21*Math.sin(13*t)+9*Math.cos(18*t);
     forest.userData.refresh(player.x,player.z);
-    lever.rotation.x=1.19*(2*leverPos-1);
-    datum.color.set(leverPos>.95?0x76e39b:0xff9c46);
+    machinery.update(t,leverPos,open);
   },dispose(){
+    machinery.dispose();
     lamp.removeFromParent();forest.removeFromParent();
     forest.traverse(o=>{if(o.isInstancedMesh)o.dispose();});
     dot.dispose();for(const obj of [...maps,...glows])obj.dispose();

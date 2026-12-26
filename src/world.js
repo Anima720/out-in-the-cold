@@ -602,8 +602,13 @@ export function updateChunks(force = false) {
 }
 
 // ---------- gorge & bridge ----------
-export function buildGorge() {
+export function clearGorge() {
   if (W.gorgeGroup) { W.root.remove(W.gorgeGroup); disposeGroup(W.gorgeGroup); }
+  W.gorgeGroup=W.midSpan=W.ice=null;
+  if(W.post14)W.post14.group.visible=false;
+}
+export function buildGorge() {
+  clearGorge();
   const {grp,mid,ice}=makeGorge(gorge.D, gorge.W, gorge.iceY, gorge.span0);
   W.gorgeGroup=grp;W.midSpan=mid;W.ice=ice;W.root.add(grp);
   if(!W.post14){

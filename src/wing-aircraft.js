@@ -1,5 +1,6 @@
 // Original naval air group. Metres, +X starboard, +Y up, -Z flight.
 import { THREE as T, clamp, smooth } from './core.js';
+import { launchPilot, launchGear, dorsalPanels } from './wing-flightline.js';
 import { Skin, mount, TAU, LR, X, Y, Z, add, mid, times, ink, seal, rim, nickel } from './airframe-kit.js';
 import { shell, foil, fin, stencil27 } from './wing-kit.js';
 
@@ -23,23 +24,38 @@ function pilot(b,x,y,z,scale=1){
   }
 }
 
-function fighterCockpit(b){
+function fighterCockpit(b,detail){
   const rings=[[-6.81,.54,.121,.02],[-6.24,.69,.451,.305],[-5.86,.75,.536,.511],
     [-5.38,.8,.586,.716],[-4.74,.85,.609,.765],[-4.05,.88,.591,.61],[-3.34,.9,.517,.36],[-2.89,.93,.381,.086]];
-  const n=16;
+  const n=detail?30:16;
   const roof=rings.map(([z,y,w,h])=>Array.from({length:n+1},(_,i)=>{
     const a=Math.PI*i/n;
     return [w*Math.cos(a),y+h*Math.sin(a),z];
   }));
-  for(let j=1;j<roof.length;j++)for(let i=0;i<n;i++){
-    const a=roof[j-1],d=roof[j];
-    const norm=k=>[Math.cos(Math.PI*k/n),Math.sin(Math.PI*k/n),0];
+  // Smooth the launch close-up along the frame stations as well as
+  // around the canopy. Original stations locate the metal surrounds.
+  let sections=roof;
+  if(detail){
+    sections=Array.from({length:(roof.length-1)*4+1},()=>[]);
+    for(let i=0;i<=n;i++){
+      const line=new T.CatmullRomCurve3(roof.map(row=>new T.Vector3(...row[i])));
+      line.getPoints(sections.length-1).forEach((v,j)=>sections[j].push(v.toArray()));
+    }
+  }
+  for(let j=1;j<sections.length;j++)for(let i=0;i<n;i++){
+    const a=sections[j-1],d=sections[j];
+    const norm=k=>{
+      const x=Math.cos(Math.PI*k/n),y=Math.sin(Math.PI*k/n);
+      const slope=detail?((a[k][0]-d[k][0])*x+(a[k][1]-d[k][1])*y)/(d[k][2]-a[k][2]):0;
+      const size=Math.hypot(1,slope);
+      return [x/size,y/size,slope/size];
+    };
     b.quad(a[i],d[i],d[i+1],a[i+1],0x5a8898,'pane',[norm(i),norm(i),norm(i+1),norm(i+1)]);
   }
   for(const j of [1,2,6,7])b.pipe(roof[j],j===2?.04:.029,j===2?ink:rim);
   for(const i of [0,n])b.pipe(roof.map(row=>row[i]),.055,seal);
   b.pad([0,.711,-5.02],[1.02,.18,2.23],.052,seal);
-  pilot(b,0,1.152,-4.99,1.08);
+  if(!detail)pilot(b,0,1.152,-4.99,1.08);
   b.pad([0,.896,-5.65],[.68,.254,.342],.064,ink);
   b.box([0,1.11,-5.88],[.269,.16,.02],0x44d4ae,'pane',[-.47,0,0]);
   for(const s of LR){
@@ -170,22 +186,31 @@ function landingGear(kit,root){
     b.tube([0,.09,0],mid([0,0,0],wheel,.565),.104,silver,'coat');
     b.tube([side*.24,-.09,.671],mid([0,0,0],wheel,.739),.044,rim);
     b.tube(add(wheel,Y,.186),add(wheel,Y,.351),.091,seal);
-    const r=front?.291:.408;
+    const r=front ? .291 : .408;
+    const axle=mount(parent,front?'twin nose wheels':'main wheel',wheel),wheels=new Skin();
+    let link=null;
     for(const v of front?[-.12,.12]:[side*.118]){
-      const o=add(wheel,X,v);
-      b.ring(o,X,r*.71,r*.29,tyre,'rubber',16,8);
-      b.tube(add(o,X,-r*.292),add(o,X,r*.292),r*.534,rim,'metal',12);
-      b.tube(add(o,X,-r*.308),add(o,X,r*.308),r*.32,nickel,'metal',10);
+      const o=[v,0,0];
+      wheels.ring(o,X,r*.71,r*.29,tyre,'rubber',24,9);
+      wheels.tube(add(o,X,-r*.292),add(o,X,r*.292),r*.534,rim,'metal',16);
+      wheels.tube(add(o,X,-r*.308),add(o,X,r*.308),r*.32,nickel,'metal',14);
+      if(!front)for(let j=0;j<8;j++){
+        const a=TAU*j/8;
+        wheels.ball(add(o,[side*.124,.172*Math.sin(a),.172*Math.cos(a)]),.032,seal,'metal',6,4);
+      }
     }
     if(front){
-      b.tube(add(wheel,Y,.079),[0,-1.444,-1.04],.046,nickel);
+      link=mount(parent,'launch bar',add(wheel,Y,.079));
+      const bar=new Skin();launchGear(b,wheels,bar);kit.finish(bar,link,true);
       b.box([.169,-.354,0],[.061,.833,.502],silver);
       b.ball([-.121,-.53,-.12],.059,0xfff5dc,'lit');
     } else b.box([side*.551,-.42,.029],[.07,.798,.592],silver,'coat',[0,0,side*.27]);
-    kit.finish(b,parent,true); legs.push({parent,side});
+    kit.finish(wheels,axle,true);kit.finish(b,parent,true);legs.push({parent,side,axle,r,link});
   }
-  return amount=>{
-    for(const {parent,side} of legs){
+  return (amount,rolling)=>{
+    for(const {parent,side,axle,r,link} of legs){
+      axle.rotation.x=-rolling/r;
+      if(link)link.rotation.x=1.289*smooth((rolling-96.73)/14.771);
       parent.visible=amount<.986;
       parent.rotation.z=side*1.423*amount;
       parent.rotation.x=side?-.48*amount:-1.494*amount;
@@ -194,14 +219,17 @@ function landingGear(kit,root){
   };
 }
 
-function jetPlume(kit,root){
-  const g=kit.own(new T.CylinderGeometry(.455,.026,1,16,10,true).translate(0,-.5,0).rotateX(-Math.PI/2));
+function jetPlume(kit,root,film){
+  const g=kit.own(new T.CylinderGeometry(.455,film ? .097 : .026,1,16,film?39:10,true).translate(0,-.5,0).rotateX(-Math.PI/2));
   const mat=kit.own(new T.ShaderMaterial({
     transparent:true,depthWrite:false,blending:T.AdditiveBlending,
     uniforms:{tick:{value:0},burn:{value:0}},
     vertexShader:[
       'varying vec2 tex;varying float edge;',
-      'void main(){tex=uv;vec4 v=modelViewMatrix*vec4(position,1.);',
+      'uniform float tick,burn;',
+      'void main(){tex=uv;vec3 a=position;',
+      film?'a.xy*=1.+.18*sin(33.*a.z-tick*1.35)*smoothstep(.003,.162,a.z);a.x+=.047*sin(18.*a.z-tick*9.3)*a.z;':'',
+      'vec4 v=modelViewMatrix*vec4(a,1.);',
       ' edge=abs(dot(normalize(-v.xyz),normalize(normalMatrix*normal)));',
       ' gl_Position=projectionMatrix*v;}'
     ].join('\n'),
@@ -212,6 +240,8 @@ function jetPlume(kit,root){
       'float flicker=.86+.14*sin(50.26548*tex.x+z*27.-tick*31.);',
       'vec3 c=mix(vec3(1.,.324,.076),vec3(.167,.249,.913),smoothstep(.07,.48,z));',
       'float strength=(.151+.629*cell)*(.28+.72*smoothstep(.008,.57,edge));',
+      film?'c=mix(vec3(1.,.327,.071),vec3(.13,.247,1.),smoothstep(.11,.431,z));c+=vec3(.77,.59,.67)*cell;':'',
+      film?'strength=(.272+.914*cell)*(.17+.83*smoothstep(.002,.396,edge));':'',
       'gl_FragColor=vec4(c,burn*flicker*strength*pow(max(0.,1.-z),.91));',
       '#include <tonemapping_fragment>','#include <colorspace_fragment>','}'
     ].join('\n')
@@ -225,7 +255,7 @@ function jetPlume(kit,root){
   return (time,power)=>{
     mat.uniforms.tick.value=time;mat.uniforms.burn.value=power;
     for(let i=0;i<2;i++){
-      jets[i].scale.z=.23+power*(4.11+.24*Math.sin(time*46+i));
+      jets[i].scale.z=.23+power*((film?5.27:4.11)+.24*Math.sin(time*46+i));
       halos[i].material.opacity=.063+.679*power;
     }
   };
@@ -241,7 +271,9 @@ export function buildJet(kit,{gear=false,staticModel=false}={}){
     [6.666,.129,.756,.294],[7.261,.117,.071,.076]],
     [rim,rim,0x7b8d97,paint,paint,paint,paint,paint,paint,paint,paint,paint,paint],
     [rim,rim,0x788891,silver,silver,silver,silver,silver,silver,silver,silver,silver,silver],20);
-  fighterCockpit(b);
+  fighterCockpit(b,gear);
+  const look=gear?launchPilot(kit,root,b):null;
+  if(gear)dorsalPanels(b);
   b.tube([0,-.011,-9.365],[0,-.011,-9.772],.023,nickel,'metal',6,.006);
   b.tube([0,-.61,3.743],[0,-.294,6.788],.056,ink);
   b.tube([-.157,-.264,6.811],[.157,-.264,6.811],.067,seal);
@@ -260,7 +292,10 @@ export function buildJet(kit,{gear=false,staticModel=false}={}){
   }
   kit.finish(b,root,true);
   const tuck=gear?landingGear(kit,root):null;
-  const flares=staticModel?null:jetPlume(kit,root);
+  const flares=staticModel?null:jetPlume(kit,root,gear);
+  if(gear&&!staticModel)for(const s of LR){
+    kit.halo(root,[s*6.953,.202,2.514],s<0?0xff2516:0x47ffad,1.367,.797);
+  }
   const beacon=staticModel?null:kit.halo(root,[0,.944,.51],0xff3718,1.54);
   const stores=[];
   const bomb=new Skin();
@@ -274,8 +309,9 @@ export function buildJet(kit,{gear=false,staticModel=false}={}){
     load.position.set(x,x===0?-1.135:-.658,x===0?.01:1.308);
     root.add(load);stores.push(load);
   }
-  function animate(t,power=1,retract=0){
-    tuck?.(smooth(retract));
+  function animate(t,power=1,retract=0,rolling=0){
+    look?.(t);
+    tuck?.(smooth(retract),rolling);
     flares?.(t,clamp(power,0,1));
     if(beacon)beacon.visible=(t%1.04)<.113;
   }
@@ -406,9 +442,9 @@ export function buildGunship(kit){
   const aperture=kit.halo(turret,[.212,-.032,-.516],0xb7edff,1.734);
   const pool=kit.halo(turret,[.216,0,0],0xb5eeff,3.447,.378);
   const temp=new T.Vector3();
-  function animate(t,aim,firing=false,tracking=false){
-    main.rotation.y=30.7*t;tail.rotation.x=-106.3*t;
-    beacon.visible=t%1.19<.147;tag.visible=t%1.19<.56;
+  function animate(t,aim,firing=false,tracking=false,rotorTime=t,powered=true){
+    main.rotation.y=30.7*rotorTime;tail.rotation.x=-106.3*rotorTime;
+    beacon.visible=powered&&t%1.19<.147;tag.visible=powered&&t%1.19<.56;
     flash.visible=firing;
     // The cannon can slew independently while the fuselage banks.
     root.worldToLocal(temp.copy(aim)).sub(turret.position);

@@ -24,6 +24,28 @@ function engineNoise(ctx){
   turbines.set(ctx,buffer);return buffer;
 }
 
+// Broad, uncorrelated spray above a phase-locked hull rumble. The paired
+// gear tones slowly beat against each other below the wind and radio.
+const ships=new WeakMap();
+function shipNoise(ctx){
+  if(ships.has(ctx))return ships.get(ctx);
+  const rate=18000,n=rate*4,buffer=ctx.createBuffer(2,n,rate);
+  const rnd=mulberry32(5221),tau=Math.PI*2;
+  for(let ear=0;ear<2;ear++){
+    const out=buffer.getChannelData(ear);
+    let low=0,mid=0,hiss=0;
+    for(let i=0;i<n+2913;i++){
+      const t=tau*i/rate,x=rnd()*2-1;
+      low+=.012*(x-low);mid+=.093*(x-mid);hiss+=.63*(x-hiss);
+      const pulse=.68+.19*Math.sin(.25*t+ear)+.13*Math.cos(.75*t+ear*.632);
+      const core=.069*Math.sin(37*t)+.042*Math.sin(74.25*t)+.008*Math.sin(186*t+.16*ear);
+      const v=core+(1.18*low+.65*mid+.167*hiss)*pulse;
+      out[i%n]=i<n?v:v+(out[i%n]-v)*(i-n)/2913;
+    }
+  }
+  ships.set(ctx,buffer);return buffer;
+}
+
 // A private fader keeps scene-local one-shots, loops and turbine voices on
 // the normal effects bus. No listener or master changes during the movie.
 export function flightSound(){
@@ -80,6 +102,24 @@ export function flightSound(){
     loops.add(h);A.loops.add(h);
     return h;
   }
+  function sea(){
+    if(!ctx||disposed)return;
+    const src=ctx.createBufferSource(),level=ctx.createGain();
+    level.gain.value=0;src.buffer=shipNoise(ctx);src.loop=true;
+    src.connect(level);level.connect(gate);src.start();
+    const h={
+      name:'carrier • hull and spray',
+      set(vol,rate){
+        level.gain.setTargetAtTime(vol,ctx.currentTime,.095);
+        src.playbackRate.setTargetAtTime(rate,ctx.currentTime,.154);
+      },
+      stop(){
+        if(!loops.delete(h))return;
+        A.loops.delete(h);src.stop();
+      }
+    };
+    loops.add(h);A.loops.add(h);return h;
+  }
   function pause(on=true){
     if(!gate||disposed)return;
     gate.gain.setTargetAtTime(on?0:1,ctx.currentTime,.019);
@@ -93,5 +133,5 @@ export function flightSound(){
     shots.clear();
     gate?.disconnect();
   }
-  return {cue,bed,turbine,pause,dispose};
+  return {cue,bed,turbine,sea,pause,dispose};
 }

@@ -301,7 +301,7 @@ export class Mate {
     const eye = fromEye || this.h.j[J.Hc];
     let best = null, bd = 60, be = null;
     const focus=G.order?.visible && G.order.enemy;
-    if(focus?.active && focus.h.alive && !focus.downed && focus.h.j[J.Ne].distanceToSquared(eye)<3600 && los(eye,focus.h.j[J.Ne])) {
+    if(focus?.active && focus.h.alive && !focus.downed && focus.h.j?.[J.Ne] && focus.h.j[J.Ne].distanceToSquared(eye)<3600 && los(eye,focus.h.j[J.Ne])) {
       // A marked target can outrank an exposed vehicle, but never bypass a teammate's sight test.
       best=focus.h.j[J.Ne]; be=focus; bd=-100;
     }

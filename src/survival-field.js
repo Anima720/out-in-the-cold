@@ -3,9 +3,12 @@
 import { G, THREE, clamp, rr } from './core.js';
 import { J } from './humans.js';
 import { Mate, releaseToken } from './ai.js';
-import { Raider, goMate, mateCustom, placeMate, prep } from './raider.js';
+import { Raider, prep } from './raider.js';
 import { clearContact } from './contact.js';
-import { resolveEnemy } from './survival-rules.js';
+import { resolveEnemy, SQUAD_LIMIT } from './survival-rules.js';
+import { embark, updateTransports } from './relief-flight.js';
+import { defenderAI, findDefender } from './relief-tactics.js';
+import { clearCovers } from './relief-cover.js';
 
 const approach=[[-1,-19],[2,-23],[-2,-25],[4,-12],[-3,-10],[1,-10],[-4,-21],[7,-19]];
 function enterYard(e,idx){
@@ -45,7 +48,7 @@ export function deployEnemy(s,u,id) {
     };
     if (!longRange && (u.role==='smg'||u.role==='saiga'||u.slot===0)) enterYard(e,id);
   }
-  e.watch={id,unseen:0,attempts:0,check:8,anchor:e.h.pos.clone()};
+  e.watch={id,unseen:0,attempts:0,check:8,anchor:e.h.pos.clone(),findDefender};
   const {onDeath,onHurt}=e.h;
   // A squad bullet can down a soldier whose bleed-out finishes after the
   // squad has left. A later player finishing shot takes precedence.
@@ -119,7 +122,7 @@ export function fireSupport(s,pos,radius,damage){
   supporting(s,()=>{
     for(const e of G.enemies) {
       const h=e.h;
-      if(!h.alive || h.hidden || h.removed || !e.watch)continue;
+      if(!h.alive || h.hidden || h.removed || h.sit || !e.watch)continue;
       const d=h.pos.distanceTo(pos);
       if(d>=radius)continue;
       push.subVectors(h.pos,pos); push.y+=.8; push.normalize();
@@ -127,34 +130,69 @@ export function fireSupport(s,pos,radius,damage){
     }
   });
 }
-export function sendTeam(s,duration){
-  if (G.mates.length || s.phase!=='combat')return false;
-  for(const side of [-1,1]) {
-    const m=new Mate(side<0?'雪隼一号':'雪隼二号','head_helmet',[0,0]);
-    prep(m.h);
-    const behavior=mateCustom(m);
-    m.custom=dt=>supporting(s,()=>behavior(dt));
-    m.cs='crouch'; m.ct=.16; m.yaw0=-side*.35; m.sidePost=side;
-    placeMate(m,side*10.4,-6.7);
-    goMate(m,[[side*5.4,-7.55]],'defend',4.8);
+function removeMember(s,m){
+  for(const list of [s.squad,G.mates]){
+    const i=list.indexOf(m);
+    if(i>=0)list.splice(i,1);
   }
-  s.teamLeft=duration;
+}
+const transportTypes=['heli','bike','suv'];
+export function sendTeam(s,count=2,transport){
+  if((s.phase!=='prepare'&&s.phase!=='combat')||!Number.isInteger(count)||count<1||count>2||
+    s.squad.length+count>SQUAD_LIMIT||transport&&!transportTypes.includes(transport))return false;
+  const members=[];
+  for(let i=0;i<count;i++){
+    let id=1;while(s.squad.some(m=>m.squadId===id))id++;
+    const m=new Mate('雪隼'+id+'号','head_helmet',[0,0]),h=m.h;
+    m.squadId=id;m.maxHp=h.hp=100;h.invuln=false;
+    h.defender=true;
+    prep(h);
+    h.onDeath=()=>{
+      m.duty='fallen';m.goal=null;
+      m.cancelWork?.();
+      removeMember(s,m);
+      s.casualty={id,until:s.time+2.75};
+      s.radio?.('fallen',{type:m.transport});
+    };
+    const think=defenderAI(s,m);
+    m.custom=dt=>supporting(s,()=>think(dt));
+    s.squad.push(m);members.push(m);
+  }
+  s.squad.sort((a,b)=>a.squadId-b.squadId);
+  const next=s.teamSequence??0;
+  const type=embark(s,members,transport||transportTypes[next%3]);
+  s.teamSequence=next+1;
+  for(const m of members)m.transport=type;
+  s.radio?.('arrival',{type});
   return true;
 }
+export function takeWatch(s,duration){
+  if(s.relief || s.phase==='dead' || !Number.isFinite(duration) || duration<=0)return false;
+  // Every flight has at least one pair on duty. Existing soldiers cover
+  // the post, and survivors stay on the ground after handing control back.
+  if(s.squad.length<2)sendTeam(s,2-s.squad.length);
+  const relief=s.relief={left:duration};
+  relief.finish=()=>{if(s.relief===relief)s.relief=null;};
+  return relief.finish;
+}
 function updateTeam(s,dt){
-  if (!(s.teamLeft>0))return;
-  const left=s.teamLeft;
-  s.teamLeft=Math.max(0,left-dt);
-  if (left>2 && s.teamLeft<=2) {
-    for(const m of G.mates)goMate(m,[[m.sidePost*9,-6.5],[m.sidePost*12,-3]],'idle',5);
+  if(s.relief && (s.relief.left-=dt)<=0)s.relief.finish();
+  updateTransports(s,dt);
+}
+export function clearSquad(s){
+  s.relief?.finish();
+  s.builder?.cancelWork?.();
+  s.builder=null;
+  for(const f of s.transports)f.dispose();
+  s.transports.length=0;
+  for(const v of s.parked||[])v.dispose();
+  if(s.parked)s.parked.length=0;
+  clearCovers(s);
+  for(const m of [...s.squad]){
+    if(!m.h.removed)m.h.remove();
+    removeMember(s,m);
   }
-  if(!s.teamLeft) {
-    for(const m of G.mates) {
-      m.h.hidden=true;
-      if(!m.h.removed)m.h.remove();
-    }
-    G.mates.length=0;
-  }
+  s.yard=null;
 }
 
 export function updateField(s,dt) {

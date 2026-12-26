@@ -2,6 +2,8 @@ import { read, save } from './preferences.js';
 
 // A file or offline build can still keep a session record through preferences.js.
 const RECORD = 'survival_best';
+export const SQUAD_LIMIT=6;
+export const waitingSeats=s=>s.stock[6]===true?2:s.stock[6]||0;
 export function survivalBest() {
   try {
     const { wave, kills, time } = JSON.parse(read(RECORD));
@@ -50,6 +52,33 @@ export function wavePlan(n) {
     const rest=(i+1)%size===0 ? Math.max(.6,3.4-.84*tempo) : 0;
     units.push({role,lane,bounty,gap:gap+rest,slot:i%size,team});
   }
+  // Reserve tickets for the driver and dismounts in the dispatch queue.
+  // Splitting up armor and aircraft gives a lone defender a fair first look.
+  if(n>=2){
+    const wave=n<6?['','','suv','truck','btr','hind'][n]:['suv','truck','btr','hind','btr','truck'][(n-6)%6];
+    const attach=(role,offset,lane)=>{
+      const light=role==='suv'||role==='truck';
+      const i=light?offset:Math.min(units.length,offset+2);
+      if(light){
+        // A marksman stays in the ridge team even on a truck wave.
+        for(let j=i;j<i+2;j++){
+          if(['ak','ak12','saiga','smg'].includes(units[j].role))continue;
+          const k=units.findIndex((u,k)=>k>=i+2&&['ak','ak12','saiga','smg'].includes(u.role));
+          if(k>=0){
+            const a=units[j],b=units[k];
+            [a.role,b.role]=[b.role,a.role]; [a.bounty,b.bounty]=[b.bounty,a.bounty];
+          }
+        }
+      }
+      const bounty={suv:75,truck:90,btr:230,hind:260}[role];
+      units.splice(i,0,{role,vehicle:true,lane,bounty,gap:light?1.6:1.3,slot:0,team:Math.floor(i/size)});
+    };
+    attach(wave,0,['west','east','north'][n%3]);
+    if(n>=8 && (n%2===0||n%5===0)){
+      const follow=wave==='hind'||wave==='btr'?(n%3?'suv':'truck'):n%3===0?'btr':'hind';
+      attach(follow,Math.floor(units.length*.56),['east','north','west'][n%3]);
+    }
+  }
   return {name,units,cap,tempo,bonus:Math.min(240,110+10*n)};
 }
 
@@ -58,7 +87,7 @@ export function createRun() {
   return {
     phase:'prepare', time:0, timer:preparationSeconds(0), wave:0, cleared:0, plan:wavePlan(1),
     serial:0, sent:0, live:new Map(), waveTime:0, waveKills:0, kills:0, supportKills:0,
-    money:200, earned:0, spent:0, armor:0, maxArmor:80, bonus:0, stock:{}, cool:{},
+    money:200, earned:0, spent:0, armor:0, maxArmor:80, bonus:0, stock:{}, cool:{}, squad:[], transports:[],
     absorb(amount) {
       const stopped=Math.min(this.armor,amount*.7);
       this.armor-=stopped;
@@ -115,9 +144,16 @@ export const SHOP = [
   {id:3, name:'防弹插板', price:160, text:'补满护甲，可吸收 70% 伤害'},
   {id:4, name:'加固背心', price:440, text:'护甲上限 +40 并补满，限两次'},
   {id:5, name:'空对地打击', price:340, text:'投弹 5 枚，优先打击 T 标记目标', cooldown:30},
-  {id:6, name:'步兵增援', price:540, text:'两人协防 50 秒，按 T 指挥集火', duration:50, cooldown:60},
-  {id:7, name:'武装直升机', price:900, text:'留空 40 秒，自动追击地面目标', duration:40, cooldown:65},
+  {id:6, name:'步兵增援', price:540, text:'机降、摩托或越野车，按 T 集火'},
+  {id:7, name:'武装直升机', price:900, text:'自动掩护直至被击落，限一架', cooldown:0},
+  {id:8, name:'舰载机轰炸', price:600, text:'俯视选点，20 秒内引导 3 轮轰炸', duration:20, cooldown:45, manual:true},
+  {id:9, name:'驾驶舰载机', price:1200, text:'飞行 45 秒，机炮、火箭弹和炸弹', duration:45, cooldown:75, manual:true},
+  {id:10, name:'空中炮艇', price:1800, text:'操炮 40 秒，自由切换火炮口径', duration:40, cooldown:90, manual:true},
+  {id:11, hotkey:'J', name:'野战工事', price:120, text:'按住 J 挖筑雪垒，最多 3 处', deploy:true, limit:3, duration:1.38, cooldown:0},
+  {id:12, hotkey:'K', name:'哨戒机枪', price:640, text:'按住 K 架设，自动索敌，限 2 挺', deploy:true, limit:2, duration:1.74, cooldown:0},
 ];
+
+export const fieldCount=(s,id)=>id===11?(s.covers?.filter(c=>c.owner==='player'&&!c.dead).length||0):(s.sentries?.length||0);
 
 function reserves({weapon:w,defs}) {
   const slots=[w.prim,'pistol',w.launch].filter(id=>id && w.st[id] && defs[id]).map(id=>[w.st[id],defs[id].reserve]);
@@ -126,19 +162,25 @@ function reserves({weapon:w,defs}) {
 }
 export function shopStatus(s,id,kit) {
   const item=SHOP[id-1];
+  const count=id===6?Math.max(0,Math.min(2,SQUAD_LIMIT-s.squad.length-waitingSeats(s))):1;
+  const price=id===6&&count===1?item.price/2:item?.price;
   let reason='';
   if (!item || s.phase==='dead') reason='不可用';
-  else if (s.stock[id]) reason='已备妥';
+  else if (id===6&&!count) reason=s.squad.length===SQUAD_LIMIT?'已满编':'备妥 '+waitingSeats(s)+' 人';
+  else if (id===7&&s.wing?.heloActive) reason=s.wing.helo?'在空中':'坠落中';
+  else if (item.deploy && fieldCount(s,id)>=item.limit) reason='已达上限';
+  else if (id!==6&&s.stock[id]) reason='已备妥';
   else if (s.cool[id]>0) reason=Math.ceil(s.cool[id])+' 秒';
   else if (id===1 && reserves(kit).every(([slot,limit])=>slot.reserve>=limit)) reason='备弹已满';
   else if (id===2 && kit.player.health>=100 && kit.weapon.nades>=4 && kit.weapon.clay>=3) reason='补给已满';
   else if (id===3 && s.armor>=s.maxArmor) reason='护甲已满';
   else if (id===4 && s.maxArmor>=160) reason='已满级';
-  else if (s.money<item.price) reason='差 '+(item.price-s.money);
-  return {ok:!reason,reason};
+  else if (s.money<price) reason='差 '+(price-s.money);
+  return {ok:!reason,reason,price,count};
 }
 export function purchase(s,id,kit) {
-  if (!shopStatus(s,id,kit).ok) return false;
+  const {ok,price,count}=shopStatus(s,id,kit);
+  if (!ok) return false;
   const {weapon:w,player:p}=kit;
   if(id===1) {
     for(const [slot,limit] of reserves(kit)) slot.reserve=Math.max(slot.reserve,limit);
@@ -147,26 +189,36 @@ export function purchase(s,id,kit) {
   } else if(id===3 || id===4) {
     if (id===4) s.maxArmor+=40;
     s.armor=s.maxArmor;
-  } else s.stock[id]=true;
-  const price=SHOP[id-1].price;
+  } else if(id===6)s.stock[6]=waitingSeats(s)+count;
+  else s.stock[id]=true;
   s.money-=price; s.spent+=price;
   return true;
 }
 export function callSupport(s,id,dispatch) {
-  if (s.phase!=='combat' || !s.stock[id] || s.cool[id]>0) return false;
   const item=SHOP[id-1];
+  if (!item || !s.stock[id] || s.cool[id]>0) return false;
+  if(id===6){
+    if(s.phase!=='prepare'&&s.phase!=='combat')return false;
+    const seats=waitingSeats(s),count=Math.min(2,seats,SQUAD_LIMIT-s.squad.length);
+    if(count<=0||!dispatch({...item,count}))return false;
+    s.stock[6]=seats-count;
+    return true;
+  }
+  if (s.phase!=='combat' && !(s.phase==='prepare' && (item.manual||item.deploy||id===7))) return false;
+  if (id===7&&s.wing?.heloActive || item.deploy&&fieldCount(s,id)>=item.limit) return false;
   if (!dispatch(item)) return false;
   s.stock[id]=false; s.cool[id]=item.cooldown;
+  if(item.manual && s.phase==='prepare')s.timer=0;
   return true;
 }
 
 export function bestTarget(enemies,focus) {
-  const candidates=enemies.filter(e=>e.h.alive && !e.h.hidden && !e.h.removed);
+  const candidates=enemies.filter(e=>e.h.alive && !e.h.hidden && !e.h.removed && !e.h.sit && !e.ride && !e.vehicle?.air);
   if (candidates.includes(focus)) return focus;
   let best=null, score=-1;
   for (const e of candidates) {
     const p=e.h.pos;
-    let value=0;
+    let value=e.vehicle?1.3:0;
     for (const {h} of candidates) {
       const d2=(h.pos.x-p.x)**2+(h.pos.z-p.z)**2;
       value+=Math.max(0,1-d2/100);

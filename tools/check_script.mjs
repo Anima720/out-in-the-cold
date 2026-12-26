@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {LINES,CALL} from '../src/speech-script.js';
 import {eligible,queueLine,nextLine} from '../src/dialogue-cues.js';
-const sources='cave director part5 finale cine combat ai raider grenade'.split(' ').map(
+const sources='cave director part5 finale cine combat ai raider grenade south-mission ice-run ice-pursuit road-radio watch-radio'.split(' ').map(
   name=>readFileSync(new URL('../src/'+name+'.js',import.meta.url),'utf8')).join('\n');
-const literal=/['"]((?:P[125]_)?(?:SAND|TRUCK|GRIN|KRAS|E_NIKO|E_PRICE|E_SAND|MC)_[A-Z0-9_]+)['"]/g;
+const literal=/['"]((?:P[125]_)?(?:SAND|TRUCK|GRIN|KRAS|E_NIKO|E_PRICE|E_SAND|MC|BANK|ICE|W)_[A-Z0-9_]+)['"]/g;
 const used=new Set([...sources.matchAll(literal)].map(m=>m[1]));
 for(const id of used)assert.ok(id in LINES || id in CALL,'Missing '+id);
 for(const [id,row] of Object.entries(LINES)){

@@ -3,7 +3,7 @@
 import { G, THREE as T, reseed } from './core.js';
 import { D } from './director.js';
 import { clear5 } from './part5.js';
-import { W } from './world.js';
+import { W, clearGorge } from './world.js';
 import { setIndoor, indoorScene, IN } from './indoor.js';
 import { P, resetPlayer } from './player.js';
 import { HUD } from './hud.js';
@@ -11,6 +11,7 @@ import { clearInput } from './input.js';
 import { A } from './audio.js';
 import { gorge } from './physics.js';
 import { Mate } from './ai.js';
+import { Human } from './humans.js';
 import { prep, mateCustom } from './raider.js';
 import { T as train, GUN_PIVOT } from './train.js';
 import { WP } from './weapon.js';
@@ -47,6 +48,33 @@ function roadCrew(call,skin){
   prep(m.h);m.custom=mateCustom(m);m.p5='idle';m.cs='crouch';m.ct=.75;m.yaw0=0;
   return m;
 }
+// The player has a complete body only in the exterior shots. Hand targets
+// follow the same spade grips that the first-person view uses during the ride.
+function roofGunner(r){
+  const d=train.dshk;
+  const outside=r.phase==='escape'||r.phase==='rollout'||r.phase==='ridge';
+  if(!outside){
+    if(r.gunner){r.gunner.remove();r.gunner=null;}
+    d.gloves.visible=r.riding&&P.mounted;
+    return;
+  }
+  let h=r.gunner;
+  if(!h){
+    h=r.gunner=new Human('us',{head:'head_sand',invuln:true});
+    h.noWeapon=h.noCrowd=true;
+    h.grips={R:new T.Vector3(),L:new T.Vector3()};
+    h.crouch=h.crouchT=.36;
+  }
+  d.gloves.visible=false;
+  d.yaw.updateWorldMatrix(true,true);
+  h.yaw=d.yaw.rotation.y;
+  h.crouchT=.36+.035*Math.sin(r.time*4)+Math.max(0,d.pitch.rotation.x)*.28;
+  h.pos.set(0,-.958,.924).applyMatrix4(d.yaw.matrixWorld);
+  h.grips.R.set(.106,-.028,.51).applyMatrix4(d.pitch.matrixWorld);
+  h.grips.L.set(-.106,-.028,.51).applyMatrix4(d.pitch.matrixWorld);
+  h.aim.set(0,0,-1).transformDirection(d.pitch.matrixWorld);
+  h.aim.applyAxisAngle(T.Object3D.DEFAULT_UP,.2*Math.sin(r.elapsed*1.68));
+}
 function updateRoad(dt){
   const r=G.coldRoad;
   if(!r||!P.alive||dt<=0)return;
@@ -82,6 +110,7 @@ G.startColdRoad=(k,cont=false)=>{
   const ice=k===40||k===41;
   G.lvl=ice?40:30;G.groundFn=ice?flat:southGround;
   G.v=G.vTarget=G.s=0;G.vRate=4;G.lastShotT=-99;
+  clearGorge();
   gorge.active=false;gorge.broken=false;gorge.D=1e9;
   if(D.screech){D.screech.stop();D.screech=null;}
   A.trainLoop?.setVol(0);
@@ -105,7 +134,7 @@ G.startColdRoad=(k,cont=false)=>{
   HUD.root.classList.remove('letterbox');
   HUD.show(true);HUD.fade(0,.46);
   const truck=buildRoadTruck(root);
-  const r=G.coldRoad={root,ui,truck,riding:ice,restoreLight:lightRoad(ice),time:0,elapsed:0,
+  const r=G.coldRoad={root,ui,truck,riding:ice,poseGunner(){roofGunner(r);},restoreLight:lightRoad(ice),time:0,elapsed:0,
     phase:'',night:ice?.07:.14,crew:[D.truck,D.grinch],
     step(phase){r.phase=phase;r.elapsed=0;},
     moveGun(){

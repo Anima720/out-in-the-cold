@@ -6,9 +6,12 @@ import {Panels,darken,releaseRig} from './motor-kit.js';
 import {board,poseRoadPassenger,holdCasualty} from './motor-riders.js';
 import {attachBody,syncBody,detachBody,rayBody} from './mobile-collision.js';
 import {loop,play} from './audio.js';
+import {ingress,pace} from './ice-pursuit.js';
+import {COURSE} from './ice-course.js';
 
 const ice=()=>0;
 const gunSeat=side=>V3(side*.39,1.35,1.52);
+const tower=COURSE.find(h=>h.type==='pylon').at;
 
 // Convert both SUV LODs to an open patrol car. Only the local copies lose
 // their roof and rear glazing. Never edit the bank or dispose its buffers.
@@ -58,7 +61,9 @@ function crew(v,driver){
     ls:driver?V3(-.42,.88,-.08):gunSeat(v.side)};
   const r={h,ride};
   v.pax.push(r);board(v,r);
-  h.noCrowd=true;
+  // A mounted player can't pick up a fallen weapon. Keep the same rifle
+  // through the crash instead of assembling a randomized pickup on impact.
+  h.noCrowd=true;h.looted=true;
   if(!driver){h.noWeapon=false;h.grips=null;h.aimTarget=1;}
   return h;
 }
@@ -80,46 +85,22 @@ function syncCrew(v,x){
   }
 }
 
-// Look ahead before choosing a passing lane. If neither side is free,
-// preserve longitudinal separation instead of crossing another vehicle.
-function drive(v,dt,nextZ,desired){
-  let left=8,right=12.35,goal=desired;
-  const p=v.pos,s=v.side;
-  for(const o of G.sleds){
-    if(o===v||o.removed||!o.pos||s*o.pos.x<4)continue;
-    const z=o.pos.z+(o.vel?.z||0)*.45,offset=p.z+v.vel.z*.45-z;
-    if(Math.abs(offset)>15&&Math.abs(o.pos.z-nextZ)>12)continue;
-    const gap=o.kind==='suv'?2.9:2.32;
-    if(s*o.pos.x<10.18)left=Math.max(left,s*o.pos.x+gap);
-    else right=Math.min(right,s*o.pos.x-gap);
-  }
-  if(left<=right)goal=clamp(goal,left,right);
-  const x=damp(p.x,s*goal,3.6,dt);
-  for(const o of G.sleds){
-    if(o===v||o.removed||!o.pos)continue;
-    const car=o.kind==='suv',gap=car?6.4:5.1;
-    if(Math.abs(o.pos.x-x)>(car?2.65:2.06))continue;
-    if(p.z<o.pos.z)nextZ=Math.min(nextZ,o.pos.z-gap);
-    else nextZ=Math.max(nextZ,o.pos.z+gap);
-  }
-  v.vel.set((x-p.x)/dt,0,(nextZ-p.z)/dt);
-  p.set(x,0,nextZ);
-}
-
-export function spawnInterceptor(side,onBreak){
+export function spawnInterceptor(side,onBreak,event,reserve){
   side=side<0?-1:1;
-  const rig=roadRig('suv'),group=rig.group,owned=patrolKit(group,side);
-  const pos=V3(side*10,0,-81),vel=V3(0,0,14);
-  for(const o of G.sleds)if(o.pos&&Math.abs(o.pos.x-pos.x)<3&&Math.abs(o.pos.z-pos.z)<7)
-    pos.z=o.pos.z-8;
-  const v={kind:'suv',isSled:true,rid:'ice'+side,side,rig,group,doors:rig.doors,pax:[],
+  event??={at:G.s,side,entry:'front',kind:'suv'};
+  const rig=reserve??roadRig('suv'),group=rig.group,owned=patrolKit(group,side);
+  const pos=V3(side*10,0,ingress(event)),vel=V3();
+  const v={kind:'suv',isSled:true,rid:'ice'+side,side,event,rig,group,doors:rig.doors,pax:[],
     pos,vel,yaw:0,pitch:0,roll:0,s:0,v:10,skid:{wheel:0},hp:550,armor:.35,
     dead:false,removed:false,update,remove:dispose,dispose,hurt,
     get finished(){return this.removed;},
     rayTest(o,d,max){return rayBody(this,o,d,max);}
   };
-  const engine=loop('train',{pos,vol:.48,ref:11,rate:1.24});
-  let age=0,crashT=0,spin=0,previous=G.s,volley=0,nextShot=3.8,fxT=0,loss=0;
+  pace(v,event.at,0);
+  const engine=loop('train',{pos,vol:.49,ref:12,rate:1.24});
+  const towerRun=side===1&&event.at<tower&&event.at>tower-240;
+  const chip=G.diffKey==='recruit'?.75:G.diffKey==='hardcore'?2:1.5;
+  let age=0,crashT=0,spin=0,previous=G.s,volley=0,nextShot=3.48,fxT=0,loss=0;
   const aim=V3(),dir=V3(),muzzle=V3(),point=V3(),inFlight=[];
   group.name='Ice patrol';G.scene.add(group);
   v.driver=crew(v,true);v.gunner=crew(v,false);
@@ -147,15 +128,29 @@ export function spawnInterceptor(side,onBreak){
     if(v.hp>0&&!(opts?.zone==='wheel'&&dmg>=90))return false;
     wreck();return true;
   }
-  function wreck(){
+  function wreck(towerHit=false){
     if(v.dead||v.crashing||v.removed)return;
     v.crashing=true;v.hp=0;engine.stop();
     // Seated casualties keep the moving car's transform while it spins.
     for(const {h} of v.pax)if(h.alive)h.die(dir.set(side,.4,.7).normalize(),J.P,6);
-    v.dead=true;spin=side*3.36;
+    v.dead=true;spin=side*(towerHit?4.45:3.36);v.towerHit=towerHit;
     darken(rig);
+    // Material.clone copies the indoor flag but not its shader callbacks.
+    // Keep the compiled body and wheel programs when the paint chars.
+    for(const [paint,burnt] of rig.burnt){
+      burnt.onBeforeCompile=paint.onBeforeCompile;
+      burnt.customProgramCacheKey=paint.customProgramCacheKey;
+    }
     point.set(0,.98,-.77).applyMatrix4(group.matrixWorld);
-    G.fx.explosion(point,1.58,{wind:.62});
+    if(towerHit){
+      v.v*=.18;
+      point.set(pos.x,.93,pos.z-2.18);
+      play('crash_big',{pos:point,vol:1.12,ref:29,rev:.5});
+      G.fx.debrisBurst(point,15,{speed:11,size:.34,dir:V3(-.42,.72,.52),wind:1,mat:'metal'});
+      G.fx.debrisBurst(point,12,{speed:7,size:.51,color:0xbcdcec,life:1.7,wind:1});
+      G.player?.addShake(.37);
+    }
+    G.fx.explosion(point,towerHit?1.93:1.5,{wind:.9});
     play('explosion',{pos:point,vol:1,ref:16,rev:.35});
     play('crash',{pos,vol:.88,ref:10});
   }
@@ -166,15 +161,15 @@ export function spawnInterceptor(side,onBreak){
       round.time-=dt;
       if(round.time>0)continue;
       inFlight.splice(i,1);
-      if(round.hit&&Math.abs(round.at.x-x)<1.32&&loss<12){
+      if(round.hit&&Math.abs(round.at.x-x)<1.32&&loss<6){
         G.fx.impact(round.at,round.normal,'metal');
         play('clang',{pos:round.at,vol:.42,ref:5});
-        loss+=1.5;onBreak?.(1.5);
+        loss++;onBreak?.(chip);
         if(v.removed)return;
       }else if(!round.hit)G.fx.impact(round.at,dir.set(0,1,0),'ice');
     }
     const g=v.gunner;
-    if(!g.alive||g.firstPose||v.retreat||age<nextShot||pos.z< -36)return;
+    if(!g.alive||g.firstPose||v.retreat||age<nextShot||pos.z< -36||pos.z> -3)return;
     const n=volley++%4,hit=n===1||n===2;
     nextShot=age+(n===3?1.35:.133);
     muzzle.copy(g.j[J.W1]).addScaledVector(vel,dt);
@@ -193,30 +188,34 @@ export function spawnInterceptor(side,onBreak){
     // this clock and is the only caller with a convoy distance.
     if(v.removed||!Number.isFinite(distance)||!(dt>0))return;
     age+=dt;
-    const speed=clamp((distance-previous)/dt||G.v||24,19,29);
+    const speed=clamp((distance-previous)/dt||G.v||24,9,29);
     previous=distance;
     if(!v.dead){
-      v.retreat=age>=10.3;
-      const target=-17+1.91*Math.sin(age*1.71+side);
-      const rate=v.retreat?speed-3:clamp((target-pos.z)*1.67,-6,15.2);
-      const next=pos.z+dt*damp(vel.z,rate,v.retreat?1.72:3.85,dt);
-      const lane=10.15+1.57*Math.sin(age*1.39+side)-.42*Math.sin(age*2.94);
-      drive(v,dt,next,v.retreat?11.77:lane);
+      pace(v,distance,dt);
       v.v=Math.hypot(vel.x,speed-vel.z);
-      const heading=Math.atan2(-vel.x,Math.max(6,speed-vel.z));
+      const clearance=tower-distance+pos.z;
+      const braking=towerRun?smooth((20-clearance)/16):0;
+      if(braking&&!v.skidding){
+        v.skidding=true;play('screech',{pos,vol:.84,ref:24,rate:1.08});
+      }
+      const heading=Math.atan2(-vel.x,Math.max(6,speed-vel.z))+.52*braking;
       v.skid.wheel=clamp((heading-v.yaw)*1.65,-.33,.33);
       v.yaw=damp(v.yaw,heading,5.7,dt);
-      v.pitch=.005*Math.sin(v.s*.66)-.028*smooth((age-10.3)*2);
+      v.pitch=.005*Math.sin(v.s*.66)-.087*braking;
       v.roll=.017*Math.sin(age*3.18)+v.skid.wheel*.046;
       engine.setRate(.83+v.v*.024);engine.setPos(pos);
+      if(towerRun&&clearance<3.91){pos.z=distance-tower+3.91;wreck(true);}
     }else{
       crashT+=dt;
       spin*=Math.exp(-.88*dt);
       v.yaw+=spin*dt;v.skid.wheel=side*.32;
-      v.pitch=.088*Math.sin(10*crashT)*Math.exp(-2*crashT);
-      v.roll=side*.123*Math.sin(8*crashT)*Math.exp(-1.7*crashT);
+      v.pitch=(v.towerHit?-.255:.088)*Math.sin(10*crashT)*Math.exp(-2*crashT);
+      v.roll=side*(v.towerHit?.35:.123)*Math.sin(8*crashT)*Math.exp(-1.7*crashT);
       v.v*=Math.exp(-1.77*dt);
-      drive(v,dt,pos.z+dt*(speed-v.v*Math.cos(v.yaw)),11.28);
+      const x=damp(pos.x,side*(event.outer?11.74:8.84),3.2,dt);
+      let z=pos.z+dt*(speed-v.v*Math.cos(v.yaw));
+      if(towerRun)z=Math.max(z,distance-tower+3.91);
+      vel.set((x-pos.x)/dt,0,(z-pos.z)/dt);pos.set(x,0,z);
     }
     v.s+=v.v*dt;
     place(dt,x);shoot(dt,x);
@@ -233,7 +232,7 @@ export function spawnInterceptor(side,onBreak){
         G.fx.smoke(point,{color:0x262c32,size:v.dead?1.3:.57,life:1.3,alpha:.52,vy:1.8,wind:.8});
       }
     }
-    if(pos.z>58||crashT>8||age>15.55)dispose();
+    if((v.dead||v.retreat)&&pos.z>48||crashT>8||age>19)dispose();
   }
   function dispose(){
     if(v.removed)return;

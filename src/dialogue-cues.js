@@ -9,18 +9,21 @@ const combatTTL = {
   P5_GRIN_HIP:2, P5_GRIN_07A:2, P5_GRIN_07:4, P5_GRIN_03:4, P5_GRIN_04:4,
   P5_GRIN_12:2.7, P5_TRUCK_02:3, P5_TRUCK_08:4, P5_SAND_10:6
 };
-export function queueLine(d,id,delay=0) {
+export function queueLine(d,id,delay=0,stillRelevant=null) {
   if(!LINES[id])throw new Error('Unknown dialogue cue '+id);
-  const fleeting=id.startsWith('MC_')?1.7:combatTTL[id];
+  const fleeting=id.startsWith('MC_')?1.7:d.phase==='iceRoad'&&id!=='ICE_WALK'?1.4:combatTTL[id];
   if(fleeting && (d.cur?.id===id || d.q.some(q=>q.id===id)))return;
   const at=d.rt+delay;
-  d.q.push({id,at,until:fleeting?at+fleeting:Infinity,scene:d.phase});
+  d.q.push({id,at,until:fleeting?at+fleeting:Infinity,scene:d.phase,stillRelevant});
 }
 
 export function eligible(d,cue) {
   const {id,until}=cue,actor=LINES[id]?.[0],p=d.phase==='p5'?d.p5:null;
   const finale=p?.ph==='finale';
   if(!actor || d.rt>until || finale!==room.has(id))return false;
+  if(cue.stillRelevant&&!cue.stillRelevant())return false;
+  if(id.startsWith('ICE_')&&d.phase!=='iceRoad'||id.startsWith('BANK_')&&d.phase!=='southBank')return false;
+  if(cue.scene&&cue.scene!==d.phase&&(cue.scene==='iceRoad'||cue.scene==='southBank'))return false;
   if(actor==='TRUCK' && (d.truck?.h?.alive===false || p?.truckDead))return false;
   if(actor==='GRINCH' && d.grinch?.h?.alive===false)return false;
   if(id.startsWith('MC_'))return cineFree(d)&&d.phase===cue.scene;
@@ -28,8 +31,8 @@ export function eligible(d,cue) {
   switch(id){
     case 'P2_TRUCK_02':case 'P2_GRIN_02':return !d.cv?.btrDown;
     case 'TRUCK_05':return d.phase==='clear'||d.phase==='turret';
-    case 'GRIN_02':case 'TRUCK_02':return d.phase==='cars';
-    case 'TRUCK_07':case 'TRUCK_08':case 'GRIN_06':return d.phase==='turret';
+    case 'GRIN_02':case 'TRUCK_02':return d.phase==='cars'||d.phase==='iceRoad';
+    case 'TRUCK_07':case 'TRUCK_08':case 'GRIN_06':return d.phase==='turret'||d.phase==='iceRoad';
     case 'P5_TRUCK_06':return p.ph==='gen';
     case 'P5_GRIN_HIP':return p.ph==='defend'&&p.heloIn&&!p.hindIn&&!p.juggSpawned;
     case 'P5_TRUCK_08':case 'P5_SAND_10':return p.heloActive!==false&&p.heloIn&&!p.hindIn&&!p.juggSpawned;

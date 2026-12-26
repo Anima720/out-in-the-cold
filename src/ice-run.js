@@ -1,27 +1,37 @@
-import { G, THREE as T, rr, clamp, smooth, damp } from './core.js';
+import { G, THREE as T, clamp, smooth, damp } from './core.js';
 import { input, key, hit, clearInput } from './input.js';
 import { P, mount } from './player.js';
 import { HUD } from './hud.js';
+import { roadRadio } from './road-radio.js';
 import { D, say } from './director.js';
 import { loop, play, musicMode } from './audio.js';
 import { spawnInterceptor } from './ice-interceptor.js';
-import { Sled, Hind, explodeAt, fireRocket } from './vehicles.js';
+import { explodeAt, hindMesh } from './vehicles.js';
+import { roadRig } from './motor-vehicles.js';
+import { releaseRig } from './motor-kit.js';
+import { HR } from './humans.js';
+import { makeAvatar } from './avatars.js';
+import { WP } from './weapon.js';
+import { PURSUIT, IceSled } from './ice-pursuit.js';
+import { flyHind, hindAttack } from './ice-pursuit-air.js';
 import { buildIceValley } from './ice-valley.js';
 import { stageIceRoad } from './ice-obstacles.js';
-import { COURSE, WINTER_END, NARROWS, TRACK, winterRide, steerRide, guide, crossHazard } from './ice-course.js';
+import { COURSE, WINTER_END, NARROWS, winterRide, steerRide, guide, crossHazard } from './ice-course.js';
 
 const vec=(x,y,z)=>new T.Vector3(x,y,z);
 const LANES=[-1,0,1];
-// Distances, not frame timers. A collision slows the truck and gives the
-// player a little more time to get their bearings before the next attack.
-const PURSUIT=[
-  [92,'sled',-1,'GRIN_02'],[288,'sled',1,'TRUCK_02'],
-  [466,'suv',-1],[611,'sled',1],
-  [778,'blast',1],[900,'pair',-1,'TRUCK_07'],[1127,'sled',-1],
-  [1485,'suv',1],[1551,'sled',-1,'GRIN_06'],[1638,'steam',-1],
-  [1789,'pair',1],[1905,'hind',1,'TRUCK_03'],
-  [2183,'sled',-1],[2302,'suv',1],[2490,'sled',-1],[2613,'blast',1],
-];
+function gunHint(event,d){
+  if(WP.overheated)return '重机枪过热　·　松开扳机冷却';
+  const ahead=Math.cos(P.yaw);
+  if(ahead<.57&&event&&!event.blown&&event.h.at-d<119)return '按 R 转回车头　·　'+guide(event.h);
+  if(ahead<.65)return '';
+  if(event?.h.type==='barricade'&&!event.blown&&event.h.at-d<128)return '';
+  for(const v of G.sleds){
+    if(!v.event||v.dead||v.retreat||v.pos.z< -2||v.pos.z>21)continue;
+    return (v.side===1?'右后方　':'左后方　')+(v.kind==='suv'?'越野车　·　瞄准车轮':'雪地摩托逼近');
+  }
+  return '';
+}
 function iceDash(r){
   const ui=r.ui;
   ui.innerHTML=`<div class="ice-run" hidden>
@@ -50,7 +60,11 @@ function iceDash(r){
     name.textContent=show?h.name:'冬季便道';
     road.textContent=show?Math.max(0,Math.ceil(h.at-d))+' m':ride.lane===0?'中线':ride.lane<0?'左线':'右线';
     action.textContent=show?guide(h):event?.blown?'通行':'指挥换道';
-    tutorial.hidden=r.elapsed>10.4;
+    if(r.elapsed>10.4){
+      const hint=gunHint(event,d);
+      tutorial.hidden=!hint;
+      if(hint&&tutorial.textContent!==hint)tutorial.textContent=hint;
+    }
     const id=(show?h.at:0)+'_'+ride.lane;
     if(id===stamp)return;
     stamp=id;
@@ -65,79 +79,52 @@ function iceDash(r){
 
 function movie(r){
   const cam=G.camera;
-  const shot=(eye,target,fov)=>{cam.position.copy(eye);cam.lookAt(target);cam.fov=fov;cam.updateProjectionMatrix();};
+  const shot=(eye,target,fov)=>{cam.position.copy(eye);cam.lookAt(target);
+    cam.fov=cam.aspect<.95?Math.min(100,360/Math.PI*Math.atan(Math.tan(fov*Math.PI/360)*.95/cam.aspect)):fov;
+    cam.updateProjectionMatrix();
+  };
   if(r.phase==='rollout'){
     const u=smooth(r.elapsed/4.31);
     if(u<.59)shot(vec(-5.1-u*7,1.08+u*3,-7.72+u*12.58),vec(.54,1.72,.05),57);
-    else shot(vec(4.4-u*3.1,6.61-u*1.03,4.51-u*2),vec(.16,3,-12),65);
-  }else if(r.phase==='ridge'){
-    const u=smooth(r.elapsed/5);
-    shot(vec(6.85+u*2,3.1+u*2.84,5.28+u*3.1),vec(-3.85-u*40,1.9+u*21,-9.1-u*50),58-u*15);
-  }
-}
-function pursueSled(side,lead=-18){
-  const s=new Sled(side,-78,{offs:lead,lane:side<0?9.65:10.57});
-  s.hp=335;
-  return s;
-}
-function flyHind(){
-  const h=new Hind();
-  h.pos.set(-29,58,-210);h.vel.set(4,-6,23);h.hp=3040;
-  h.goTo('chase',vec(-11,17,-57),vec(0,2,0));
-  return h;
-}
-function hindAttack(h,ride,d,dt){
-  if(!h||!h.visible)return;
-  const t=h.t;
-  if(h.hp<=1530||d>2470){
-    if(!h.disengaged){
-      h.disengaged=true;
-      HUD.toast(h.hp<=1530?'直升机中弹脱离':'直升机越过山脊');
-      h.goTo('leaving',vec(95,102,115),vec(143,88,94));
+    else {
+      const zoom=smooth((u-.59)/.41);
+      shot(vec(1.96-zoom*1.29,6.1-zoom*.59,4.37-zoom*1.03),vec(.14,4.21,-2.76-zoom*6),63);
     }
-    if(h.pos.z>72)h.remove();
-    return;
+  }else if(r.phase==='ridge'){
+    // Approach behind the braking truck, follow its tyre tracks to the
+    // broken ramp, then find the relay above the footpath.
+    const u=smooth(r.elapsed/2.47),v=smooth((r.elapsed-2.28)/2.54);
+    const x=r.ride.x;
+    const eye=vec(x+5.72,3.51,6.93).lerp(vec(10.8,9.2,3.5),u).lerp(vec(4.8,7.6,3.3),v);
+    const target=vec(x-3.21,2.51,-7).lerp(vec(-29,2.5,-40),u).lerp(vec(-43,23.4,-57),v);
+    shot(eye,target,57-u*15+v*5);
   }
-  h.wp.set(Math.sin(t*.53)*13.4,17.86+Math.sin(.92*t)*4,-52+Math.sin(.78*t)*13);
-  h.faceTarget.set(ride.x,3.67,1);
-  if(h.pos.z<-85)return;
-  h.salvo=(h.salvo??1.76)-dt;
-  if(h.salvo<=0){
-    h.runs=(h.runs||0)+1;
-    const from=h.pod(h.runs,new T.Vector3());
-    const strike=vec(ride.x+(h.runs%2===0?-3.8:3.8),0,-8.4);
-    fireRocket(from,strike.sub(from).normalize(),{speed:65,source:h});
-    h.salvo=h.runs%2===0?3.32:.47;
-  }
-  h.gunT-=dt;
-  if(h.gunT<=0){
-    h.gunN++;
-    const from=h.nose(new T.Vector3());
-    const aim=vec(ride.x+rr(-2.56,2.56),rr(.2,3.8),rr(-4.6,2.85));
-    G.fx.tracer(from,aim,{width:.047,speed:458,len:6});
-    G.fx.impact(aim,vec(0,1,0),'metal');
-    if(h.gunN%2===1)play('dshk_far',{pos:from,vol:.9,ref:24,rev:.35});
-    if(h.gunN%5===0)P.damage(11,from);
-    h.gunT=h.gunN%8===0?2.76:.102;
-  }
-}
-// Retiring intact riders must not turn an escape into a free kill or leave
-// an invisible shooter attached to the old lane on the following pass.
-function clearSled(s){
-  s.remove();
-  for(const man of [s.driver,s.gunner])if(man?.alive&&!man.removed)man.remove();
 }
 export function startIce(r,k){
   const half=k===41,ride=r.ride=winterRide(half);
-  const [a,b]=r.crew,truck=r.truck;
+  const [a,b]=r.crew,truck=r.truck,radio=roadRadio(r,half);
   G.s=ride.start;G.v=G.vTarget=half?22:17;G.vRate=4.8;
   const valley=buildIceValley(r.root),obstacles=stageIceRoad(r.root,G.s),dash=iceDash(r);
   const idle=loop('train',{vol:.34,rate:.81}),wind=loop('wind',{vol:.12,rate:1.51});
-  let action=PURSUIT.findIndex(e=>e[0]>G.s),slow=0,damper=0,notice='',hind=null;
+  let action=PURSUIT.findIndex(e=>e.at>G.s),slow=0,damper=0,notice='',hind=null;
   let spray=0,burst=0,steam=false,brokenTower=false;
   const cars=[];
+  // Bake both high-poly templates and their GPU programs behind the stage
+  // banner. Do not create actors, engine sounds or collision until the cue.
+  let reserve=null;
+  r.warmPursuit=visit=>{
+    hindMesh().traverse(visit);
+    reserve??=roadRig('suv');
+    reserve.group.traverse(visit);
+    // At checkpoint 41 the first visible passenger is 35 m away. Include
+    // the dormant instanced weapon and the enemy's close-range clothing.
+    for(const mesh of HR.f.ru.weapons)visit(mesh);
+    const sample=makeAvatar(0,'ru','');
+    if(sample){sample.mesh.traverse(visit);sample.dispose();}
+  };
   r.dispose=()=>{
     idle.stop();wind.stop();for(const c of cars)c.dispose();
+    if(reserve)releaseRig(reserve);
     obstacles.dispose();valley.dispose();
   };
   function position(){
@@ -165,7 +152,7 @@ export function startIce(r,k){
     HUD.setMarker(null);HUD.objective(null);HUD.setPrompt(null);
     HUD.show(false);HUD.root.classList.add('letterbox');clearInput();r.step(on);
   }
-  r.afterPose=()=>movie(r);
+  r.placeCamera=()=>movie(r);
   a.noCrowd=b.noCrowd=true;
   a.custom=()=>truck.seat(a.h,true);b.custom=()=>truck.seat(b.h,false);
   position();a.custom();b.custom();
@@ -173,15 +160,15 @@ export function startIce(r,k){
   P.pitch=-.079;P.yaw=0;
   HUD.root.classList.add('on-ice');
   if(half)start();else{cut('rollout');musicMode('bridge');}
-  function encounter([at,kind,side,line]){
-    if(line)say(line,.27);
+  function encounter(e){
+    const {kind,side,line}=e;
+    if(line)say(line,.27,()=>r.phase==='chase'&&G.s<e.at+67);
     switch(kind){
-      case 'pair':pursueSled(-1,-16);pursueSled(1,-23);break;
-      case 'sled':pursueSled(side);break;
+      case 'sled':new IceSled(e);break;
       case 'hind':hind=flyHind();break;
       case 'blast':explodeAt(vec(side*12.2,1.62,-45),1.51,8,0,{wind:1});break;
       case 'steam':steam=true;break;
-      case 'suv':cars.push(spawnInterceptor(side,damage));break;
+      case 'suv':cars.push(spawnInterceptor(side,damage,e,reserve));reserve=null;break;
     }
   }
   r.update=dt=>{
@@ -197,12 +184,7 @@ export function startIce(r,k){
         HUD.toast('峡口　·　已保存检查点');
         HUD.objective('突破最后的封锁线');
       }
-      while(action>=0&&action<PURSUIT.length&&PURSUIT[action][0]<=d)encounter(PURSUIT[action++]);
-      for(const s of [...G.sleds]){
-        if(!s.isSled||s.dead)continue;
-        if(s.t>12.4||d>2750)s.offs=48;
-        if(s.pos.z>41||d>2828)clearSled(s);
-      }
+      while(action>=0&&action<PURSUIT.length&&PURSUIT[action].at<=d)encounter(PURSUIT[action++]);
       for(let i=cars.length-1;i>=0;i--){
         const c=cars[i];c.update(dt,d,ride.x);
         if(c.finished){c.dispose();cars.splice(i,1);}
@@ -212,6 +194,7 @@ export function startIce(r,k){
       G.vTarget=slow>0?13.4:d>2670?21:d>1880?26:23.2;
       G.vRate=slow>0?12.2:4.41;
       const event=obstacles.at(COURSE[ride.next]);
+      radio.chase(d,event);
       dash.render(ride,d,event,dt);
       if(event){
         const h=event.h,z=d-h.at;
@@ -232,7 +215,9 @@ export function startIce(r,k){
           if(result==='impact'){
             obstacles.collision(event);
             slow=1.21;P.addShake(.97);play('crash',{vol:1,rev:.37});
-            damage(h.cost);HUD.toast('车体受损　−'+h.cost);
+            damage(h.cost);radio.accident();HUD.toast('车体受损　−'+h.cost);
+          }else if(h.at===1300&&event.blown){
+            radio.clear();
           }else if(result==='repair'){
             event.body.visible=false;
             play('ui',{vol:.58,rate:1.41});
@@ -248,8 +233,11 @@ export function startIce(r,k){
       }
     }else if(r.phase==='ridge'){
       const t=r.elapsed;
+      P.yaw=damp(Math.atan2(Math.sin(P.yaw),Math.cos(P.yaw)),0,3.8,dt);
+      P.pitch=damp(P.pitch,-.057,5,dt);
       if(t>=.42&&!r.stop){
         r.stop=true;
+        say('ICE_WALK',.81,()=>r.phase==='ridge');
         HUD.locCard(['冰路尽头','北岸林线　/　07:19','前方坡道已断　·　转入林间小径']);
       }
       if(t>=4.49&&!r.blend){r.blend=true;HUD.fade(1,.72);}

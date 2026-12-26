@@ -12,9 +12,15 @@ import { HUD } from './hud.js';
 import { play, musicMode, A } from './audio.js';
 import { hit, input, releaseLock } from './input.js';
 import { prepareSurvivalStation, updateSurvivalMines } from './part5.js';
+import { updateIncoming } from './sortie-weapons.js';
+import { invalidateStage } from './preflight.js';
+import { airStage } from './sortie-stage.js';
+import { engineers } from './watch-engineer.js';
+import { createHostiles } from './watch-hostiles.js';
+import { watchRadio } from './watch-radio.js';
 import { createAirWing } from './wing.js';
-import { advance, bestTarget, callSupport, createRun, saveRecord, SHOP } from './survival-rules.js';
-import { deployEnemy, fireSupport, sendTeam, updateField } from './survival-field.js';
+import { advance, bestTarget, callSupport, createRun, saveRecord, SHOP, shopStatus, SQUAD_LIMIT } from './survival-rules.js';
+import { clearSquad, deployEnemy, fireSupport, sendTeam, takeWatch, updateField } from './survival-field.js';
 import { watchHUD, watchReport } from './survival-ui.js';
 
 export const SURVIVAL=90;
@@ -69,13 +75,26 @@ export function startSurvival() {
   G.state='play'; G.paused=false; input.enabled=true;
   G.onPlayerDeath=()=>endRun(s);
   s.outside=0; s.claimed=new Set(); s.crateAt=0;
-  s.spawn=(unit,id)=>deployEnemy(s,unit,id);
+  invalidateStage();s.flightRig=airStage();
+  s.engineer=engineers(s);
+  s.hostiles=createHostiles(s);
+  s.targets=()=>G.enemies.filter(e=>!e.ride&&!e.h.sit).concat(s.hostiles.targets);
+  s.spawn=(unit,id)=>unit.vehicle?s.hostiles.spawn(unit,id):deployEnemy(s,unit,id);
+  // A late impact or a recalled detachment belongs to exactly one defense.
+  s.strike=(pos,radius,damage)=>{
+    if(G.survival!==s)return;
+    fireSupport(s,pos,radius,damage);
+    s.hostiles.strike(pos,radius,damage);
+  };
+  s.takeWatch=seconds=>G.survival===s && takeWatch(s,seconds);
   s.wing=createAirWing({
     scene:G.scene, camera:G.camera, groundY:ground5,
     center:new THREE.Vector3(0,0,-20),
-    getTargets:()=>G.enemies,
-    strike:(pos,radius,damage)=>fireSupport(s,pos,radius,damage),
+    getTargets:s.targets,
+    radio:(code,info)=>s.radio?.(code,info),
+    strike:s.strike,
   });
+  s.net=watchRadio(s);s.radio=s.net.announce;
   lightStation(s);
   HUD.hideMenu(); HUD.root.classList.remove('letterbox');
   HUD.show(true); HUD.fade(0,0);
@@ -90,6 +109,13 @@ export function leaveSurvival(){
 function detachRun(){
   const s=G.survival;
   if(!s)return;
+  G.sortie?.stop();
+  s.net.dispose();
+  s.incoming=null;
+  s.flightRig.dispose();
+  s.engineer.dispose();
+  s.hostiles.dispose();
+  clearSquad(s);
   saveRecord(s);
   s.ui.dispose(); s.wing.dispose();
   if(HUD.menu.classList.contains('watch-overlay'))HUD.hideMenu();
@@ -107,6 +133,13 @@ function detachRun(){
 function endRun(s){
   if(s.phase==='dead' || G.survival!==s)return;
   s.phase='dead'; s.deathTime=0; s.record=saveRecord(s)||s.record;
+  G.sortie?.stop();
+  s.net.dispose();
+  s.incoming=null;
+  s.engineer.cancel();
+  s.hostiles.pause();
+  s.relief?.finish();
+  for(const flight of s.transports)flight.snd?.setVol(0);
   s.wing.pause(true); musicMode('silence'); clearDialogue();
   HUD.setThreat(null); HUD.setPrompt(null);
   if(A.genLoop){ A.genLoop.stop(); A.genLoop=null; }
@@ -119,17 +152,28 @@ function endScreen(s){
 
 function sendSupport(s,n) {
   const item=SHOP[n-1];
+  if(G.sortie)return;
+  if(s.building)return HUD.toast('先完成构筑 · 支援已保留');
+  if(item.manual && (WP.throwT>=0||WP.tb?.held))return HUD.toast('先完成投掷　·　空中支援已保留');
+  if(n===6){
+    if(s.squad.length>=SQUAD_LIMIT)return HUD.toast('雪隼小队已满编 · 6 人');
+    if(!s.stock[6])return HUD.toast('按 B 购买步兵增援 · '+shopStatus(s,6).price+' 军费');
+  }
+  if(n===7&&s.wing.heloActive)return HUD.toast(s.wing.helo?'武装直升机正在掩护':'等待坠机现场清空');
   if(s.cool[n]>0)return HUD.toast(item.name+' · 冷却 '+Math.ceil(s.cool[n])+' 秒');
   if(!s.stock[n])return HUD.toast('按 B 购买'+item.name+' · '+item.price+' 军费');
-  if(s.phase!=='combat')return HUD.toast('已备妥 · 交战时按 '+n+' 呼叫');
+  if(s.phase!=='combat' && !item.manual && n!==6 && n!==7)return HUD.toast('已备妥 · 交战时按 '+n+' 呼叫');
+  const roster=n===6?new Set(s.squad):null;
+  let count=0;
   const dispatched=callSupport(s,n,order=>{
-    if(n===6)return sendTeam(s,order.duration);
-    if(n===7)return s.wing.callHelo(order.duration);
-    const target=bestTarget(G.enemies,G.order?.visible && G.order.enemy);
+    if(order.manual)return G.launchSortie?.(s,n)===true;
+    if(n===6){count=order.count;return sendTeam(s,count);}
+    if(n===7)return s.wing.callHelo();
+    const target=bestTarget(s.targets(),G.order?.visible && G.order.enemy);
     if(!target)return false;
     // Lead advancing runners, but keep a marked shooter at the exact post.
     const p=target.h.pos.clone(), v=target.h.vel;
-    if(target.state==='advance' && target.path.length){
+    if(target.state==='advance' && target.path?.length){
       const goal=target.path[0], distance=Math.hypot(goal.x-p.x,goal.z-p.z);
       const step=Math.min(distance,Math.hypot(v.x,v.z)*3.7);
       if(distance>.05){
@@ -141,7 +185,14 @@ function sendSupport(s,n) {
   });
   if(dispatched){
     play('ui',{vol:.5,rev:0,rate:1.35});
-    HUD.toast(n===5?'攻击机进入航线 · 4 秒后命中':n===6?'雪隼小队到位 · 按 T 指挥集火':'武装直升机抵达 · 留空 40 秒');
+    if(item.manual){
+      G.otherPrompt=false; s.marked=null;
+      HUD.setThreat(null); HUD.setPrompt(null);
+      return;
+    }
+    const ride={heli:'直升机',bike:'摩托车',suv:'越野车'}[roster&&s.squad.find(a=>!roster.has(a))?.transport]||'运输队';
+    if(n===5){s.radio?.('strike');return;}
+    HUD.toast(n===6?ride+'在途 · 增援 '+count+' 人，按 T 集火':'武装直升机出动 · 持续掩护');
   }else HUD.toast('暂时无法呼叫 · 支援次数已保留');
 }
 
@@ -185,11 +236,12 @@ function stationEquipment(s) {
 function identifyThreat(s) {
   // The last contact gets a rim arrow, including beyond the minimap range.
   const last=s.phase==='combat' && s.sent===s.plan.units.length && s.live.size<=2;
-  const marked=G.enemies.find(e=>e.h.alive && e.jugg) ??
-    (last ? G.enemies.find(e=>e.h.alive) : null);
+  const marked=s.hostiles.targets.find(e=>e.vehicle.air||e.role==='btr') ??
+    G.enemies.find(e=>e.h.alive && e.jugg) ??
+    (last ? s.targets().find(e=>e.h.alive&&!e.h.hidden) : null);
   if(s.marked===marked)return;
   s.marked=marked;
-  HUD.setThreat(marked?.h.pos || null,marked?.jugg?'重装兵':'残敌');
+  HUD.setThreat(marked?.h.pos || null,marked?.label||(marked?.jugg?'重装兵':'残敌'));
 }
 
 function updateSurvival(dt,rdt){
@@ -202,29 +254,41 @@ function updateSurvival(dt,rdt){
   }
   updateStation(dt);
   if(dt<=0)return;
-  updateSurvivalMines(dt);
-  if(!P.alive)return;
-  s.outside=Math.hypot(P.pos.x,P.pos.z)>48?s.outside+dt:0;
-  if(s.outside>=10){
-    P.alive=false; P.deadT=0; endRun(s); return;
+  if(!G.sortie){
+    updateSurvivalMines(dt);
+    if(!P.alive)return;
+    s.outside=Math.hypot(P.pos.x,P.pos.z)>48?s.outside+dt:0;
+    if(s.outside>=10){
+      P.alive=false; P.deadT=0; endRun(s); return;
+    }
   }
-  stationEquipment(s);
+  if(!s.engineer.update(dt)&&!G.sortie)stationEquipment(s);
+  updateIncoming(s,dt);
+  s.hostiles.update(dt);
+  if(s.phase==='dead')return;
   updateField(s,dt);
   const was=s.phase;
   advance(s,dt,hit('Enter')||hit('NumpadEnter'),s.spawn);
+  if(G.sortie && s.phase==='prepare')s.timer=Math.min(s.timer,3);
   if(s.phase!==was){
     if(s.phase==='prepare'){
+      s.radio('clear');
       s.record=saveRecord(s)||s.record;
       musicMode('p5calm'); play('ui',{vol:.45,rate:1.34,rev:0});
       W.fogTarget=.0128;
     } else {
+      s.radio('wave');
       musicMode(s.wave%5===0?'p5final':'p5defend');
       play('lock',{vol:.4,rate:.8,rev:0});
       W.fogTarget=.0128+Math.min(.0045,s.plan.tempo*.0013);
     }
   }
-  for(let n=5;n<=7;n++)if(hit('Digit'+n)||hit('Numpad'+n))sendSupport(s,n);
+  for(let n=5;n<=10 && !G.sortie;n++){
+    const key=n%10;
+    if(hit('Digit'+key)||hit('Numpad'+key))sendSupport(s,n);
+  }
   s.wing.update(dt);
-  identifyThreat(s);
+  s.net.update(dt);
+  if(!G.sortie)identifyThreat(s);
   s.ui.render();
 }

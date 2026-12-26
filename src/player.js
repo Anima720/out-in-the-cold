@@ -379,7 +379,7 @@ export function updatePlayer(dt) {
     if(!active||input.lmb||input.rmb||P.sprinting||P.kneeT>0) WP.checkT=-1;
     WP.adsT = damp(WP.adsT, ads ? 1 : 0, 14, dt);
     WP.sprintT = damp(WP.sprintT, P.sprinting ? 1 : 0, 9, dt);
-    if (active && !G.north) {
+    if (active && !G.north && !G.survival?.building?.valid) {
       const D = curDef();
       if ((D.auto ? input.lmb : input.lmbPressed) && WP.cool <= 0 && !busy() && P.kneeT<.36 && WP.sprintT < 0.35) {
         if (WP.ammo > 0) fireWeapon(P);

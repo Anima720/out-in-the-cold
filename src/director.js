@@ -3,7 +3,7 @@ import { G, THREE, rr, clamp, damp, smooth, pick, reseed, angDiff } from './core
 import { input, hit } from './input.js';
 import { roadLamp, pulseLamp, detachLamp } from './repair-lamp.js';
 import { gorge, groundY } from './physics.js';
-import { W, buildGorge, rebuildChunks } from './world.js';
+import { W, buildGorge, clearGorge, rebuildChunks } from './world.js';
 import { T, buildTrain, setInvWalls, DECK, GUN_PIVOT, CAB_DOOR, CAB, cabDoor, cabKnob, deckY } from './train.js';
 import { clearHumans, J } from './humans.js';
 import { Enemy, Mate, spawnTrainEnemies, mateFollow, TOK, laneMove } from './ai.js';
@@ -21,8 +21,8 @@ export { LINES };
 
 export const D = { phase: '', t: 0, rt: 0, ck: 0, q: [], cur: null, f: {}, timers: [], slow: null };
 
-export function say(id,delay=0) {
-  queueLine(D,id,delay);
+export function say(id,delay=0,stillRelevant=null) {
+  queueLine(D,id,delay,stillRelevant);
   A.preloadVoice?.(id);
 }
 function speaker(actor){
@@ -71,7 +71,7 @@ function clearAll() {
   buildTrain();
   T.dshk.yaw.rotation.y = Math.PI; T.dshk.pitch.rotation.x = 0;
   gorge.active = false; gorge.broken = false; gorge.D = 1e9; gorge.span0 = 0; gorge.span1 = 30;
-  if (W.gorgeGroup) { W.root.remove(W.gorgeGroup); W.gorgeGroup = null; }
+  clearGorge();
   W.fogTarget = W.fogDensity = 0.0115;
   G.s = 0; rebuildChunks();
   clearDialogue(); barkT=-9; D.timers.length = 0; D.f = {}; D.slow = null;
@@ -444,6 +444,7 @@ export function updateDirector(dt, rdt) {
   D.t += dt; D.rt += rdt;
   for (let i = D.timers.length - 1; i >= 0; i--) {
     const tm = D.timers[i];
+    if (!tm) break; // A preceding transition may have cleared the old level timers.
     if ((tm.at !== undefined && D.t >= tm.at) || (tm.atR !== undefined && D.rt >= tm.atR)) { D.timers.splice(i, 1); tm.fn(); }
   }
   updateDialogue();

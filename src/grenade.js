@@ -43,6 +43,7 @@ export function updateNades(frameDt) {
       if (n.fuse <= 0) { n.held = false; if (G.player) G.player.damage(200, n.pos.clone(), true); }
     }
     if (n.fuse <= 0) {
+      if(n.owner==='player')G.survival?.hostiles?.strike(n.pos,7.5,365,false);
       explodeAt(n.pos.clone().setY(n.pos.y + 0.15), 1.0, 7.5, n.owner === 'player' ? 95 : 85);
       G.scene.remove(n.g); NADES.splice(i, 1);
       continue;
@@ -131,7 +132,10 @@ function updateGL(dt) {
     if (person && r.dist>1) person.hurt(160, _gd, 'torso', J.P, {force:10});
     if (hit || r.life > 8) {
       if (hit) r.pos.addScaledVector(_gd, Math.max(0, t - 0.05));
-      if (hit && r.dist + t > 6) explodeAt(r.pos.clone(), 1.05, 7, 105);
+      if (hit && r.dist + t > 6) {
+        G.survival?.hostiles?.strike(r.pos,7,560,false);
+        explodeAt(r.pos.clone(), 1.05, 7, 105);
+      }
       else if (hit) { play('clink', { pos: r.pos, vol: 0.7, ref: 4, rate: 0.7 }); play('thud', { pos: r.pos, vol: 0.5, ref: 4 }); G.fx.impact(r.pos, hit.normal || _gd.clone().negate(), 'soft'); } // dud: not armed yet
       G.scene.remove(r.g); GL.splice(i, 1); continue;
     }

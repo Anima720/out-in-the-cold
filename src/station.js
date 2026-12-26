@@ -31,7 +31,7 @@ const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t 
 export function ground5(x, z) {
   const dOut = Math.hypot(Math.max(Math.abs(x) - 33, 0), Math.max(-z - 33, 0), Math.max(z - 30, 0));
   const k = sstep(0, 16, dOut);
-  if (k <= 0) return 0;
+  if (k <= 0) return G.survival?.earth?.height(x,z) ?? 0;
   const north = 16 * sstep(40, 115, -z);
   const gully = 7 * Math.exp(-(((x - 4) / 8) ** 2)) * sstep(36, 80, -z);
   const ew = 8 * sstep(42, 110, Math.abs(x)) * (1 - 0.4 * sstep(0, 60, z));
@@ -40,7 +40,7 @@ export function ground5(x, z) {
   return k * (north - gully + ew + south + n);
 }
 
-function terrainMesh() {
+export function stationTerrain(material=W.mat.snow) {
   const g = new THREE.PlaneGeometry(560, 560, 180, 180);
   g.rotateX(-Math.PI / 2);
   const p = g.attributes.position, uv = g.attributes.uv;
@@ -50,7 +50,7 @@ function terrainMesh() {
     uv.setXY(i, x / 9, z / 9);
   }
   g.computeVertexNormals();
-  const m = new THREE.Mesh(g, W.mat.snow);
+  const m = new THREE.Mesh(g, material);
   m.receiveShadow = true;
   return m;
 }
@@ -95,7 +95,7 @@ export function buildStation() {
   if (S.built) { S.root.visible = true; return; }
   S.built = true;
   const root = new THREE.Group(); S.root = root; G.scene.add(root);
-  const ground=terrainMesh(); root.add(ground);
+  const ground=S.ground=stationTerrain(); root.add(ground);
   const mats = {
     ...M,
     glass: new THREE.MeshStandardMaterial({ color: 0x10161b, roughness: 0.08, metalness: 0.85, envMapIntensity: 1.4 }),

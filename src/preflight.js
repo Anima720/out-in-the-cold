@@ -133,7 +133,9 @@ function launch(r, vm, key) {
       // Adjacent track cells start behind the fog. Junction traffic and
       // the aircraft stay hidden until the signal, in the same chapter.
       if(W.root.visible)W.root.traverse(visit);
+      G.survival?.flightRig?.landscape.traverse(visit);
       if (G.lvl === 2 || G.lvl === 5 || G.lvl === 40) sledMesh().traverse(visit);
+      G.coldRoad?.warmPursuit?.(visit);
       if(G.north?.zone==='rail'){
         scene.getObjectByName('north-junction')?.traverse(visit);
         for(const h of G.north.jumpers||[])h.av?.mesh.traverse(visit);
@@ -245,6 +247,8 @@ export function stage(vm) {
   if (badge.hidden) banner(true);
   const r=G.renderer;
   if (!job.programs) {
+    const flight=G.survival?.flightRig?.prepare(r);
+    if(flight){note.textContent=flight;return 1;}
     note.textContent = '准备光照';
     job = launch(r, G.state==='cine'?null:vm, section());
   }
@@ -256,6 +260,13 @@ export function stage(vm) {
   }
   const pending=advance(r,job,deadline);
   if(pending){note.textContent=pending;return 1;}
+  if(G.survival?.wing?.warm&&!job.wingReady){
+    job.wingReady=true;
+    note.textContent='准备航空支援';
+    G.survival.wing.warm(r);
+    return 1;
+  }
+  G.survival?.flightRig?.submit(r);
   ready = section(); job = null;
   return -1;
 }

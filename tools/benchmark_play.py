@@ -41,6 +41,18 @@ POSES = {
   'roof':[5,"place(1.45,4.3,-3.05,0,-.072);__sim(7)"],
 }
 
+# Opt in by name. Include the active squad and flight render passes in samples.
+WINTER = {
+  'bank':[30,"__sim(6.7);place(.8,5.96,55.2,-.04,-.11)"],
+  'winch':[31,"__sim(8.2)"],
+  'ice':[40,"__sim(11.8)"],
+  'convoy':[41,"__sim(8)"],
+  'watch':[90,"""__G.survival.stock[6]=6;__input.pressed.add('Digit6');__sim(9);
+    place(0,4.3,-3.05,0,-.18);__sim(3)"""],
+  **{name:[90,"__G.survival.stock[%d]=true;__input.pressed.add('Digit%d');__sim(3.94);if(__G.sortie?.f.phase!=='active')throw Error('Missing operator')"%(n,n%10)]
+     for n,name in [(8,'designate'),(9,'pilot'),(10,'gunship')]},
+}
+
 # A separate set because none of these scenarios has a player firearm.
 RESCUE = {
   'junction':["8,'start'","__sim(2.8)"],
@@ -115,7 +127,7 @@ def main():
         out['trace']=ev('__trace')
         log()
         for scene in args.scenes:
-            k,script=(RESCUE if scene in RESCUE else POSES)[scene]
+            k,script=(RESCUE if scene in RESCUE else WINTER if scene in WINTER else POSES)[scene]
             ev("""window.__freeze=true;window.__bench=false;window.__times=[];
                  window.__t0=performance.now();__begin("""+str(k)+""");window.__startCost=performance.now()-__t0;
                  __sim(.2);"""+script+""";__sim(.17);

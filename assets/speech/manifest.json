@@ -1,5 +1,55 @@
 {
   "clips": {
+    "BANK_GONE": {
+      "seconds": 2.352,
+      "text": "5aee8ecd88a3bcc8",
+      "lang": "en"
+    },
+    "BANK_HANDLE": {
+      "seconds": 2.088,
+      "text": "28e73d5837600d3b",
+      "lang": "en"
+    },
+    "BANK_LIFT": {
+      "seconds": 2.424,
+      "text": "5da046e894acdf89",
+      "lang": "en"
+    },
+    "BANK_PAPER": {
+      "seconds": 2.736,
+      "text": "180f15e044622a78",
+      "lang": "en"
+    },
+    "BANK_PIN": {
+      "seconds": 2.232,
+      "text": "ac3c54aedbf8bae6",
+      "lang": "en"
+    },
+    "BANK_REAR": {
+      "seconds": 2.232,
+      "text": "d064ea4ca8c1e3e6",
+      "lang": "en"
+    },
+    "BANK_ROUTE": {
+      "seconds": 2.976,
+      "text": "e139689170516e6a",
+      "lang": "en"
+    },
+    "BANK_STALL": {
+      "seconds": 1.992,
+      "text": "9c73670ae475cac3",
+      "lang": "en"
+    },
+    "BANK_START": {
+      "seconds": 2.424,
+      "text": "49f4003df9647f28",
+      "lang": "en"
+    },
+    "BANK_TRUST": {
+      "seconds": 0.96,
+      "text": "339a7a27d1fa197e",
+      "lang": "en"
+    },
     "E_NIKO_01": {
       "seconds": 3.192,
       "text": "ed4891058b8ae64e",
@@ -58,6 +108,91 @@
     "GRIN_07": {
       "seconds": 2.544,
       "text": "a6321a34ec1e954a",
+      "lang": "en"
+    },
+    "ICE_BAD": {
+      "seconds": 1.56,
+      "text": "1a2e8e8b3388f350",
+      "lang": "en"
+    },
+    "ICE_BLOCK": {
+      "seconds": 1.392,
+      "text": "bbe4a4480e0cd808",
+      "lang": "en"
+    },
+    "ICE_CLEAR": {
+      "seconds": 1.464,
+      "text": "1854c246f4fa5ff6",
+      "lang": "en"
+    },
+    "ICE_CURVE": {
+      "seconds": 2.112,
+      "text": "a0efc5aa40b7202e",
+      "lang": "en"
+    },
+    "ICE_FIRST": {
+      "seconds": 0.912,
+      "text": "0d7cde6e98cea1eb",
+      "lang": "en"
+    },
+    "ICE_GAP": {
+      "seconds": 1.872,
+      "text": "3ac251c6dc12e3d3",
+      "lang": "en"
+    },
+    "ICE_GREEN": {
+      "seconds": 1.176,
+      "text": "c1d2b09031caa1e2",
+      "lang": "en"
+    },
+    "ICE_HIT": {
+      "seconds": 1.632,
+      "text": "9be16026579a5651",
+      "lang": "en"
+    },
+    "ICE_KIT": {
+      "seconds": 2.16,
+      "text": "ef6ce56ac739e351",
+      "lang": "en"
+    },
+    "ICE_LAST": {
+      "seconds": 2.16,
+      "text": "ad63d867bd5544fc",
+      "lang": "en"
+    },
+    "ICE_RELAY": {
+      "seconds": 2.352,
+      "text": "89d0c8464b42750c",
+      "lang": "en"
+    },
+    "ICE_RIVER": {
+      "seconds": 2.136,
+      "text": "c0a1a2cf2489f4f5",
+      "lang": "en"
+    },
+    "ICE_STEER": {
+      "seconds": 2.232,
+      "text": "e5560bcd67396d3a",
+      "lang": "en"
+    },
+    "ICE_STOP": {
+      "seconds": 1.752,
+      "text": "9ffc1118c84b1d47",
+      "lang": "en"
+    },
+    "ICE_SUV": {
+      "seconds": 1.848,
+      "text": "fa6c5bf71b0e4276",
+      "lang": "en"
+    },
+    "ICE_WALK": {
+      "seconds": 2.64,
+      "text": "ed8e5e1a6b862921",
+      "lang": "en"
+    },
+    "ICE_WARN": {
+      "seconds": 2.4,
+      "text": "9418d621a81b616e",
       "lang": "en"
     },
     "KRAS_01": {
@@ -1068,6 +1203,201 @@
     "TRUCK_09": {
       "seconds": 1.896,
       "text": "7898b2b2aff82a40",
+      "lang": "en"
+    },
+    "W_AIR": {
+      "seconds": 2.808,
+      "text": "9fcc9768ce80b2a2",
+      "lang": "en"
+    },
+    "W_BAGS": {
+      "seconds": 2.256,
+      "text": "709b72b7ed372c1c",
+      "lang": "en"
+    },
+    "W_BIKE": {
+      "seconds": 1.776,
+      "text": "ef8bc4d8f5592d66",
+      "lang": "en"
+    },
+    "W_BRIEF": {
+      "seconds": 1.92,
+      "text": "f8be83473c72a887",
+      "lang": "en"
+    },
+    "W_BTR": {
+      "seconds": 1.704,
+      "text": "76f340444a6cc2cd",
+      "lang": "en"
+    },
+    "W_CAR": {
+      "seconds": 2.232,
+      "text": "e2df5faabb0922c2",
+      "lang": "en"
+    },
+    "W_CHECK": {
+      "seconds": 2.832,
+      "text": "cecf30e401a13f40",
+      "lang": "en"
+    },
+    "W_CLEAR": {
+      "seconds": 2.568,
+      "text": "47a8ce7e7ca78238",
+      "lang": "en"
+    },
+    "W_CLEAR_B": {
+      "seconds": 2.184,
+      "text": "1ba4742129a9364b",
+      "lang": "en"
+    },
+    "W_CLEAR_C": {
+      "seconds": 2.472,
+      "text": "1ce3a463ca70909b",
+      "lang": "en"
+    },
+    "W_COVER": {
+      "seconds": 1.584,
+      "text": "538ce0b3f610af33",
+      "lang": "en"
+    },
+    "W_DECK": {
+      "seconds": 3.192,
+      "text": "420e349333e8dfff",
+      "lang": "en"
+    },
+    "W_ELITE": {
+      "seconds": 2.784,
+      "text": "5884832766a7b764",
+      "lang": "en"
+    },
+    "W_ESCORT": {
+      "seconds": 2.64,
+      "text": "7b8048264e4105d1",
+      "lang": "en"
+    },
+    "W_FIGHT": {
+      "seconds": 2.904,
+      "text": "f044e1d47c5f815b",
+      "lang": "en"
+    },
+    "W_FINAL": {
+      "seconds": 1.992,
+      "text": "1e72c2526fe7e65c",
+      "lang": "en"
+    },
+    "W_FLY": {
+      "seconds": 2.424,
+      "text": "f31916658ecfc732",
+      "lang": "en"
+    },
+    "W_GO": {
+      "seconds": 1.32,
+      "text": "8ad9603bd0246bd1",
+      "lang": "en"
+    },
+    "W_GONE": {
+      "seconds": 1.776,
+      "text": "7e3a8957aa1057c7",
+      "lang": "en"
+    },
+    "W_GUN": {
+      "seconds": 3.024,
+      "text": "6fd91ba71015b20c",
+      "lang": "en"
+    },
+    "W_HDOWN": {
+      "seconds": 2.448,
+      "text": "1c1d509f5ba03752",
+      "lang": "en"
+    },
+    "W_HEAL": {
+      "seconds": 1.92,
+      "text": "99811f29a2fd14ab",
+      "lang": "en"
+    },
+    "W_HIND": {
+      "seconds": 1.92,
+      "text": "58c56126b16ee0d9",
+      "lang": "en"
+    },
+    "W_HIT": {
+      "seconds": 2.232,
+      "text": "02e431c4d785758e",
+      "lang": "en"
+    },
+    "W_HOME": {
+      "seconds": 2.112,
+      "text": "97d570f7dcc5eeb0",
+      "lang": "en"
+    },
+    "W_LAND": {
+      "seconds": 1.656,
+      "text": "11fcb09427353b86",
+      "lang": "en"
+    },
+    "W_LOSS": {
+      "seconds": 1.656,
+      "text": "df5b9d66af4a0de0",
+      "lang": "en"
+    },
+    "W_NORTH": {
+      "seconds": 2.784,
+      "text": "5f72db6bc560d935",
+      "lang": "en"
+    },
+    "W_PICK": {
+      "seconds": 2.664,
+      "text": "0c55601cbd6877d6",
+      "lang": "en"
+    },
+    "W_POST": {
+      "seconds": 1.752,
+      "text": "92905a9a458c0ae2",
+      "lang": "en"
+    },
+    "W_PUSH": {
+      "seconds": 1.08,
+      "text": "372352d7385a4992",
+      "lang": "en"
+    },
+    "W_RED": {
+      "seconds": 2.712,
+      "text": "577a33a19e655083",
+      "lang": "en"
+    },
+    "W_SHACK": {
+      "seconds": 1.656,
+      "text": "bc8671ec8a19b5d2",
+      "lang": "en"
+    },
+    "W_SIDES": {
+      "seconds": 2.424,
+      "text": "c03dc1ef6617ad27",
+      "lang": "en"
+    },
+    "W_STRIKE": {
+      "seconds": 1.272,
+      "text": "1d6f099964722a57",
+      "lang": "en"
+    },
+    "W_SUV": {
+      "seconds": 1.032,
+      "text": "4fbd1a1e372d8892",
+      "lang": "en"
+    },
+    "W_TRANSFER": {
+      "seconds": 2.064,
+      "text": "740278fa07c56bb9",
+      "lang": "en"
+    },
+    "W_TRUCK": {
+      "seconds": 2.4,
+      "text": "cf837b3b5bcda80c",
+      "lang": "en"
+    },
+    "W_WAVE": {
+      "seconds": 1.584,
+      "text": "2ecdac2deeb3259d",
       "lang": "en"
     }
   }

@@ -6,12 +6,14 @@ import { M } from './mats.js';
 import { fieldGradient } from './atmosphere.js';
 import { mat4, canvasTex } from './geom.js';
 import { trackCell, trackForest } from './trees.js';
+import { DYN } from './pacing.js';
 import { Panels, H, TAU, sides } from './motor-kit.js';
 import { WireBatch } from './wire-batch.js';
+import { bayDepth, rampTrack, shoreHeight, departureSites, trailPlate } from './ice-landing.js';
 
 const START=-480,END=3360,STEP=2.5,CELL=120;
 const offsets=[0,.65,1.48,2.45,3.52,4.65,5.89,7.19,8.96,11.1,13.5,
-  16.3,19.7,23.9,29.5,36,43.8,54,68,85,106,131,162,202,256,330,430];
+  16.3,19.7,23.9,29.5,36,43.8,52,60,69,78,89,102,118,136,160,190,230,300,430];
 const width=offsets.length;
 const ramp=(a,b,x)=>smooth((x-a)/(b-a));
 const belt=(d,a,b,c,e)=>ramp(a,b,d)*(1-ramp(c,e,d));
@@ -25,13 +27,14 @@ function profile(d,side){
   const gates=side===-1?belt(d,435,500,580,674):0;
   const mill=side===1?belt(d,1670,1740,1868,1950):0;
   const viaduct=belt(d,885,936,944,1008);
-  const headland=side===-1?belt(d,2530,2810,2985,3160):0;
+  const headland=side===-1?belt(d,2530,2810,3055,3160):0;
   const reach=22.6+side*2.27*sin(.023*d)+3.8*sin(.014*d+.8*side)+
     1.14*sin(.075*d-side)+.67*sin(.124*d+1.2*side);
   let edge=lerp(reach,17.4+.87*sin(d*.083+side),gorge);
   edge=lerp(edge,20.5,viaduct);
   edge=lerp(edge,21.,gates+mill);
   edge=lerp(edge,18.7,headland);
+  if(side<0&&d>2893&&d<2940)edge+=bayDepth(d);
   edge+=lake*(29+8*sin(.012*d+side)+5.2*cos(.036*d-2*side));
   return {edge:max(16.38,edge),side,gorge,lake,gates,mill,viaduct,headland};
 }
@@ -46,14 +49,23 @@ function relief(p,d,u){
   let h=lip+(1-lake*.7)*(ramp(1.5,13,u)*(2.34+shelf*.37)+
     ramp(6,44,u)*(7.3+spine*4.5+shelf));
   // Rise abruptly at the foot of the gorge, with broken ledges above.
-  const rock=u+.54*sin(.34*d)+.9*sin(.143*a)+.4*sin(.61*d);
-  h+=gorge*(ramp(2.4,9.2,rock)*(10.2+shelf)+ramp(7.25,15.2,rock)*(9.2+2.65*spine)
-    +ramp(14,31,rock)*(13+6*spine+2*shelf));
-  h+=viaduct*ramp(5,16,u)*(10.8-shelf*.3);
-  h=lerp(h,lip+2.2*ramp(1.8,6,u)+ramp(16,27,u)*(12+shelf),gates+mill);
-  h=lerp(h,lip+ramp(3,23,u)*(15.2+2*shelf)+ramp(21,43,u)*9.3,headland);
-  h+=ramp(28,119,u)*(27+14*sin(.025*d-side)+6*spine+3*shelf);
-  h+=ramp(79,233,u)*(42+24*sin(.014*a+side)+18*spine+3.5*shelf);
+  if(gorge){
+    const rock=u+.54*sin(.34*d)+.9*sin(.143*a)+.4*sin(.61*d);
+    h+=gorge*(ramp(2.4,9.2,rock)*(10.2+shelf)+ramp(7.25,15.2,rock)*(9.2+2.65*spine)
+      +ramp(14,31,rock)*(13+6*spine+2*shelf));
+  }
+  if(viaduct)h+=viaduct*ramp(5,16,u)*(10.8-shelf*.3);
+  if(gates||mill)h=lerp(h,lip+2.2*ramp(1.8,6,u)+ramp(16,27,u)*(12+shelf),gates+mill);
+  if(headland)h=lerp(h,lip+ramp(3,23,u)*(15.2+2*shelf)+ramp(21,43,u)*9.3,headland);
+  if(u>28){
+    const high=sin(.023*d+.038*u-side)+.61*cos(.053*d-.032*u)+.28*sin(.071*a);
+    h+=ramp(28,119,u)*(22+8.72*high+6*spine+1.4*shelf);
+  }
+  if(u>79){
+    const fold=.47*sin(.018*a+side)+.35*cos(.051*d-.036*u)+.24*sin(.089*a);
+    h+=ramp(79,233,u)*(32+18*sin(.014*a+side)+11*fold+1.8*shelf);
+  }
+  if(side<0&&d>2873&&d<2961)h=shoreHeight(d,p.edge,u,h);
   return max(0,h);
 }
 
@@ -136,8 +148,9 @@ function riverMaterial(cracks){
         float surface=wind+.25*(vein.a-.5);
         float lane=p.x-vRiver.x;
         float edge=abs(lane)-7.78+1.37*(wind-.5);
-        float road=1.-smoothstep(-1.15,.47,edge);
-        float piled=strip(edge,.36,.29);
+        float route=1.-smoothstep(2899.,2905.,p.y);
+        float road=(1.-smoothstep(-1.15,.47,edge))*route;
+        float piled=strip(edge,.36,.29)*route;
         float crust=smoothstep(.39,.69,surface+vRiver.y+vRiver.z*.38);
         float cover=max(piled,max(crust,road*smoothstep(.01,.53,surface+.13+vRiver.y)));
         float path=abs(lane-.31*(bank.x-.5))-2.46;
@@ -150,19 +163,33 @@ function riverMaterial(cracks){
         float traction=(.85+.15*cos(26.*p.y+abs(trench)*12.)*
           (1.-smoothstep(.04,.19,fwidth(p.y))));
         float traffic=clamp(marks*traction+.64*centre+.89*ski,0.,1.)*
-          (.93-.42*wind)*(1.-smoothstep(.09,.6,aa));
+          (.93-.42*wind)*(1.-smoothstep(.09,.6,aa))*route;
         float glaze=clamp(cover*(1.-.55*traffic),0.,1.);
         vec3 core=vec3(.016,.063,.089)+diffuseColor.rgb*vec3(.11,.192,.23);
         core+=vec3(.28,.43,.52)*(vein.g+.24*vein.b);
         core*=1.-.57*vein.r;
         vec3 powder=snow*mix(vec3(.69,.78,.89),vec3(1.06),wind);
-        powder*=1.-.29*traffic+.091*plough;
+        powder*=1.-.29*traffic+.091*plough*route;
+        // The vehicle tracks turn onto the landing. A dark lead of open
+        // water cuts across the old route beyond its last safe parking area.
+        float melt=0.;
+        if(p.y>2889.&&p.y<2947.){
+          float seam=p.y-2914.-.22*p.x+4.9*(bank.x-.5)+1.47*(drift.x-.5)+.52*vein.g;
+          float iceEdge=abs(seam)-6.6-2.64*drift.x;
+          melt=1.-smoothstep(-.13,.19,iceEdge);
+          float split=1.-smoothstep(.16,.92,abs(iceEdge));
+          float fracture=1.-smoothstep(0.,6.,abs(iceEdge));
+          glaze*=1.-max(melt,fracture*(.65+.35*vein.g));
+          core=mix(core,vec3(.012,.044,.061)*(.72+.89*wind),melt);
+          core+=vec3(.51,.66,.69)*(split*.64+fracture*vein.b);
+        }
         diffuseColor.rgb=mix(core,powder,glaze)*vRiver.w;`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-        roughnessFactor=mix(.185+.16*vein.g,.78,glaze);`)
+        roughnessFactor=mix(mix(.241+.17*vein.g,.78,glaze),.36,melt);`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         vec2 tilt=vec2(-drift.y,drift.z)*(.021+glaze*.112);
-        tilt.x+=.063*sign(trench)*sign(path)*plough;
+        tilt.x+=.063*sign(trench)*sign(path)*plough*route;
+        tilt+=melt*vec2(.013*bank.y,.035*bank.z);
         normal=normalize(mix(normal,nonPerturbedNormal,.31+.49*glaze)+
           mat3(viewMatrix)*vec3(tilt.x,0.,tilt.y));`)
       .replace('#include <opaque_fragment>',`
@@ -170,8 +197,13 @@ function riverMaterial(cracks){
         vec3 bounce=reflect(-eye,normal)*mat3(viewMatrix);
         float rim=1.-clamp(dot(eye,normal),0.,1.);
         vec3 sky=mix(rimFog,zenith,smoothstep(.08,.77,bounce.y));
-        float reflection=(1.-glaze)*rim*rim*rim;
-        outgoingLight=mix(outgoingLight,sky*vRiver.w,.53*reflection);
+        float reflection=(1.-glaze)*rim*rim*rim*(1.-.78*melt);
+        // Preserve variations across the sun path instead of clipping a
+        // strip of pure white beside the gun sight.
+        vec3 iceSun=reflectedLight.directSpecular;
+        float peak=max(max(iceSun.r,iceSun.g),iceSun.b);
+        outgoingLight-=iceSun*(1.-1./(1.+.91*max(0.,peak-.29)));
+        outgoingLight=mix(outgoingLight,sky*vRiver.w,.51*reflection);
         #include <opaque_fragment>`);
   };
   mat.customProgramCacheKey=()=>'river-ice';
@@ -186,15 +218,24 @@ function bankMaterial(){
   mat.normalScale.setScalar(.44);
   mat.onBeforeCompile=sh=>{
     sh.uniforms.slate={value:M.rock.map};
-    sh.vertexShader='attribute vec2 shelf; varying vec3 vShelf;\n'+sh.vertexShader
-      .replace('#include <begin_vertex>','#include <begin_vertex>\nvShelf=vec3(shelf,normal.y);');
-    sh.fragmentShader='varying vec3 vShelf; uniform sampler2D slate;\n'+sh.fragmentShader
+    sh.vertexShader='attribute vec2 shelf; varying vec4 vShelf;\n'+sh.vertexShader
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvShelf=vec4(shelf,normal.y,position.y);');
+    sh.fragmentShader='varying vec4 vShelf; uniform sampler2D slate;\n'+sh.fragmentShader
       .replace('#include <map_fragment>',`#include <map_fragment>
         vec3 rock=texture2D(slate,vMapUv*.87).rgb;
         float fault=texture2D(slate,vMapUv*vec2(1.39,.32)).g;
         float snow=smoothstep(.49,.86,vShelf.z+.47*(rock.g+fault-.21)+vShelf.x);
         diffuseColor.rgb=mix(rock*vec3(.86,.99,1.12)+.015,
-          diffuseColor.rgb*vec3(.84,.89,.957),snow)*vShelf.y;`);
+          diffuseColor.rgb*vec3(.84,.89,.957),snow)*vShelf.y;`)
+      .replace('#include <fog_fragment>',`#include <fog_fragment>
+        #if defined(USE_FOG) && defined(FOG_EXP2)
+          // Air pools in the valley floor. Let the colder, higher shelves
+          // keep a little contour as they disappear behind the lower fog.
+          float air=length(vViewPosition)*fogDensity;
+          float high=smoothstep(8.,58.,vShelf.w)*smoothstep(.6,1.65,air);
+          float ridge=.15+.077*(1.-snow)-.052*vShelf.x;
+          gl_FragColor.rgb*=1.-high*vec3(1.16,1.,.79)*ridge;
+        #endif`);
   };
   mat.customProgramCacheKey=()=>'river-banks';
   return mat;
@@ -206,8 +247,10 @@ function landscape(group,materials){
   const count=(END-START)/STEP+1,riverWidth=11,banks=2*width;
   function strip(n,channels,key,material){
     const g=new T.BufferGeometry(),points=new Float32Array(3*n*count);
+    const normal=new Float32Array(points.length);
     const uv=new Float32Array(2*n*count),data=new Float32Array(channels*n*count);
     g.setAttribute('position',new T.BufferAttribute(points,3));
+    g.setAttribute('normal',new T.BufferAttribute(normal,3));
     g.setAttribute('uv',new T.BufferAttribute(uv,2));
     g.setAttribute(key,new T.BufferAttribute(data,channels));
     const m=new T.Mesh(g,material);
@@ -224,7 +267,29 @@ function landscape(group,materials){
       index[k++]=a+n+1; index[k++]=back?a+1:a+n; index[k++]=back?a+n:a+1;
     }
     g.setIndex(new T.BufferAttribute(index,1));
-    return {g,points,uv,data,rowCount};
+    g.boundingSphere=new T.Sphere(new T.Vector3(0,42,-(START+END)*.5),
+      Math.hypot((END-START)*.5,610,160));
+    let from=0,to=count-1;
+    function range(a,b){
+      from=a;to=b;
+      g.setDrawRange(a*rowCount,(b-a)*rowCount);
+    }
+    // The player can spin the gun independently of the truck. Reject the
+    // unseen half of the valley only when every corner ray points the
+    // same way. Use the final eye pose rather than last tick's yaw.
+    m.onBeforeRender=(renderer,scene,camera)=>{
+      let a=from,b=to;
+      if(camera.isPerspectiveCamera){
+        const c=camera.matrixWorld.elements,p=camera.projectionMatrix.elements;
+        const x=c[2]/p[0],y=c[6]/p[5],z=-c[10]+p[8]*x+p[9]*y;
+        const spread=abs(x)+abs(y);
+        const row=(m.matrixWorld.elements[14]-c[14]-START)/STEP;
+        if(z+spread<0)a=clamp(Math.floor(row)-1,from,to);
+        else if(z-spread>0)b=clamp(Math.ceil(row)+1,from,to);
+      }
+      g.setDrawRange(a*rowCount,(b-a)*rowCount);
+    };
+    return {g,points,normal,uv,data,range};
   }
   const ice=strip(riverWidth,4,'river',materials.river);
   const bank=strip(banks,2,'shelf',materials.bank);
@@ -233,33 +298,46 @@ function landscape(group,materials){
     // A shallow winding track through a wide flat channel. The full
     // +/-14 metre riding envelope stays on the horizontal water plane.
     const xrow=[-L.edge,.57-L.edge,-15,-8.45,-3.4,0,3.4,8.45,15,R.edge-.57,R.edge];
-    const wander=.52*sin(d*.031)+.32*sin(d*.074)+.19*sin(.14*d+.8);
+    const wander=rampTrack(d,.52*sin(d*.031)+.32*sin(d*.074)+.19*sin(d*.14+.8));
     const flurry=.058*sin(.069*d)+.042*sin(.028*d+1.63)-.175*L.lake-.069*L.gorge;
     const span=1-.31*belt(d,928,934,945,951)-.19*belt(d,1801,1808,1814,1821);
     for(let i=0;i<xrow.length;i++){
       const k=j*riverWidth+i,x=xrow[i],edge=x<0?L.edge:R.edge;
       const lip=ramp(edge-3.2,edge,abs(x));
-      ice.points.set([x,0,-d],k*3);
-      ice.uv.set([x*.104,d*.104],k*2);
-      ice.data.set([wander,flurry,lip,span*(1-.19*lip)],k*4);
+      ice.points[3*k]=x;ice.points[3*k+2]=-d;ice.normal[3*k+1]=1;
+      ice.uv[2*k]=x*.104;ice.uv[2*k+1]=d*.104;
+      ice.data[4*k]=wander;ice.data[4*k+1]=flurry;
+      const underpass=d>2890?.38*belt(d,2899,2905,2914,2920)*ramp(14,23,-x):0;
+      ice.data[4*k+2]=lip;ice.data[4*k+3]=span*(1-.19*lip)*(1-underpass);
     }
     for(const p of [L,R])for(let i=0;i<width;i++){
       const u=offsets[i],x=p.side*(u+p.edge),y=relief(p,d,u);
       const k=j*banks+(p.side===1?width:0)+i;
-      bank.points.set([x,y,-d],k*3);
-      bank.uv.set([d*.127+y*.013,(x+p.side*y)*.126],k*2);
+      bank.points[3*k]=x;bank.points[3*k+1]=y;bank.points[3*k+2]=-d;
+      bank.uv[2*k]=d*.127+y*.013;bank.uv[2*k+1]=(x+p.side*y)*.126;
       const ribs=.073*sin(.55*d+.49*u)+.072*cos(.35*d-.82*u);
       const shade=.79+.16*ramp(0,4,u)+ribs*.46-.12*p.gorge*(1-ramp(0,28,u));
-      bank.data.set([ribs-.086*p.gorge,shade],k*2);
+      bank.data[2*k]=ribs-.086*p.gorge;bank.data[2*k+1]=shade;
     }
   }
-  ice.g.computeVertexNormals();bank.g.computeVertexNormals();
+  // Slopes in each strip direction. Correct for the lateral motion of the
+  // bank between rows. Avoid walking both sets of indexed triangles again.
+  const p=bank.points;
+  for(let j=0;j<count;j++)for(let i=0;i<banks;i++){
+    const k=3*(j*banks+i),u=i%width;
+    const left=u?k-3:k,right=u<width-1?k+3:k;
+    const back=j?k-3*banks:k,front=j<count-1?k+3*banks:k;
+    const dx=(p[right+1]-p[left+1])/(p[right]-p[left]);
+    const dz=(p[front+1]-p[back+1]-dx*(p[front]-p[back]))/(p[front+2]-p[back+2]);
+    const inv=1/Math.sqrt(dx*dx+dz*dz+1);
+    bank.normal[k]=-dx*inv;bank.normal[k+1]=inv;bank.normal[k+2]=-dz*inv;
+  }
   // Interpolate from the actual strip, including the bend between rows.
   // This avoids hovering roots on the steep shelves near the falls.
   function height(x,d,shade=0){
     const row=clamp((d-START)/STEP,0,count-1);
     const j=min(count-2,Math.floor(row)),v=row-j;
-    const base=j*banks+(x<0?0:width),p=bank.points;
+    const base=j*banks+(x<0?0:width);
     const u=abs(x)-abs(lerp(p[3*base],p[3*(base+banks)],v));
     if(u<=0)return 0;
     let i=0;
@@ -278,18 +356,19 @@ function landscape(group,materials){
   function window(a,b){
     const lo=clamp(Math.floor((a-START)/STEP),0,count-1);
     const hi=clamp(Math.ceil((b-START)/STEP),lo,count-1);
-    for(const s of [ice,bank])s.g.setDrawRange(lo*s.rowCount,(hi-lo)*s.rowCount);
+    ice.range(lo,hi);bank.range(lo,hi);
   }
   return {height,window};
 }
 
 function clearing(side,d,u){
   if(u>64)return false;
+  if(side<0&&d>2880&&d<2939&&u<43)return true;
   if(abs(d-940)<13||abs(d-1810)<8)return true;
   for(const line of powerRuns)for(const [at,bank,x] of line)
     if(bank===side&&abs(d-at)<5&&abs(u-x)<5)return true;
   return side<0?
-    abs(d-540)<50||abs(d-1506)<29||abs(d-2920)<58:
+    abs(d-540)<50||abs(d-1506)<29||abs(d-2965)<42:
     abs(d-84)<24||abs(d-1310)<25||abs(d-1800)<76;
 }
 
@@ -313,14 +392,37 @@ function populate(terrain,start){
       trees[k<.46?0:k<.76?1:2].push(mat4(x,h-.25*s,-d,
         (random()-.5)*.082,random()*TAU,(random()-.5)*.097,s,s*(.84+.33*random()),s));
     }
+    // Younger trees spread in families around the mature stand. Most of
+    // them occupy the far, six-triangle batch even on the narrow reaches.
+    const seed=mulberry32((side===1?27151:77138)+start);
+    for(let i=0;i<12;i++){
+      const along=start+14+seed()*(CELL-28),up=27+seed()**1.32*75;
+      const scale=.7+seed()*.52,kind=species(seed());
+      const count=8+seed()*12;
+      for(let j=0;j<count;j++){
+        const d=along+(seed()+seed()-1)*14,u=up+(seed()+seed()-1)*12.8;
+        const p=profile(d,side);
+        if(clearing(side,d,u)||u<18+p.gorge*6||seed()<.37*p.lake)continue;
+        const x=side*(u+p.edge),h=ground(x,d),s=scale*(.73+seed()*.61);
+        if(abs(ground(x+1,d)-h)>1.37)continue;
+        ground(x,d,.28);
+        trees[seed()<.72?kind:species(seed())].push(mat4(x,h-.37*s,-d,
+          .039*(seed()-.5),seed()*TAU,.054*(seed()-.5),s,.91*s+.21*seed(),s));
+      }
+    }
     for(let i=0;i<25;i++){
       const d=start+CELL*random(),p=profile(d,side),u=random()**2*17;
       if(clearing(side,d,u))continue;
       const s=.28+random()**2*(2.3+3.56*p.gorge);
       const x=side*max(14.65+1.52*s,p.edge+u-.51);
       const y=ground(x,d,.29);
-      rocks.push(mat4(x,y-.27*s,-d,random()*.24,TAU*random(),(random()-.5)*.25,
-        s,s*(.76+.66*random()),s));
+      // On a steep wall only a broken shelf sticks out. Sink the centre
+      // into the rock and run the longest axis parallel to the cliff.
+      const slope=abs(ground(x+side,d)-ground(x-side,d))*.5;
+      const ledge=ramp(.39,1.31,slope);
+      rocks.push(mat4(x+side*.46*s*ledge,y-(.27+.11*ledge)*s,-d,
+        random()*.24,(random()-.5)*lerp(TAU,.42,ledge),(random()-.5)*.25,
+        s*(1-.24*ledge),s*(.76+.66*random())*(1-.43*ledge),s*(1+.59*ledge)));
     }
     for(let i=0;i<18;i++){
       const d=start+CELL*random(),p=profile(d,side),u=.28+random()**2*7;
@@ -329,8 +431,23 @@ function populate(terrain,start){
       scrub.push(mat4(x,ground(x,d)-.052,-d,0,random()*TAU,0,s,s,s));
     }
   }
+  // Thin out the trees around the mast and the bridge. Keep a broken
+  // line of firs uphill of the stairs, leaving the foot of the path open.
+  if(start===2880){
+    const stands=[
+      [-28,2882,.81],[-33.2,2885.7,1.16],[-36.9,2883.2,.72],[-39.2,2888,1.27],
+      [-44.3,2892.6,.84],[-49,2892.8,1.1],[-52,2896.5,.96],[-56,2893.6,1.24],
+      [-58,2902,1.04],[-62,2907.6,.94],[-65,2912.1,1.18],[-61,2916,.68],
+      [-62,2927.5,1.23],[-59,2933,.81],[-63,2935.8,1.19],[-58,2942,.97],
+      [-38,2934,.64],[-34,2940,.84],[-40,2942.7,1.09],[-43,2949,.78],
+    ];
+    stands.forEach(([x,d,s],i)=>trees[i%3].push(mat4(x,ground(x,d,.43)-s*.29,-d,
+      .038*cos(d),i*2.4,.033*sin(d),s,s*.93,s)));
+  }
   return trackCell(trees,scrub,rocks,W.geo);
 }
+
+function species(u){return u<.42?0:u<.74?1:2;}
 
 const charcoal=0x263239,steel=0x566266,rust=0x894834,oxide=0xaf5031,cream=0xe3ded2;
 const slate=0x737e81,cement=0x9b9c96,pine=0x315653,snow=0xeff7ff,safety=0xe3a23c;
@@ -341,7 +458,7 @@ const vertical=new T.Vector3(0,1,0),dir=new T.Vector3(),rotation=new T.Quaternio
 
 function enamel(){
   return canvasTex(1024,512,(c,w,h,r)=>{
-    const labels=['ЛЕДОВАЯ ТРАССА','ВОДОСБРОС','МОСТ  07','НАСОСНАЯ','РАДИОПОСТ','110 кВ','ОПАСНО','СЕВЕР'];
+    const labels=['ЛЕДОВАЯ ТРАССА','ВОДОСБРОС','МОСТ  07','НАСОСНАЯ','РАДИОПОСТ','110 кВ','ОПАСНО',null];
     for(const [i,t] of labels.entries()){
       const x=i%2*512,y=Math.floor(i/2)*128;
       c.save();c.translate(x,y);
@@ -349,7 +466,8 @@ function enamel(){
       c.fillRect(0,0,512,128);c.strokeStyle=c.fillStyle='#f0e9d5';c.lineWidth=4;
       c.strokeRect(9,9,494,110);
       c.textAlign='center';c.textBaseline='middle';c.font='bold 73px Arial';
-      c.fillText(t,256,68,455);
+      if(!t)trailPlate(c);
+      else c.fillText(t,256,68,455);
       c.fillStyle='#111c21';
       for(const a of [20,492])for(const b of [20,108])c.fillRect(a-3,b-3,6,6);
       c.restore();
@@ -517,6 +635,23 @@ function electricity(terrain,materials,put,wires){
   }
 }
 
+// A tipped plate with its frosted face and three exposed, darker fracture
+// edges. The fourth edge and the underside are buried below the ice.
+function slab(b,x,z,r,h,angle,tilt,shade){
+  const c=cos(angle),s=sin(angle);
+  function point(u,v){
+    const y=r*((u+.24)*tilt+.16*v);
+    return [x+r*(u*c-v*s),y,z+r*(u*s+v*c)];
+  }
+  const left=point(-.8,.64),right=point(.72,.58);
+  const corner=point(.91,-.23),rear=point(-.66,-.69);
+  const down=p=>[p[0],p[1]-h,p[2]];
+  b.quad(left,right,corner,rear,0xe2ebec,'ice');
+  b.quad(down(left),down(right),right,left,shade,'ice');
+  b.quad(down(right),down(corner),corner,right,0x8babb5,'ice');
+  b.quad(down(corner),down(rear),rear,corner,shade,'ice');
+}
+
 // A few pairs of painted depth poles still trace the old winter road.
 // Shoved-up slabs of ice stay right under the waterline of either bank.
 function shoreline(b,start){
@@ -525,6 +660,7 @@ function shoreline(b,start){
     for(let i=0;i<2;i++){
       const z=-10-60*i-rand()*25,d=start-z;
       if(rand()<.26||abs(d-940)<14||abs(d-1810)<8)continue;
+      if(side<0&&d>2877&&d<2928)continue;
       const x=side*(15.32+rand()*.56),h=1.56+rand()*.52;
       b.block(x,.5*h-.08,z,.118,h,.12,cream);
       for(let j=0;j<3;j++)b.block(x,h-.396*j-.134,z,.124,.19,.126,oxide);
@@ -536,12 +672,26 @@ function shoreline(b,start){
       const s=(.54+rand()**2*1.14)*min(1,(abs(x)-14.4)/2.53);
       for(let j=0;j<4;j++){
         const ox=x+s*(rand()-.5)*1.32,z=start-d+s*(j-1.5)*.64;
-        const h=s*(.15+.19*rand()),r=s*(.5+.89*rand());
-        const tilt=.18+.39*rand(),rz=side*(rand()-.5)*1.31;
-        b.rod(ox,0,z,r,h,j===0?0x739aa6:0xc5e5e6,tilt,rz,5,.87,'ice');
-        b.rod(ox,.475*h,z,r*.86,.11*h,snow,tilt,rz,5,1,'ice');
+        const h=s*(.15+.21*rand()),r=s*(.5+.89*rand());
+        const tilt=.14+.39*rand(),angle=side*(rand()-.5)*3.91;
+        slab(b,ox,z,r,h,angle,tilt,j===0?0x809ba3:0xbcd6de);
       }
     }
+  }
+}
+
+// Two pressure ridges fan back into the shore at the widest part of the
+// lake. Their tips end well outside both the road and the flanking sleds.
+function pressureRidge(b,d,side){
+  const rand=mulberry32(d*349);
+  for(let i=0;i<88;i++){
+    const t=i/87,along=(t-.5)*61;
+    const bank=profile(d+along,side).edge;
+    const tip=22.43+2.46*sin(8.74*t)+1.08*sin(17.65*t);
+    const x=side*lerp(tip,bank-2.1,ramp(.006,.93,abs(2*t-1)));
+    const size=.49+rand()**2*1.87;
+    slab(b,x+(rand()-.5)*2.87,-along,size,size*(.31+.34*rand()),
+      side*(2*t-.83)+rand()-.5,.24+.59*rand(),i%3?0xb6d4de:0x879dad);
   }
 }
 
@@ -655,26 +805,75 @@ function viaduct(b){
   b.plate(2,0,11.24,4.82,6.6);
 }
 
-function cascade(b,seed,width){
-  const rand=mulberry32(seed);
-  const shades=[0x568695,0x71a1ad,0x9cc4ce,0xb6dee1,0xd8f6f5];
-  for(let i=0;i<width;i++){
-    const x=i-(width-1)*.5,peak=1-(x*1.79/width)**2;
-    const height=6.2+peak*(16+2.67*sin(x*.51)+2.4*rand());
-    const z=.57+1.92*rand()+.56*sin(x*.57);
-    const r=1.1+rand()*1.28;
-    b.rod(x,height*.46,z-1.14,r*1.1,height*1.02,steel,-.14,0,5,.74);
-    b.rod(x,height*.9,z-2.54,r,.52,snow,0,0,6,.74);
-    for(let j=0;j<3;j++){
-      const h=height*(.52+.47*rand()),a=x+j*.39-.34,dz=z+j*.36;
-      const y=height-h*.5;
-      b.rod(a,y,dz,.36+rand()*.59,h,shades[j+1],-.12,0,6,1.42,'ice');
-      b.rod(a,y-h*.51,dz+h*.061,.025,h*.32,shades[j+2],0,0,5,13,'ice');
+// The falls follow the surveyed rock rather than a row of free-standing
+// pillars. Invert the bank profile at a given elevation, then grow lobes
+// of ice over that surface. The outside of each sheet recedes into rock.
+function cascade(b,terrain,d,side,span){
+  const rand=mulberry32(1683+d),batch=b.bucket('ice'),phase=rand()*TAU;
+  const depth=(x,y)=>{
+    let lo=15.8,hi=57;
+    for(let i=0;i<10;i++){
+      const r=(lo+hi)*.5;
+      if(terrain.height(r*side,d-x*side)<y)lo=r;else hi=r;
     }
-    const h=2.5+peak*(1.4+rand()*5.31);
-    b.rod(x,h*.446,z+2.76,r,h,shades[i%3],-.117,0,7,.42,'ice');
-    b.rod(x,h*.83,z+2.35,r*.54,h*.32,snow,-.068,0,7,.46,'ice');
-    b.rod(x,.51,z+3.22,r*1.28,1.79,0xd2e7ed,-.15,.11,6,.66,'ice');
+    return 24-(lo+hi)*.5;
+  };
+  const tint=new T.Color(),iceDeep=new T.Color(0x7092a4),iceLip=new T.Color(0xe0f0f1);
+  const white=new T.Color(1.31,1.29,1.26);
+  const right=new T.Vector3(),up=new T.Vector3(),other=new T.Vector3();
+  const lobes=side>0?
+    [[-.25,.44,16.2,1.96],[-.041,.51,24,2.51],[.27,.47,19.6,1.48]]:
+    [[-.29,.43,21.1,1.79],[-.04,.55,25.4,2.81],[.245,.36,15,1.37],[.38,.21,10.2,.87]];
+  for(const [origin,scale,h,thickness] of lobes){
+    const w=span*scale,base=batch.p.length/3;
+    const columns=Math.ceil(w*3.57),rows=31,step=columns+1;
+    const freq=2.34+rand()*.95,key=rand()*TAU;
+    for(let j=0;j<=rows;j++)for(let i=0;i<=columns;i++){
+      const u=i/columns,v=j/rows,s=2*u-1;
+      const edge=ramp(0,.24,1-abs(s));
+      const x0=origin*span+s*w*(.58-.17*v);
+      const x=x0+.48*sin(3.8*v+key)+.33*cos(x0*.49+.84*v);
+      const cap=h*(.97-.27*s*s)+.74*cos(.75*x+phase)+.31*sin(x*1.65);
+      const y=v*cap-.37+(rand()-.5)*.16;
+      const roll=sin(x0*.67+key+v*.95),flute=cos(x0*freq+.74*sin(x0*.82)+.65*v);
+      const dimple=sin(y*1.33+.44*x0)+.51*rand();
+      const apron=1-ramp(.13,.95,v);
+      const lip=1-ramp(.88,1,v);
+      const front=thickness+.66*roll+.39*flute+.21*dimple+apron*1.05;
+      const z=min(9.18,depth(x,max(.32,y))-.41+front*edge*lip);
+      const t=.51+.22*roll+.19*flute+.087*dimple+.15*apron+.11*sin(x0*7.9+.27*y);
+      tint.lerpColors(iceDeep,iceLip,clamp(t,0,1));
+      batch.p.push(x,y,z);batch.c.push(tint.r,tint.g,tint.b);batch.n.push(0,0,0);
+      batch.uv.push(x0*.82+.12*roll,y*.36+.157*roll);
+      if(i<columns&&j<rows){
+        const k=base+j*step+i;
+        batch.idx.push(k,k+1,k+step,k+1,k+step+1,k+step);
+      }
+    }
+    for(let j=0;j<=rows;j++)for(let i=0;i<=columns;i++){
+      const k=base+j*step+i,idx=k*3;
+      right.fromArray(batch.p,i===columns?idx:idx+3)
+        .sub(other.fromArray(batch.p,i===0?idx:idx-3));
+      up.fromArray(batch.p,j===rows?idx:idx+step*3)
+        .sub(other.fromArray(batch.p,j===0?idx:idx-step*3));
+      const n=right.cross(up).normalize();
+      n.toArray(batch.n,idx);
+      const drift=ramp(.31,.83,n.y)*(.64+.36*rand());
+      if(drift>0)tint.fromArray(batch.c,idx).lerp(white,drift).toArray(batch.c,idx);
+      // Runoff freezes into uneven, tapered teeth under broken shelves.
+      if(j<4||j>rows-4||n.y>-.135||rand()<.47)continue;
+      const x=batch.p[idx],y=batch.p[idx+1],z=batch.p[idx+2];
+      for(let t=0;t<3;t++){
+        const length=.43+rand()**2*min(4.82,y-.31);
+        b.rod(x+(t-1)*.137,y-.5*length,z+.061,.019+.011*rand(),length,
+          t===0?0xc2dbe2:0xe0e9ed,-.045,.038*(rand()-.5),5,6,'ice');
+      }
+    }
+  }
+  for(let i=0;i<42;i++){
+    const x=(rand()-.5)*span,z=5.4+2.75*rand();
+    const r=min(.35+1.25*rand(),9.17-z);
+    b.rod(x,.112,z,r,.71+rand()*.93,0xdce5e9,-rand()*.42,rand()*.54,6,.53,'ice');
   }
 }
 
@@ -788,6 +987,39 @@ function relay(b,top){
   }
 }
 
+// Keep the original placements for collision and for recovery to native
+// resolution. On a GPU-limited frame the frost hides the small shoreline
+// stones first. The large outcrops remain visible across the reservoir.
+function riverStand(stand){
+  const grass=stand.scrub,stones=stand.rocks,trimmed=[],ledges=[];
+  const refresh=stand.refresh;
+  let lastX=Infinity,lastZ=Infinity,reduced=false;
+  stand.refresh=(x,z,light)=>{
+    if(!light){
+      stand.scrub=grass;stand.rocks=stones;reduced=false;
+      refresh(x,z);return;
+    }
+    if(reduced&&abs(lastX-x)+abs(lastZ-z)<5)return;
+    reduced=true;lastX=x;lastZ=z;
+    trimmed.length=ledges.length=0;
+    for(const o of grass){
+      const a=o.matrix.elements;
+      if((a[12]-x)**2+(a[14]-z)**2<76**2)trimmed.push(o);
+    }
+    for(const o of stones){
+      const a=o.matrix.elements,reach=min(260,96+23*(o.X-o.a));
+      if((a[12]-x)**2+(a[14]-z)**2<reach*reach)ledges.push(o);
+    }
+    stand.scrub=trimmed;stand.rocks=ledges;
+    // Use the existing baked spruce where a detailed 3D crown would cast
+    // only a distant shadow. The two thresholds keep the boundary stable.
+    for(const list of stand.trees)for(const o of list){
+      const a=o.matrix.elements,r=o.near?46:37;
+      o.near=(a[12]-x)**2+(a[14]-z)**2<r*r;
+    }
+  };
+  return stand;
+}
 export function buildIceValley(root){
   const route=new T.Group();
   route.name='Winter road / frozen river';
@@ -803,7 +1035,7 @@ export function buildIceValley(root){
     build(b);b.finish(group,materials);put(group,d,radius);
   }
   for(let s=START;s<END;s+=CELL){
-    chunks.set(s,{visible:true,userData:{forest:populate(terrain,s)}});
+    chunks.set(s,{visible:true,userData:{forest:riverStand(populate(terrain,s))}});
     site('Pressure ice',s,0,0,CELL+3,b=>shoreline(b,s));
   }
   const forest=trackForest(chunks,W.geo,W.mat);
@@ -812,26 +1044,39 @@ export function buildIceValley(root){
   site('Winch landing',84,26,-H,12,landing);
   site('Western spillway',540,-26,H,35,sluice);
   site('Bridge 07',940,0,0,7,viaduct);
-  site('Icefall / east',1310,24,-H,22,b=>cascade(b,5703,34));
-  site('Icefall / west',1506,-24,H,28,b=>cascade(b,7103,46));
+  site('Icefall / east',1310,24,-H,22,b=>cascade(b,terrain,1310,1,34));
+  site('Icefall / west',1506,-24,H,28,b=>cascade(b,terrain,1506,-1,46));
   site('Heating mains',1810,0,0,4,pipeway);
   site('Pump house',1826,31,-H,30,pumpHouse);
-  const top=terrain.height(-56,2920)+2.1;
-  site('Hilltop relay',2920,-56,H,13,b=>relay(b,top));
-  for(const x of [-32,-74])for(const z of [2887,2956])
-    wires.path([[-56,top+29.55,-2922],[x,terrain.height(x,z),-z]],.046);
+  site('Western ice ridge',2146,0,0,34,b=>pressureRidge(b,2146,-1));
+  site('Eastern ice ridge',2267,0,0,34,b=>pressureRidge(b,2267,1));
+  const top=terrain.height(-49,2965)+2.1;
+  departureSites(site,terrain,slab,top);
+  site('Hilltop relay',2965,-49,H,37,b=>{
+    relay(b,top);
+    // The relay faces the river. Its local X axis runs up the valley.
+    for(const x of [-32,-74])for(const d of [2932,3001]){
+      const u=d-2965,v=x+49,y=terrain.height(x,d,.38);
+      b.block(u,y-.8,v,1.69,3.33,1.59,cement);
+      b.block(u,y+.89,v,1.76,.124,1.64,snow);
+      b.block(u,y+1.05,v,.55,.35,.52,steel);
+      b.hoop(u,y+1.24,v,.284,.089,oxide,0,0,12);
+      wires.path([[-49,top+29.55,-2967],[x,y+1.28,-d]],.046);
+    }
+  });
   wires.build(route);root.add(route);
   let disposed=false;
-  function update(distance,dt){
+  function update(distance,dt=0){
     if(disposed)return;
     route.position.z=distance;
-    const range=clamp(2.75/(W.fogDensity||.008),176,475);
+    const light=DYN.enabled&&DYN.s<.97;
+    const range=clamp((light?2.22:2.75)/(W.fogDensity||.008),176,475);
     const lo=distance-range,hi=distance+range;
     terrain.window(lo,hi);
     const x=G.camera?.position.x??0,z=(G.camera?.position.z??2)-distance;
     for(const [s,cell] of chunks){
       cell.visible=s<hi&&s+CELL>lo;
-      if(cell.visible)cell.userData.forest.refresh(x,z);
+      if(cell.visible)cell.userData.forest.refresh(x,z,light);
     }
     for(const {group,d,radius} of segments)group.visible=abs(d-distance)<range+radius;
   }

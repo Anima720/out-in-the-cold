@@ -352,6 +352,8 @@ FX.decal = (point, normal, size = 0.09, mat = 'metal') => {
   const i = FX.decalN; FX.decalN = (FX.decalN + 1) % ND;
   const ground=mat==='snow'||mat==='gravel'||mat==='scorch'||mat==='soot';
   _v.copy(point).addScaledVector(normal,ground ? .004 : .009);
+  // Keep scars in ice coordinates, not next to the moving lorry.
+  if(G.coldRoad?.riding)_v.z-=G.s;
   _q.setFromUnitVectors(_z, normal).multiply(_q2.setFromAxisAngle(_z, rr(0, 6.283)));   // each hole turned its own way
   const k = size * (mat === 'concrete'||mat==='rock'||mat==='ore' ? rr(1.6, 2.3) : rr(.98,1.28));
   _m.compose(_v, _q, _s.set(k, k, k));
@@ -523,6 +525,7 @@ FX.splash = (pos, size = 1) => { // ice & water burst
 };
 
 export function updateFX(dt) {
+  FX.decalMesh.position.z=G.coldRoad?.riding?G.s:0;
   for(const L of FX.lights){
     if(L.t>=L.max) continue;
     // Keep an initial exposure at low frame rates, then let the hot gas cool.
@@ -566,6 +569,7 @@ export function clearFX() {
   FX.add.clear(); FX.alpha.clear(); FX.streaks.clear();
   FX.debris.length=FX.debrisMesh.count=0;
   FX.decalN=FX.decalCount=FX.decalMesh.count=0;
+  FX.decalMesh.position.z=0;
   FX.wave.age=1;
   for(const L of FX.lights) { L.t=L.max; L.I=L.l.intensity=0; }
   clearBlood();

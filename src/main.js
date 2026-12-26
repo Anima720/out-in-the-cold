@@ -32,6 +32,8 @@ import './cave.js';
 import { detachLamp } from './repair-lamp.js';
 import { leaveColdRoad } from './cold-road.js';
 import { SURVIVAL, startSurvival, leaveSurvival } from './survival.js';
+import './sortie.js';
+import { deckRadio } from './watch-radio.js';
 import { startWingIntro } from './wing-intro.js';
 import { NORTH, startNorth, leaveNorth } from './north.js';
 import { updateCrowd } from './crowd.js';
@@ -45,6 +47,7 @@ async function boot() {
   canvas = document.getElementById('view');
   const qName = params.q || read('q') || 'medium';
   Q = Object.hasOwn(QUALITY, qName) ? QUALITY[qName] : QUALITY.medium;
+  G.renderQuality=Q.name;
   applyPrefs();
   const bootMsg = document.getElementById('boot-msg');
   initPacing(params, applyRes);
@@ -101,7 +104,7 @@ async function boot() {
 function setQuality(name) {
   const q = QUALITY[name]; if (!q) return;
   if (Q !== q) invalidateStage();
-  Q = q; save('q', name);
+  Q = q; G.renderQuality=Q.name; save('q', name);
   resetScale();
   applyPost(q); applyRes();
   W.snow.geometry.setDrawRange(0, q.snow);
@@ -121,6 +124,7 @@ function setQuality(name) {
 function stopSortie(){
   const film=G.wingFilm;
   if(!film)return;
+  G.deckVO?.dispose();G.deckVO=null;
   G.wingFilm=null;
   film.stop();
   document.getElementById('deck-caption')?.remove();
@@ -134,6 +138,7 @@ function launchSortie(){
   ui.innerHTML='<section><small>长夜守望　/　联合演习</small><b>北太平洋　·　舰载机编队</b><i></i></section><span><kbd>空格</kbd> 跳过</span>';
   HUD.root.append(ui);
   G.wingFilm=startWingIntro({renderer:G.renderer});
+  G.deckVO=deckRadio();
 }
 function tickSortie(dt,render){
   const film=G.wingFilm;
@@ -141,6 +146,7 @@ function tickSortie(dt,render){
     if(input.pressed.has('Space')||film.update(dt,render)){
       stopSortie();startSurvival();
     }else{
+      G.deckVO?.update(film.time);
       const el=document.querySelector('#deck-caption section');
       if(el)el.style.opacity=String(clamp((film.time-.2)*2,0,1)*clamp((6-film.time)*1.5,0,1));
     }
@@ -169,7 +175,7 @@ let pausedAt=-Infinity;
 function pause(on,keysOnly=false) {
   clearInput();
   if (on) {
-    G.paused = true; G.wingFilm?.pause(true); suspendAudio();
+    G.paused = true; G.wingFilm?.pause(true); G.sortie?.pause(true); suspendAudio();
     pausedAt=performance.now();releaseLock();
     const denied=input.lockFailed;
     const message=denied?'浏览器未锁定鼠标。请允许本页控制鼠标，然后点击重试。':'继续时锁定鼠标　·　Esc 暂停并释放';
@@ -188,7 +194,7 @@ function pause(on,keysOnly=false) {
     HUD.hideMenu();G.paused=false;
     input.keyLook=keysOnly;input.lockFailed=false;
     if(!keysOnly)requestLock(canvas);
-    resumeAudio();G.wingFilm?.pause(false);
+    resumeAudio();G.wingFilm?.pause(false);G.sortie?.pause(false);
   }
 }
 
@@ -275,7 +281,8 @@ function tick(rdt, render) {
     G.s += G.v * dt;
     updateWorld(dt);
     if (G.lvl === 2) updateTrain(dt);
-    updatePlayer(dt);
+    if(G.sortie)G.sortie.update?.(dt);
+    else updatePlayer(dt);
     if(!G.north){
       updateOrder(P,render);
       updateAI(dt);
@@ -283,8 +290,13 @@ function tick(rdt, render) {
       updateNades(dt);
       updateCrowd(dt);
     }
+    // Resolve exterior cameras before actor visibility is checked against
+    // the eye. The first-person MG eye otherwise culls its own gunner.
+    if(G.coldRoad){
+      G.coldRoad.poseGunner();
+      G.coldRoad.placeCamera(dt);
+    }
     updateHumans(dt);
-    G.coldRoad?.afterPose?.(dt);
     if(!G.north&&!G.coldRoad?.riding)updatePickups();
     updateSignal(dt,P,WP,WDEF,!G.north && !G.survival && !G.coldRoad && !(G.lvl===5 && D.p5?.ph==='finale'));
     updateFX(dt);
@@ -305,6 +317,8 @@ function tick(rdt, render) {
       r.clear(); r.render(G.scene, G.camera);
       if (!WP.hidden && G.state === 'play' && P.alive) renderViewmodel(r);
     }
+    if(G.sortie)G.sortie.render?.(G.renderer);
+    else G.survival?.wing?.renderPass?.(G.renderer);
   }
   endFrame();
 }
