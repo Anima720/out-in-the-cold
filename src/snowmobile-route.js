@@ -7,6 +7,9 @@ const hutBypass = [4.36, 10.85, 12.68];
 const distance = (x, centre, spacing) => Math.abs(x - centre - spacing * Math.round((x - centre) / spacing));
 
 function cross(v, d) {
+  // The winter road has no trackside huts. Reserve the outer ice for
+  // passing vehicles; the player can change lanes below |x| = 5.
+  if(G.coldRoad?.riding)return v.side*clamp(v.freeX,8.15,12.75);
   const slot = v.slot;
   let x = lerp(v.freeX, lanes[slot] + (v.freeX - v.lane) * .12, v.packing);
   if (v.side < 0) {

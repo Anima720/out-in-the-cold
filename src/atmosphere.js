@@ -1,6 +1,7 @@
 // Linear HDR sky and participating dust. Render the latter in the existing resolve pass,
 // before the weapon. The resolved scene depth stops shafts at solid walls and actors.
 import { G, THREE } from './core.js';
+import { resolveAO } from './horizon.js';
 
 // Preserve the transparent ridges' original (far-to-near) triangle order.
 // Contiguous ranges can be dropped only when their full AABB is outside
@@ -57,29 +58,47 @@ export class RidgeView {
   }
 }
 
-// The cloud field is smooth value noise. Store its repeating lattice once
-// and do each octave's four-way interpolation in the texture unit.
+// The same lattice drives the sky, ridges and snow. The red channel still
+// interpolates as scalar noise. The other channels carry the three adjacent
+// values, so a height and both derivatives need just one texel fetch.
 export function cloudLattice() {
-  const n=512, bytes=new Uint8Array(n*n), f=Math.fround;
+  const n=512, bytes=new Uint8Array(4*n*n), f=Math.fround;
   const fract=x=>f(x-Math.floor(x));
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const x=i-n/2, y=j-n/2;
     const a=fract(f(x*f(.1031))), b=fract(f(y*f(.103))), c=fract(f(x*f(.0973)));
     const k=f(f(f(a*f(b+f(33.33)))+f(b*f(c+f(33.33))))+f(c*f(a+f(33.33))));
-    bytes[j*n+i]=Math.round(255*fract(f(f(f(a+k)+f(b+k))*f(c+k))));
+    bytes[4*(j*n+i)]=Math.round(255*fract(f(f(f(a+k)+f(b+k))*f(c+k))));
   }
-  const tex=new THREE.DataTexture(bytes,n,n,THREE.RedFormat);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const k=4*(j*n+i),right=(i+1)%n,above=(j+1)%n*n;
+    bytes[k+1]=bytes[4*(j*n+right)];
+    bytes[k+2]=bytes[4*(above+i)];
+    bytes[k+3]=bytes[4*(above+right)];
+  }
+  const tex=new THREE.DataTexture(bytes,n,n,THREE.RGBAFormat);
   tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
   tex.minFilter=tex.magFilter=THREE.LinearFilter;
   tex.needsUpdate=true;
   return tex;
 }
 
+export const fieldGradient = `
+vec3 fieldSlope(sampler2D grid,vec2 p){
+  ivec2 i=(ivec2(floor(p))+ivec2(256))&ivec2(511);
+  vec4 z=texelFetch(grid,i,0);
+  vec2 f=fract(p),s=f*f*(3.-2.*f);
+  vec2 q=mix(z.rb,z.ga,s.x);
+  vec2 grad=vec2(mix(z.g-z.r,z.a-z.b,s.y),q.y-q.x);
+  return vec3(mix(q.x,q.y,s.y),grad*(6.*f*(1.-f)));
+}`;
+
 export const polarSky = `
 uniform vec3 top, bot, sunDir;
 uniform float uT, uFog, uPolar, uNight;
 uniform sampler2D lattice;
 varying vec3 vP;
+${fieldGradient}
 float hash(vec2 p) {
   vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
   q += dot(q, q.yzx + 33.33);
@@ -89,60 +108,79 @@ float noise(vec2 p) {
   vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return texture2D(lattice,(i+f+256.5)/512.).r;
 }
-float fbm(vec2 p) {
-  float a=.52,s=0.;
-  for (int i=0;i<5;i++) { s+=a*noise(p); p=mat2(1.62,1.22,-1.22,1.62)*p+2.4; a*=.5; }
-  return s;
+const mat2 turn=mat2(1.62,1.22,-1.22,1.62);
+// The broad bank casts its own shadow. Limit the finer layer to the
+// available angular resolution, especially close to the horizon.
+float detail(vec2 p,float footprint){
+  float sum=0.,a=.56;
+  for(int i=0;i<3;++i){
+    sum+=(noise(p)-.5)*a*(1.-smoothstep(.42,1.35,footprint));
+    a*=.5; footprint*=2.03; p=turn*p+2.4;
+  }
+  return .5+sum;
 }
 void main() {
   vec3 d=normalize(vP);
-  float h=max(d.y,0.), sd=max(dot(d,sunDir),0.);
+  float h=max(d.y,0.), sd=clamp(dot(d,sunDir),0.,1.);
   vec2 wind=vec2(.012,.004)*uT;
   vec2 p=d.xz/(h+.14)*vec2(1.,1.45);
-  float cloud=fbm(p*1.35+wind), veil=fbm(p*3.2-wind*.58+cloud*.7);
-  float n=cloud*.74+veil*.35;
-  float cut=smoothstep(.35,.75,n);
+  vec2 footprint=fwidth(p),bank=p*1.35+wind;
+  float stepPx=max(footprint.x,footprint.y);
+  vec3 loft=fieldSlope(lattice,bank);
+  bank=turn*bank+2.4;
+  vec3 roll=fieldSlope(lattice,bank);
+  float cloud=loft.x*.52+roll.x*.26+.22*detail(turn*bank+2.4,5.55*stepPx);
+  float veil=detail(p*3.2-wind*.58+cloud*.7,3.2*stepPx);
+  float wisps=(noise(p*vec2(14.,24.)+wind*3.1+veil*1.73)-.5)*
+    (1.-smoothstep(.36,1.04,stepPx*24.));
+  float n=cloud*.74+veil*.35+wisps*.083;
   vec3 col=mix(bot,top,pow(min(h*2.2,1.),.8));
-  if(uNight>.5){
-    vec3 pole=normalize(vec3(-.35,.32,-.9));
-    float radius=length(d-pole);
-    vec2 cell=p*135., fp=fwidth(cell);
-    float footprint=max(fp.x,fp.y);
-    float st=hash(floor(cell));
-    float star=(1.-smoothstep(.3,1.25,footprint))*
-      (1.-smoothstep(.29-.24*footprint,.51+.24*footprint,length(fract(cell)-.5)));
-    float veilWind=p.x*.67+sin(p.y*1.54+uT*.055)*.38+uT*.047;
-    float ribbons=pow(max(0.,1.-abs(d.y-.36-.1*sin(veilWind*3.6))*4.4),2.);
-    float striations=noise(vec2(veilWind*23.,d.y*2.1));
-    col=mix(bot,top,smoothstep(-.02,.32,h));
-    col+=smoothstep(.9988,1.,st)*.79*star*smoothstep(.12,.33,h);
-    col+=vec3(.035,.137,.117)*ribbons*(.59+.41*striations);
-    col+=vec3(.34,.48,.73)*(.12*exp(-radius*6.)+.35*exp(-radius*20.));
-    col+=vec3(1.87,2.12,2.22)*(.6+.48*noise(d.xz*140.))*(1.-smoothstep(.027,.029,radius));
-    col=mix(col,vec3(.091,.143,.201),smoothstep(.32,.72,n)*.7*smoothstep(.03,.17,h));
-    col+=vec3(.13,.045,.019)*exp(-h*12.)*pow(max(0.,-d.z),5.);
-    col=mix(bot,col,smoothstep(.0,.132,h));
-  } else if(uPolar>0.) {
+  if(uPolar>0.) {
     float bright=pow(sd,7.);
     float haze=exp(-abs(h-.09)*6.);
-    vec3 warm=vec3(1.,.61,.32);
-    col+=vec3(.22,.22,.22)*haze+warm*bright*.28;
-    float lining=smoothstep(.36,.6,n)*(1.-smoothstep(.58,.78,n));
-    vec3 ice=mix(top*1.1,bot*1.18,.27+veil*.56);
-    ice+=warm*(.7*bright+.28*haze)*lining;
-    ice*=1.32-.78*cut;
-    float cover=smoothstep(.34,.71,n+.16*uPolar);
-    col=mix(col,ice,cover*smoothstep(.01,.21,h)*.92);
-    float t=1.-cover*.85;
+    vec3 warm=vec3(1.,.68,.42);
+    vec2 slope=loft.yz*.52+(roll.yz*turn)*.26;
+    float face=clamp(.49-.82*dot(slope,sunDir.xz),0.,1.);
+    float cover=smoothstep(.34,.71,n+.115*uPolar);
+    float core=smoothstep(.45,.85,n+.048*uPolar);
+    float lining=smoothstep(.37,.55,n)*(1.-smoothstep(.56,.73,n));
+    col+=vec3(.16,.17,.18)*haze+warm*bright*.24;
+    vec3 ice=mix(top,bot,.215+.51*veil);
+    ice*=1.23-.68*core+.35*face+.16*wisps;
+    ice+=warm*(.57*bright+.19*haze)*lining*(.43+.8*face);
+    col=mix(col,ice,cover*smoothstep(.01,.2,h)*.94);
+    float t=1.-cover*(.51+.39*core);
     float a=length(d-sunDir);
-    col+=warm*t*(1.05*pow(sd,15.)+.7*pow(sd,100.)+1.35*pow(sd,850.));
-    col+=vec3(5.,3.8,2.15)*t*(1.-smoothstep(.019,.026,a));
+    col+=warm*t*(.81*pow(sd,15.)+.58*pow(sd,100.)+.98*pow(sd,850.));
+    col+=vec3(4.5,3.5,2.15)*t*(1.-smoothstep(.017,.023,a));
     col=mix(bot,col,smoothstep(-.015,.16,d.y));
   } else {
     // Preserve the epilogue's own palettes.
+    float cut=smoothstep(.35,.75,n);
     col=mix(col,mix(vec3(.42,.46,.52),vec3(.86,.88,.9),smoothstep(.4,.9,veil)),cut*smoothstep(.02,.25,h)*.75);
     col+=vec3(1.,.86,.68)*(pow(sd,18.)*.35+pow(sd,3.)*.08)*(1.-cut*.6);
     col=mix(col,bot,(1.-smoothstep(0.,.22,h))*uFog);
+  }
+  // Dawn and dusk are continuous. The visible disc and the directional
+  // shadow share the chapter's light vector through the transition.
+  if(uNight>.27){
+    float radius=length(d-sunDir);
+    vec2 cell=p*135.;
+    float width=stepPx*135.;
+    float st=hash(floor(cell));
+    float star=(1.-smoothstep(.3,1.25,width))*
+      (1.-smoothstep(.29-.24*width,.51+.24*width,length(fract(cell)-.5)));
+    float veilWind=p.x*.67+sin(p.y*1.54+uT*.055)*.38+uT*.047;
+    float ribbons=pow(max(0.,1.-abs(d.y-.36-.1*sin(veilWind*3.6))*4.4),2.);
+    float striations=noise(vec2(veilWind*23.,d.y*2.1));
+    vec3 moon=mix(bot,top,smoothstep(-.02,.32,h));
+    moon+=smoothstep(.9988,1.,st)*.79*star*smoothstep(.12,.33,h);
+    moon+=vec3(.035,.137,.117)*ribbons*(.59+.41*striations);
+    moon+=vec3(.34,.48,.73)*(.12*exp(-radius*6.)+.35*exp(-radius*20.));
+    moon+=vec3(1.87,2.12,2.22)*(.6+.48*noise(d.xz*140.))*(1.-smoothstep(.02,.023,radius));
+    moon=mix(moon,vec3(.091,.143,.201),smoothstep(.32,.72,n)*.7*smoothstep(.03,.17,h));
+    moon+=vec3(.13,.045,.019)*exp(-h*12.)*pow(max(0.,-d.z),5.);
+    col=mix(col,mix(bot,moon,smoothstep(.0,.132,h)),smoothstep(.27,.72,uNight));
   }
   gl_FragColor=vec4(col,1.);
   #include <tonemapping_fragment>
@@ -156,6 +194,7 @@ export function airShader(rt) {
       t:{value:rt.texture}, zBuf:{value:rt.depthTexture},
       scenePixels:{value:new THREE.Vector2()},
       projectionInv:{value:cam.projectionMatrixInverse}, cameraWorld:{value:cam.matrixWorld},
+      contact:{value:null},shade:{value:false},
       dust:{value:0}, flicker:{value:1},
       pressure:{value:new THREE.Vector4()},refraction:{value:0},
     },
@@ -165,15 +204,17 @@ export function airShader(rt) {
       void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}
     `,
     fragmentShader:`
-      uniform sampler2D t, zBuf;
+      uniform sampler2D t;
+      uniform highp sampler2D zBuf;
       uniform vec2 scenePixels;
       uniform mat4 projectionInv, cameraWorld;
       uniform float dust, flicker;
       uniform vec4 pressure;
       uniform float refraction;
       varying vec2 vUv;
+      ${resolveAO}
       void main(){
-        if(refraction<=0. && dust<=0.) {
+        if(!shade && refraction<=0. && dust<=0.) {
           gl_FragColor=texelFetch(t,ivec2(gl_FragCoord.xy),0);
           return;
         }
@@ -192,8 +233,15 @@ export function airShader(rt) {
             screenUv+=delta/slope*(refraction*visible*phase*exp(-phase*phase));
           }
         }
-        vec2 uv=clamp(screenUv*scenePixels,vec2(.5),scenePixels-.5)/vec2(textureSize(t,0));
-        vec3 c=texture2D(t,uv).rgb;
+        vec2 px=clamp(screenUv*scenePixels,vec2(.5),scenePixels-.5);
+        vec3 c=texture2D(t,px/vec2(textureSize(t,0))).rgb;
+        if(shade){
+          float z=texelFetch(zBuf,ivec2(px),0).x;
+          float depth=1./(projectionInv[2][3]*(z*2.-1.)+projectionInv[3][3]);
+          // Light emitted by a lamp or a fire isn't ambient illumination.
+          float ambient=1.-smoothstep(.56,1.46,dot(c,vec3(.23,.68,.09)));
+          c*=1.-contactAt(screenUv,depth)*ambient;
+        }
         if(dust>0.){
           float z=texelFetch(zBuf,ivec2(gl_FragCoord.xy),0).x;
           vec4 v=projectionInv*vec4(vUv*2.-1.,z*2.-1.,1.);
@@ -201,20 +249,30 @@ export function airShader(rt) {
           vec3 origin=cameraWorld[3].xyz;
           float dist=length(delta);
           vec3 dir=delta/max(.001,dist);
-          // The repeating 10 m bays give a constant cost independent of gallery length.
+          // Only a narrow strip of the mine intersects the amber light
+          // cones. Clip the sample range but keep the same integration
+          // lattice so that crossing its bounds never changes the phase.
+          vec3 inv=mix(vec3(-1.),vec3(1.),step(vec3(0.),dir))/max(abs(dir),vec3(.00001));
+          vec3 ta=(vec3(-.75,-.5,-120.)-origin)*inv;
+          vec3 tb=(vec3(3.75,4.05,-2.)-origin)*inv;
+          vec3 lo=min(ta,tb),hi=max(ta,tb);
+          float entry=max(0.,max(lo.x,max(lo.y,lo.z)));
+          float exitDist=min(min(dist,19.),min(hi.x,min(hi.y,hi.z)));
           float stride=min(19.,dist)/26.;
           vec3 seed=fract(gl_FragCoord.xyx*vec3(.1031,.1313,.1378));
           seed+=dot(seed,seed.yzx+33.33);
           float dither=fract((seed.x+seed.y)*seed.z);
-          vec3 p=origin+dir*(stride*dither);
+          float first=clamp(ceil(entry/stride-dither),0.,26.);
+          float last=clamp(floor(exitDist/stride-dither)+1.,0.,26.);
+          vec3 p=origin+dir*(stride*(dither+first));
           float air=0.;
-          for(int i=0;i<26;++i) {
+          for(int i=int(first);i<int(last);++i) {
             float h=4.-p.y;
             vec2 offset=vec2(p.x-1.5,mod(p.z+11.,10.)-5.);
             float r=.2+clamp(h,0.,4.)*.51;
             float cone=max(0.,1.-dot(offset,offset)/(r*r));
             float volume=cone*cone*smoothstep(-.05,.25,h)*smoothstep(-.5,.75,p.y);
-            float lit=(abs(p.z+26.)<4.?flicker:1.)*step(-120.,p.z)*step(p.z,-2.);
+            float lit=abs(p.z+26.)<4.?flicker:1.;
             air+=volume*lit/(1.+h*h*.43);
             p+=dir*stride;
           }

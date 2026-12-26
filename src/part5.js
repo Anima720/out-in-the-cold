@@ -1,5 +1,5 @@
 import { rescueCard } from './signals.js';
-// Part 4 "最后阵地" (radar-station last stand); the finale (checkpoint 7) lives in finale.js.
+// Part 6 "最后阵地" (radar-station last stand); the finale (checkpoint 7) lives in finale.js.
 import { G, THREE, rr, ri, clamp, damp, lerp, pick, yawOf, angDiff, reseed } from './core.js';
 import { input, hit, key } from './input.js';
 import { Human, J, clearHumans } from './humans.js';
@@ -266,6 +266,25 @@ function enterLevel5() {
   if (A.trainLoop) A.trainLoop.setVol(0);
   stationInterior(); indoorScene();
 }
+// The independent defense uses the same powered station, glass and roof gun.
+// It never enters a campaign checkpoint or creates the scripted cast.
+export function prepareSurvivalStation() {
+  clear5(); enterLevel5();
+  setPower(true); setDoor(1.62); setUplink('off'); S.dish.off=0;
+  const lastRpg=Q.lastRpg;
+  Q.lastRpg=-99; Q.lockT=Q.hold=0;
+  resetPlayer(new THREE.Vector3(-.38,.15,-3.38),-.06);
+  P.canMount=true; WP.clay=2;
+  A.genLoop=loop('train',{pos:S.genPos.clone().setY(1),vol:.2,ref:4,rate:.55});
+  return ()=>{ Q.lastRpg=lastRpg; };
+}
+export function updateSurvivalMines(dt) {
+  updateClaymores(dt);
+  if (!hit('Digit4') || WP.throwT>=0 || !P.alive) return;
+  if (CLAY.length>=6) HUD.toast('阵地上已有 6 枚阔剑');
+  else if (!WP.clay) HUD.toast('阔剑已用完 · 按 B 购买战地补给');
+  else placeClaymore();
+}
 G.p5HeloDown = () => {
   const p=D.p5;
   if(p?.ph==='defend'&&p.heloIn&&!p.hindIn&&!p.fin) say('P5_GRIN_HIP',.32);
@@ -279,9 +298,11 @@ G.leavePart5 = () => {
   G.mg5 = false; WP.clay = 0;
   for (const c of CLAY) G.scene.remove(c.mesh); CLAY.length = 0;
   setPower(false);
+  G.survival?.detach();
 };
 
 G.startPart5 = (k, cont) => {
+  if (G.survival) G.leavePart5();
   if (cont) { G.resetCombat?.(); G.saveCk?.(k); }
   reseed(5000 + k);
   if (G.leaveCave) G.leaveCave();
@@ -307,7 +328,7 @@ G.startPart5 = (k, cont) => {
     for (const m of [t, g]) m.h.yaw = 0;
     P5.ph = 'approach';
     HUD.fade(1, 0); setTimeout(() => HUD.fade(0, 3), 50);
-    after(1.2, () => HUD.locCard(['最后阵地', '西伯利亚 · 废弃预警雷达站 · 07:40', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第四部分']));
+    after(1.2, () => HUD.locCard(['最后阵地', '西伯利亚 · 废弃预警雷达站 · 07:40', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第六部分']));
     musicMode('p5calm');
     say('P5_GRIN_01', cont ? 1.5 : 2.5); say('P5_TRUCK_00', 0.5); say('P5_SAND_02', 0.5);
     after(5.5, () => { for (const m of [t, g]) toPost(m); });

@@ -184,22 +184,28 @@ export function surfaceSnow(ground,{map,rect},power,name,high=false){
         vec2 siteUV=(vSite-siteRect.xy)*siteRect.zw;
         vec2 rim=min(siteUV,vec2(1.)-siteUV);
         vec4 worn=texture2D(siteMask,siteUV)*smoothstep(.005,.05,min(rim.x,rim.y));
-        vec2 windUV=mat2(.856,-.517,.517,.856)*vSite*.036;
+        vec2 windUV=mat2(.856,-.517,.517,.856)*vSite;
+        // A second scale of the same mip-filtered slope map bends the
+        // repeating ridges beneath the authored tracks and footprints.
+        vec4 shelf=texture2D(driftPattern,windUV*.013+vec2(.28,.39));
+        windUV=windUV*.036+vec2(shelf.b*.062,0.);
         vec4 drift=texture2D(driftPattern,windUV);
         float rangeN=length(vViewPosition);
         float shadeN=worn.r*.58+worn.a*.23;
         float pressN=worn.b*(.78+.41*drift.b);
-        diffuseColor.rgb*=mix(vec3(.70,.79,.92),vec3(1.02,1.02,1.0),drift.b);
+        float coverN=clamp(.78*drift.b+.49*shelf.b-.135,0.,1.);
+        diffuseColor.rgb*=mix(vec3(.66,.763,.918),vec3(1.035,1.022,1.0),coverN);
         diffuseColor.rgb*=mix(vec3(1.),vec3(.45,.46,.49),pressN);
         diffuseColor.rgb*=vec3(1.)-shadeN*vec3(1.,.94,.83);
       `)
       .replace('#include <normal_fragment_maps>',`
         #include <normal_fragment_maps>
-        vec2 slope=(drift.rg-.5)*vec2(.55,.39);
+        vec2 slope=(drift.rg-.5)*vec2(.48,.36)+(shelf.rg-.5)*vec2(.23,.15);
         slope=mat2(.856,.517,-.517,.856)*slope;
+        normal=mix(normal,nonPerturbedNormal,.13+.51*smoothstep(13.,43.,rangeN));
         normal=normalize(normal+mat3(viewMatrix)*vec3(slope.x,0.,slope.y)*
           (1.-smoothstep(12.,69.,rangeN))*(1.-.74*pressN));
-        roughnessFactor=clamp(max(roughnessFactor,.64)-.08*pressN,.57,1.);
+        roughnessFactor=clamp(max(roughnessFactor,.73-.076*coverN)-.08*pressN,.57,1.);
       `)
       .replace('#include <emissivemap_fragment>',`
         #include <emissivemap_fragment>

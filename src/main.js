@@ -29,6 +29,10 @@ import { clear5 } from './part5.js';
 import { updatePickups, clearPickups } from './pickups.js';
 import { prepareEpilogue, updateCine } from './cine.js';
 import './cave.js';
+import { detachLamp } from './repair-lamp.js';
+import { leaveColdRoad } from './cold-road.js';
+import { SURVIVAL, startSurvival, leaveSurvival } from './survival.js';
+import { startWingIntro } from './wing-intro.js';
 import { NORTH, startNorth, leaveNorth } from './north.js';
 import { updateCrowd } from './crowd.js';
 import { showTitle, settings, bindSettings, applyPrefs, closePanel, updateTitle } from './lobby.js';
@@ -113,8 +117,46 @@ function setQuality(name) {
   }
 }
 
+// The deck sequence has its own camera and never runs the battle clock.
+function stopSortie(){
+  const film=G.wingFilm;
+  if(!film)return;
+  G.wingFilm=null;
+  film.stop();
+  document.getElementById('deck-caption')?.remove();
+  clearInput();
+}
+function launchSortie(){
+  G.state='play';G.paused=false;D.ck=SURVIVAL;
+  A.stopVoice?.();A.trainLoop?.setVol(0);A.windLoop?.setVol(0);
+  HUD.clearScene();HUD.show(false);HUD.fade(0,0);
+  const ui=document.createElement('div');ui.id='deck-caption';
+  ui.innerHTML='<section><small>长夜守望　/　联合演习</small><b>北太平洋　·　舰载机编队</b><i></i></section><span><kbd>空格</kbd> 跳过</span>';
+  HUD.root.append(ui);
+  G.wingFilm=startWingIntro({renderer:G.renderer});
+}
+function tickSortie(dt,render){
+  const film=G.wingFilm;
+  if(!G.paused&&!document.hidden&&!input.waiting){
+    if(input.pressed.has('Space')||film.update(dt,render)){
+      stopSortie();startSurvival();
+    }else{
+      const el=document.querySelector('#deck-caption section');
+      if(el)el.style.opacity=String(clamp((film.time-.2)*2,0,1)*clamp((6-film.time)*1.5,0,1));
+    }
+  }
+  endFrame();
+}
+function leaveExtras(){
+  detachLamp();D.lamp=null;HUD.root.classList.remove('letterbox');
+  stopSortie();
+  leaveSurvival();
+  leaveColdRoad();
+  leaveNorth();
+}
+
 function goHome() {
-  invalidateStage(); leaveNorth();
+  invalidateStage(); leaveExtras();
   G.state = 'title'; G.paused = false; input.enabled = false; clearInput();
   releaseLock();input.keyLook=false;input.lockFailed=false;
   if (G.cineRestore) G.cineRestore();
@@ -127,14 +169,14 @@ let pausedAt=-Infinity;
 function pause(on,keysOnly=false) {
   clearInput();
   if (on) {
-    G.paused = true; suspendAudio();
+    G.paused = true; G.wingFilm?.pause(true); suspendAudio();
     pausedAt=performance.now();releaseLock();
     const denied=input.lockFailed;
     const message=denied?'浏览器未锁定鼠标。请允许本页控制鼠标，然后点击重试。':'继续时锁定鼠标　·　Esc 暂停并释放';
     const keyboard=denied?'<button class="btn" data-a="keylook">仅用方向键转向</button>':'';
-    HUD.showMenu('pause', `<div class="m-card pause-card"><div class="m-eyebrow">${D.ck===NORTH?'留灯人 · 十四号道岔':CHECKPOINT.get(D.ck)}</div><div class="m-h">${denied?'鼠标未锁定':'行动暂停'}</div>
+    HUD.showMenu('pause', `<div class="m-card pause-card"><div class="m-eyebrow">${D.ck===NORTH?'留灯人 · 十四号道岔':D.ck===SURVIVAL?'长夜守望 · 雷达站':CHECKPOINT.get(D.ck)}</div><div class="m-h">${denied?'鼠标未锁定':'行动暂停'}</div>
       <div class="lock-message" role="status">${message}</div>
-      <div class="m-actions"><button class="btn primary" data-a="resume">${denied?'重新锁定鼠标':'继续游戏'}</button>${keyboard}<button class="btn" data-a="restart">重试检查点</button><button class="btn" data-a="home">返回标题</button></div>
+      <div class="m-actions"><button class="btn primary" data-a="resume">${denied?'重新锁定鼠标':'继续游戏'}</button>${keyboard}<button class="btn" data-a="restart">${D.ck===SURVIVAL?'重新挑战':'重试检查点'}</button><button class="btn" data-a="home">返回标题</button></div>
       ${settings(Q.name)}</div>`, {
       '[data-a=resume]': () => pause(false),
       ...(denied?{'[data-a=keylook]':()=>pause(false,true)}:{}),
@@ -146,7 +188,7 @@ function pause(on,keysOnly=false) {
     HUD.hideMenu();G.paused=false;
     input.keyLook=keysOnly;input.lockFailed=false;
     if(!keysOnly)requestLock(canvas);
-    resumeAudio();
+    resumeAudio();G.wingFilm?.pause(false);
   }
 }
 
@@ -163,7 +205,7 @@ function beginSound(){
   resumeAudio();
 }
 function replayFilm(which){
-  invalidateStage();leaveNorth();clearInput();G.cineRestore?.();
+  invalidateStage();leaveExtras();clearInput();G.cineRestore?.();
   G.leaveCave?.();G.leavePart5?.();clear5();
   for(const c of T.cars)c.group.visible=false;
   if(T.wheels)T.wheels.visible=false;
@@ -174,15 +216,19 @@ function replayFilm(which){
 }
 
 function begin(k,step,keysOnly=false) {
-  if (!CHECKPOINT.has(k)&&k!==NORTH) return;
-  leaveNorth();
+  if (!CHECKPOINT.has(k)&&k!==NORTH&&k!==SURVIVAL) return;
+  leaveExtras();
   clearInput();
   if (G.cineRestore) G.cineRestore();
   input.enabled=true;input.keyLook=keysOnly;input.lockFailed=false;
   HUD.hideMenu();
   if(keysOnly)releaseLock();else requestLock(canvas);
   beginSound();
-  if (k===NORTH) startNorth(step); else startCheckpoint(k);
+  if(k===SURVIVAL){
+    invalidateStage();
+    if(step==='sortie')launchSortie();else startSurvival();
+  }else if(k===NORTH)startNorth(step);
+  else startCheckpoint(k);
   if (A.on) play('ui', { vol: 0.5, rev: 0 });
 }
 
@@ -220,6 +266,7 @@ function ambience(dt) {
 }
 
 function tick(rdt, render) {
+  if(G.wingFilm)return tickSortie(rdt,render);
   if (G.state === 'play' && !G.paused) {
     if (input.waiting) rdt = 0;
     const dt = rdt * G.timeScale;
@@ -237,8 +284,9 @@ function tick(rdt, render) {
       updateCrowd(dt);
     }
     updateHumans(dt);
-    if(!G.north)updatePickups();
-    updateSignal(dt,P,WP,WDEF,!G.north && !(G.lvl===5 && D.p5?.ph==='finale'));
+    G.coldRoad?.afterPose?.(dt);
+    if(!G.north&&!G.coldRoad?.riding)updatePickups();
+    updateSignal(dt,P,WP,WDEF,!G.north && !G.survival && !G.coldRoad && !(G.lvl===5 && D.p5?.ph==='finale'));
     updateFX(dt);
     ambience(dt);
   } else if (G.state === 'cine') {

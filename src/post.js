@@ -1,14 +1,15 @@
-// Post-processing chain: MSAA scene -> GTAO (world only) -> viewmodel -> bloom -> tone map -> film grade.
+// Post-processing chain: MSAA scene -> contact + air -> viewmodel -> bloom -> tone map -> film grade.
 // Pipeline layout follows wquguru/fable52-fps-repro (MIT).
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Glow } from './glow.js';
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { HorizonAO } from './horizon.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { IN } from './indoor.js';
 import { G } from './core.js';
 import { airShader, RidgeView } from './atmosphere.js';
+import { placeRange } from './alpine.js';
 import { prepareFoliage } from './foliage.js';
 import { updateActorDetail } from './actor-detail.js';
 import { W } from './world.js';
@@ -33,11 +34,12 @@ function packedWorld(renderer,samples) {
 }
 
 class ScenePass extends Pass {
-  constructor(samples) {
+  constructor(samples,rg) {
     super();
     this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
     this.rt.depthTexture = new THREE.DepthTexture(4, 4);
     this.resolve = airShader(this.rt);
+    this.ao = new HorizonAO(this.resolve.uniforms,rg);
     this.fsq = new FullScreenQuad(this.resolve);
     this.surfaces=[];
     this.surfaceViews=new WeakMap();
@@ -57,6 +59,7 @@ class ScenePass extends Pass {
     const c=G.renderer.domElement,rt=this.rt;
     rt.setSize(c.width,c.height);
     rt.viewport.set(0,0,w,h);
+    this.ao.setSize(w,h);
     this.resolve.uniforms.scenePixels.value.set(w,h);
   }
   render(r, writeBuffer) {
@@ -73,7 +76,8 @@ class ScenePass extends Pass {
     W.sky.position.copy(camera.position);
     W.snow.material.uniforms.uCam.value.copy(camera.position);
     if(W.mtn?.visible){
-      W.mtn.position.set(camera.position.x,0,camera.position.z);
+      if(G.state==='cine'||G.state==='end')W.mtn.position.set(camera.position.x,0,camera.position.z);
+      else placeRange(W.mtn,camera.position,G.s);
       if(this.ridges?.mesh!==W.mtn)this.ridges=new RidgeView(W.mtn);
       this.ridges.update(camera);
     }
@@ -90,10 +94,14 @@ class ScenePass extends Pass {
     // Three clears colour and depth for a solid scene background. Only copy
     // multisample depth when a subsequent pass actually consumes it.
     const gas=fx.alpha.n || fx.add.n;
-    this.rt.resolveDepthBuffer=!!(gas || u.dust.value || u.refraction.value);
-    r.setRenderTarget(this.rt);
+    const needDepth=!!(gas || u.dust.value || u.refraction.value || this.ao.enabled);
+    const direct=!this.rt.samples && !needDepth;
+    this.rt.resolveDepthBuffer=needDepth;
+    r.setRenderTarget(direct?writeBuffer:this.rt);
     if(!G.scene.background?.isColor)r.clear();
     r.render(G.scene,camera);
+    if(direct)return;
+    this.ao.render(r);
     r.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.fsq.render(r);
     if(gas) {
       fx.alpha.mesh.material.uniforms.sceneDepth.value=this.rt.depthTexture;
@@ -133,7 +141,7 @@ const FILM = {
       float hi=max(M,max(max(N,S),max(E,W))),lo=min(M,min(min(N,S),min(E,W)));
       float contrast=hi-lo, threshold=.038+.12*hi;
       float edge=smoothstep(threshold,threshold*1.95,contrast);
-      vec3 detail=clamp((mid-avg)*uSharp,vec3(-.016),vec3(.016));
+      vec3 detail=clamp((mid-avg)*uSharp,vec3(-.014),vec3(.014));
       if(uSharp<.1) return mix(mid+detail,avg,edge*.34); // five taps on low
       if(edge<.002) return mid+detail;
       vec2 dir=vec2(S-N,E-W);
@@ -143,7 +151,10 @@ const FILM = {
       // Subpixel specular glints have no stable tangent. Retain their energy locally.
       float thin=1.-smoothstep(.04,.62,extent/contrast);
       float sub=smoothstep(.09,.72,abs(lum(avg)-M)/contrast);
-      vec3 aa=mix(mid,side,.42);
+      // At a corner the apparent tangent can cross an unrelated edge.
+      // Limit that sample's influence while keeping subpixel coverage.
+      float across=smoothstep(.19,.67,abs(lum(side)-M)/contrast);
+      vec3 aa=mix(mid,side,.42-.29*across);
       aa=mix(aa,avg,.073+sub*.18+thin*.11);
       return mix(mid+detail,aa,edge);
     }
@@ -151,15 +162,15 @@ const FILM = {
       vec2 c = vUv - .5; float r2 = dot(c, c);
       vec3 col=resolveEdge(texture2D(tDiffuse,vUv).rgb);
       if(uSlow>0.){
-        vec2 o=c*r2*.004*uSlow;
-        col.rb=mix(col.rb,vec2(texture2D(tDiffuse,vUv+o).r,texture2D(tDiffuse,vUv-o).b),.7);
+        vec2 o=c*r2*.0017*uSlow;
+        col.rb=mix(col.rb,vec2(texture2D(tDiffuse,vUv+o).r,texture2D(tDiffuse,vUv-o).b),.45);
       }
       float l = dot(col, vec3(.2126, .7152, .0722));
-      col = mix(col, col * vec3(.9, .98, 1.08), (1.0 - l) * .6);      // cold shadows
-      col = mix(col, col * vec3(1.04, 1.0, .96), l * .35);             // faintly warm highlights
+      col = mix(col, col * vec3(.92, .984, 1.066), (1.0 - l) * .56);
+      col = mix(col, col * vec3(1.026, 1.0, .973), l * .26);
       col = mix(vec3(l), col, .92 - uLow * .5 - uSlow * .35);          // slight desaturation (more when hurt / slow-mo)
-      col = col * col * (3.0 - 2.0 * col) * .17 + col * .83;            // gentle S-curve
-      col *= 1.0 - smoothstep(.16, .85, r2) * (.42 + uSlow * .3);      // vignette
+      col = col * col * (3.0 - 2.0 * col) * .105 + col * .895;
+      col *= 1.0 - smoothstep(.16, .85, r2) * (.23 + uSlow * .17);
       // Anchor the grain to the display. It no longer changes seed every
       // frame or when the internal scene resolution changes.
       col += (h(gl_FragCoord.xy) - .5) * uGrain * (1.0 - l * .6);
@@ -173,7 +184,9 @@ export function initPost(renderer, Q, getVM) {
   const {width:w,height:h}=renderer.domElement;
   const composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(w,h,{type:THREE.HalfFloatType}));
   composer.setPixelRatio(1);
-  PP.scene = new ScenePass(Q.msaa || 0);
+  const floatColor=renderer.extensions.has('EXT_color_buffer_float');
+  PP.scene = new ScenePass(Q.msaa || 0,floatColor);
+  PP.gtao = PP.scene.ao;
   G.sceneTarget=PP.scene;
   // The gas scene needs the no-light, linear-HDR variant even in chapters
   // where no smoke is visible at load. Compile while the target is still 4×4.
@@ -183,45 +196,13 @@ export function initPost(renderer, Q, getVM) {
     renderer.compile(G.fx.vapor,G.camera);
   } finally { renderer.setRenderTarget(target); }
   composer.addPass(PP.scene);
-  PP.gtao = new GTAOPass(G.scene, G.camera, w, h);
-  { const ss = PP.gtao.setSize.bind(PP.gtao); PP.gtao.setSize = (a, b) => ss(Math.ceil(a * 0.5), Math.ceil(b * 0.5)); PP.gtao.setSize(w, h); }
-  PP.gtao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1.4, scale: 1.1, samples: 8, distanceFallOff: 1, screenSpaceRadius: false });
-  PP.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1.5, rings: 2, samples: 12 });
-  PP.gtao.blendIntensity = 0.9;
-  // The normals pass follows the world pass with the same camera. Its
-  // unlit material needs neither another shadow map nor another transform walk.
-  const normals=PP.gtao.renderOverride;
-  PP.gtao.renderOverride=function(r,...args){
-    const map=r.shadowMap,scene=this.scene;
-    const auto=map.autoUpdate,dirty=map.needsUpdate,matrices=scene.matrixWorldAutoUpdate;
-    map.autoUpdate=false;map.needsUpdate=false;scene.matrixWorldAutoUpdate=false;
-    try{return normals.call(this,r,...args);}
-    finally{map.autoUpdate=auto;map.needsUpdate=dirty;scene.matrixWorldAutoUpdate=matrices;}
-  };
-  // Cutout spruce cards and translucent effects would become opaque quads.
-  // Record only objects hidden for this pass; leave inactive chapters alone.
-  const omitted=[];
-  PP.gtao.overrideVisibility = function () {
-    this.scene.traverseVisible(o=>{
-      const m=o.material;
-      if(o.isPoints||o.isLine||m&&(m.transparent||m.alphaTest>0)){
-        o.visible=false;omitted.push(o);
-      }
-    });
-    for(const o of PP.noAO)if(o.visible){o.visible=false;omitted.push(o);}
-  };
-  PP.gtao.restoreVisibility = function () {
-    for(const o of omitted)o.visible=true;
-    omitted.length=0;
-  };
-  composer.addPass(PP.gtao);
   PP.vm = new ViewmodelPass(getVM); composer.addPass(PP.vm);
-  PP.bloom = new Glow();
+  PP.bloom = new Glow(floatColor);
   composer.addPass(PP.bloom);
   PP.output = new ShaderPass(PP.bloom.output); composer.addPass(PP.output);
   PP.film = new ShaderPass(FILM); composer.addPass(PP.film);
-  // The film pass writes only to the display. Without AO there are then
-  // exactly two swaps: linear HDR -> the tone-mapped sRGB intermediate.
+  // Exactly two swaps at every preset. Contact shadows are already in
+  // the world image and never applied to a first-person mesh.
   PP.film.needsSwap=false;
   PP.composer = composer;
   applyPost(Q);
@@ -233,7 +214,7 @@ export function applyPost(Q) {
   PP.gtao.enabled = !!Q.ao;
   PP.bloom.quality(Q.name);
   G.quality = Q.name;
-  PP.film.uniforms.uGrain.value = Q.name === 'low' ? 0.01 : 0.017;
+  PP.film.uniforms.uGrain.value = Q.name === 'low' ? 0.006 : 0.008;
   PP.film.uniforms.uSharp.value = Q.name === 'low' ? 0.065 : Q.name === 'medium' ? 0.14 : 0.18;
   const rt=PP.scene.rt, samples=Q.msaa || 0;
   const packed=Q.name==='medium' && packedWorld(G.renderer,samples);
@@ -243,13 +224,13 @@ export function applyPost(Q) {
     rt.texture.format=format;
     rt.texture.internalFormat=packed?'R11F_G11F_B10F':null;
   }
-  // AO needs both HDR buffers. Otherwise the second one only holds the
-  // display-referred image and has no depth consumer.
+  // The second buffer only holds the display-referred image. Preserve
+  // gradients at half float on high but never allocate depth for it.
   const c=PP.composer, dst=c.renderTarget2, type=Q.ao?THREE.HalfFloatType:THREE.UnsignedByteType;
-  if(dst.texture.type!==type) {
+  if(dst.texture.type!==type || dst.depthBuffer) {
     dst.dispose();
     dst.texture.type=type;
-    dst.depthBuffer=!!Q.ao;
+    dst.depthBuffer=false;
   }
   c.writeBuffer=c.renderTarget1;
   c.readBuffer=dst;

@@ -473,6 +473,10 @@ function hitResult(hit, dir, dmg, force, heavy = false) {
     if (e.faction || e.isSled || e.isHind || (e.isHelo && heavy)) play(killed ? 'kill' : 'hit', { vol: 0.45, rev: 0, noSlow: true });
     return killed ? 2 : 1;
   }
+  if (hit.box?.roadTarget && G.coldRoad) {
+    G.fx.impact(hit.point, hit.normal, 'metal');
+    return hit.box.roadTarget(dmg, hit.point) ? 2 : 1;
+  }
   G.fx.impact(hit.point, hit.normal, hit.mat);
   if (hit.box && (hit.mat === 'metal' || hit.mat === 'wood' || hit.mat === 'concrete' || hit.mat === 'rock' || hit.mat === 'ore')) G.fx.decal(hit.point, hit.normal, hit.mat === 'metal' ? 0.07 : 0.09, hit.mat);
   if (Math.random() < 0.5) impactSnd(hit.mat, hit.point, 0.5, 3);

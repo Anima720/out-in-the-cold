@@ -3,6 +3,14 @@
 // Distances stay outside the playable scene, inside the 2500 m camera far plane.
 import { THREE, smooth, mulberry32 } from './core.js';
 
+// Keep real parallax as the eye moves, with a bounded offset on the
+// indefinitely scrolling line. A common origin gives the nearer of the
+// two ranges more apparent movement, including when looking through a scope.
+export function placeRange(mesh,eye,distance){
+  const x=eye.x,z=eye.z-distance*.12;
+  mesh.position.set(x-x*128/(128+Math.abs(x)),0,eye.z-z*128/(128+Math.abs(z)));
+}
+
 export function alpineBackdrop(world) {
   const rand=mulberry32(404), count=896, layers=15, stride=count+1;
   const tau=Math.PI*2, positions=[],coords=[],indices=[];
@@ -80,21 +88,26 @@ export function alpineBackdrop(world) {
         float shale=sampleHill(uv*vec2(4.,2.4)+vec2(0.,flutes*1.62));
         float rock=flow*.45+flutes*.36+shale*.26;
         float terrace=sampleHill(uv*vec2(1.,4.4)+vec2(-rock*.9,rock));
-        float snowline=.69-.31*smoothstep(27.,165.,y);
-        float pack=smoothstep(snowline-.11,snowline+.14,N.y+.13*terrace-rock*.72);
-        float sunlight=clamp(dot(N,key)+.24*flutes-.15*shale,0.,1.);
+        float snowline=.79-.16*smoothstep(8.,163.,y)-.085*rear;
+        float pack=smoothstep(snowline-.115,snowline+.11,N.y+.19*terrace-rock*.76);
+        float sunlight=clamp(dot(N,key)+.29*flutes-.16*shale,0.,1.);
         float vein=clamp(.89+.52*rock+.25*terrace,.54,1.15);
-        vec3 slab=vec3(.044,.069,.097)*vein;
-        vec3 snow=vec3(.348,.447,.567)*(.97-.22*rock);
+        vec3 slab=vec3(.056,.081,.115)*vein;
+        vec3 snow=vec3(.313,.416,.556)*(.98-.23*rock);
         vec3 day=mix(slab,snow,pack);
         day+=vec3(.92,.71,.49)*sunlight*mix(.20*vein,.78,pack);
         vec3 moon=mix(vec3(.004,.01,.019)*vein,vec3(.045,.083,.131),pack);
         moon+=vec3(.113,.165,.217)*sunlight*(.23+.72*pack);
         vec3 ridge=mix(day,moon,night);
-        float mist=smoothstep(-22.,145.+63.*rear,y+flow*18.);
-        float clear=mix(.18,1.,mist)*mix(.79,1.,vis)*(1.-.31*rear);
-        vec3 col=mix(fogC,ridge,clear);
-        float density=smoothstep(-21.,55.,y)*(.60+.38*vis);
+        // Mist gathers in the saddles. Use a continuous position field
+        // across the longitude seam and warm it only toward the light.
+        float shelf=sampleHill(p.xz*.008+vec2(y*.0031,0.));
+        float mist=smoothstep(-12.,132.+82.*rear,y+flow*21.+shelf*54.);
+        float clear=mix(.12,1.,mist)*mix(.51,1.,vis)*(1.-.41*rear);
+        float forward=pow(max(0.,dot(normalize(p),key)),6.)*(1.-night);
+        vec3 haze=fogC+vec3(.092,.055,.022)*forward*(.48+.52*mist);
+        vec3 col=mix(haze,ridge,clear);
+        float density=smoothstep(-21.,55.,y)*(.58+.42*vis);
         gl_FragColor=vec4(col,density);
       }`
   });

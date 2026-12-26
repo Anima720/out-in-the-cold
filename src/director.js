@@ -1,7 +1,8 @@
 import { SPAN_DISTANCE } from './track14.js';
 import { G, THREE, rr, clamp, damp, smooth, pick, reseed, angDiff } from './core.js';
 import { input, hit } from './input.js';
-import { gorge } from './physics.js';
+import { roadLamp, pulseLamp, detachLamp } from './repair-lamp.js';
+import { gorge, groundY } from './physics.js';
 import { W, buildGorge, rebuildChunks } from './world.js';
 import { T, buildTrain, setInvWalls, DECK, GUN_PIVOT, CAB_DOOR, CAB, cabDoor, cabKnob, deckY } from './train.js';
 import { clearHumans, J } from './humans.js';
@@ -90,6 +91,7 @@ function makeMates() {
 export function startCheckpoint(k) {
   G.resetCombat?.();
   if (G.saveCk) G.saveCk(k);
+  if ([30,31,40,41].includes(k)) return G.startColdRoad(k);
   if (k >= 10 && G.startCave) return G.startCave(k);
   if (k >= 4 && G.startPart5) return G.startPart5(k);
   reseed(1000 + k);
@@ -257,6 +259,9 @@ function enterBridge() {
   if (h) { h.state = 'retreat'; h.stT = 0; h.hp = Math.min(h.hp, h.maxHp * 0.4); }
   gorge.D = G.s + 70 + 640; gorge.active = true; gorge.broken = false; gorge.span0 = 0; gorge.span1 = 30; // the near span gets blown
   buildGorge();
+  const lamp=roadLamp(W.root);
+  lamp.visible=false;
+  D.lamp=lamp;
   W.fogTarget = 0.0042;
   HUD.objective('坚持住');
   musicMode('bridge');
@@ -299,6 +304,7 @@ function doJump() {
   if (D.screech) { D.screech.stop(); D.screech = null; }
   if (P.pos.z < CAB.z1 + 0.1 && P.pos.y > 1.6) { P.pos.x = 1.75; P.pos.y = Math.max(P.pos.y, 2.4); } // out through the cab side window
   jumpOff(); setInvWalls(false);
+  HUD.show(false);HUD.root.classList.add('letterbox');
   // keep the landing on this side of the lip: the jumper carries the train's speed relative to the ground
   const e = edgeDist(P.pos.z), fwd = clamp((e - 3.0) / 0.8, 0, G.v + 2); // aim to come to rest ~2.5 m short of the lip
   P.vel.z = G.v - fwd;
@@ -313,6 +319,13 @@ G.onJumpLand = () => {
   P.autoLook = { target: new THREE.Vector3(-1, -1.5, G.s - gorge.D - 6), rate: 2.0 };
   P.lockLook = true;
   D.f.landed = true; D.landT = D.t; D.landRT = D.rt;
+  // Stop in the snow. The camera follows the crew without advancing the player.
+  P.prone=true;P.getUp=true;
+  P.vel.z=Math.max(P.vel.z,-Math.sqrt(Math.max(0,edgeDist(P.pos.z)-1.4)*36));
+  const x=P.pos.x+7.8, z=Math.max(G.s-gorge.D+2.1,P.pos.z-2.1);
+  D.lamp.position.set(x,groundY(x,z)-.08,z-G.s);
+  D.lamp.rotation.y=-1.41;
+  D.lamp.visible=true;
 };
 
 G.onCarFall = (c) => {
@@ -374,13 +387,56 @@ function fail(msg, tip = '') {
 }
 D.fail = fail;
 
-function endSequence() {
-  D.phase = 'end'; D.f.ending = true;
-  HUD.fade(1, 1.8, '#000');
-  HUD.objective(null); HUD.setMarker(null);
-  muffle(600, 0.4);
-  afterReal(2.2, () => { say('TRUCK_06', 0); musicMode('end'); });
-  afterReal(7.0, () => { if (G.startPart5) G.startPart5(4, true); });
+function recoveryShot(){
+  const t=D.rt-D.landRT;
+  const edge=G.s-gorge.D;
+  const lamp=D.lamp.position;
+  if(t>1.05)P.slide=false;
+  if(t>1.62){P.prone=false;P.crouched=t<6.68;}
+  if(t>1.12){
+    for(const m of [D.truck,D.grinch]){
+      if(!m||m.mode!=='ground')continue;
+      const near=m===D.truck;
+      m.target.set(P.pos.x+(near?1.38:4.05),0,Math.max(edge+1.25,P.pos.z-(near?1.07:2.92)));
+      m.speed=5.6;
+      const dx=P.pos.x-m.h.pos.x,dz=P.pos.z-m.h.pos.z;
+      const settled=Math.hypot(m.target.x-m.h.pos.x,m.target.z-m.h.pos.z)<.4;
+      m.h.crouchT=settled&&near&&t<6.6?1:0;
+      if(settled){
+        const toward=near&&t<6.4?Math.atan2(-dx,-dz):-1.46;
+        m.h.yaw+=angDiff(m.h.yaw,toward)*(1-Math.exp(-9*G.dt));
+        m.h.aim.set(-Math.sin(m.h.yaw),near&&t<6.4?-.08:.03,-Math.cos(m.h.yaw));
+      }
+    }
+  }
+  if(t>=4.2&&!D.f.wake){
+    D.f.wake=true;
+    say('TRUCK_06');muffle(20000,.6);
+  }
+  const look=P.autoLook;
+  if(look){
+    const p=look.target;
+    const toMate=smooth(clamp((t-3.33)/1.56,0,1));
+    const toLamp=smooth(clamp((t-6.1)/1.19,0,1));
+    p.set(-1,-1.56,edge-6);
+    const mate=D.truck?.h.pos;
+    if(mate){
+      p.x+=(mate.x-p.x)*toMate;p.y+=(mate.y+1.12-p.y)*toMate;
+      p.z+=(mate.z-p.z)*toMate;
+    }
+    p.x+=(lamp.x-p.x)*toLamp;p.y+=(lamp.y+1.87-p.y)*toLamp;
+    p.z+=(lamp.z+G.s-p.z)*toLamp;
+    look.rate=2.7+toMate;
+  }
+  pulseLamp(t-7.2);
+  if(t>=8.98&&!D.f.ending){
+    D.f.ending=true;
+    HUD.fade(1,.64,'#090f14');HUD.objective(null);HUD.setMarker(null);
+    afterReal(.8,()=>{
+      detachLamp();D.lamp=null;HUD.root.classList.remove('letterbox');
+      G.startColdRoad(30,true);
+    });
+  }
 }
 
 // ---------- per-frame ----------
@@ -496,25 +552,12 @@ export function updateDirector(dt, rdt) {
       mateJump(D.truck, 0.25); mateJump(D.grinch, 0.55);
     }
     if (D.f.lookEdge && P.autoLook && !D.f.landed) P.autoLook.target.set(0, -4, G.s - gorge.D - 6);
-    if (D.f.landed && P.autoLook) P.autoLook.target.set(-1, -1.5 - clamp(D.rt - D.landRT - 3, 0, 4), G.s - gorge.D - 6);
-    // after the jump: hit the snow, stay down a beat, get up and take a couple of unsteady steps toward the lip
-    if (D.f.landed && !D.f.ran && D.rt - D.landRT > 0.05) { D.f.ran = 1; P.prone = true; P.getUp = true; }
-    if (D.f.ran === 1 && !D.f.knee && D.rt - D.landRT > 1.1) { D.f.knee = 1; P.prone = false; P.crouched = true; }
-    if (D.f.ran === 1 && D.rt - D.landRT > 2.1) {
-      D.f.ran = 2; P.crouched = false; P.slide = false; P.prone = false;
-      const step = clamp(edgeDist(P.pos.z) - 1.5, 0, 16), d0 = G.s - P.pos.z + step, x0 = P.pos.x - 0.6;
-      P.scriptMove = { x: x0, zf: () => G.s - d0, speed: step > 4 ? 2.2 : 1.2 };
-      P.addShake(0.25);
-    }
+    if(D.f.landed)recoveryShot();
     if (D.f.jumpOpen && !D.f.jumped) {
       prompt = '<span class="urgent">按 <kbd>空格</kbd> 跳车！</span>';
       if (hit('Space') && !D.f.doomT) doJump();
     }
     if (D.f.doomT && !D.f.jumped && D.t > D.f.doomT) { D.f.jumpOpen = false; D.f.doomT = 0; fail('你随列车坠入了冰河。', '提示：车头冲出断桥的一瞬间按空格跳车。'); }
-    if (D.f.landed && !D.f.ending) {
-      const allDown = T.cars.every((c) => c.landed);
-      if ((allDown && D.t - (D.lastCarLand || 0) > 2.5) || D.t - D.landT > 20) endSequence();
-    }
   }
   // fell off the train
   if (P.alive && !P.jumped && P.wasOnTrain && !P.onTrain && P.grounded && ph !== 'board') fail('你从列车上摔了下去。');

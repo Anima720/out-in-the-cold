@@ -8,7 +8,7 @@ import { sledMesh } from './snowmobile.js';
 import { stagePacing } from './pacing.js';
 
 let badge, note, job, ready;
-const labels = {1:'矿井深处',3:'主井提升机',2:'运矿支线',5:'废弃雷达站',8:'北线 · 十四号道岔'};
+const labels = {1:'矿井深处',3:'主井提升机',2:'运矿支线',5:'废弃雷达站',8:'北线 · 十四号道岔',30:'桥下余火 · 南岸抢修道',40:'冰河急行 · 冬季便道'};
 const resources = ['map','roughnessMap','metalnessMap','aoMap','normalMap','emissiveMap','alphaMap','bumpMap'];
 const uploaded = new WeakMap(), reflected = new WeakSet();
 const screen = new THREE.Scene(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2,2));
@@ -24,7 +24,7 @@ function banner(show) {
     document.body.append(badge);
   }
   badge.hidden = !show;
-  if (show) badge.querySelector('b').textContent = G.north?.location || labels[G.lvl] || '行动准备';
+  if (show) badge.querySelector('b').textContent = (G.survival?'长夜守望 · 联合演习':G.north?.location) || labels[G.lvl] || '行动准备';
 }
 
 // Every compile uses flat references: traversing an original mesh's children
@@ -103,7 +103,7 @@ function launch(r, vm, key) {
         if(obj.castShadow)shadow=true;
       });
     }
-    const ao=!viewmodel&&PP.gtao?.enabled;
+    const ao=!viewmodel&&PP.gtao?.enabled&&PP.gtao.normalMaterial;
     const visit=obj=>{
       if(!obj.material||!obj.geometry)return;
       const key=vertexVariant(obj);
@@ -133,7 +133,7 @@ function launch(r, vm, key) {
       // Adjacent track cells start behind the fog. Junction traffic and
       // the aircraft stay hidden until the signal, in the same chapter.
       if(W.root.visible)W.root.traverse(visit);
-      if (G.lvl === 2 || G.lvl === 5) sledMesh().traverse(visit);
+      if (G.lvl === 2 || G.lvl === 5 || G.lvl === 40) sledMesh().traverse(visit);
       if(G.north?.zone==='rail'){
         scene.getObjectByName('north-junction')?.traverse(visit);
         for(const h of G.north.jumpers||[])h.av?.mesh.traverse(visit);
@@ -227,9 +227,9 @@ export function invalidateStage() {
   if (badge) badge.hidden = true;
 }
 
-const section=()=>G.north?'north-'+G.north.zone:G.lvl;
+const section=()=>G.survival?'watch':G.north?'north-'+G.north.zone:G.lvl;
 export function needsStage() {
-  return (G.state === 'play' || G.state === 'cine') && ready !== section();
+  return !G.wingFilm && (G.state === 'play' || G.state === 'cine') && ready !== section();
 }
 
 // 1 holds the loading display. -1 draws the first fully prepared frame with dt=0.

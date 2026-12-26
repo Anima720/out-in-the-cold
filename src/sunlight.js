@@ -38,13 +38,25 @@ export function configureLights() {
   // Compile once per stock material variant. The muzzle-flash slots stay
   // allocated for the entire chapter, even when no light reaches a pixel.
   const point=/getPointLightInfo\( pointLight, geometryPosition, directLight \);([\s\S]*?)RE_Direct\( directLight, ([^;]+);/;
+  const spot=/(getSpotLightInfo\( spotLight, geometryPosition, directLight \);[\s\S]*?)RE_Direct\( directLight, ([^;]+);/;
+  const directional=/(getDirectionalLightInfo\( directionalLight, directLight \);[\s\S]*?RE_Direct\( directLight, [^;]+;)/;
   const direct=/getShadow\( directionalShadowMap\[ i \], (\w+)\.shadowMapSize, \1\.shadowIntensity, \1\.shadowBias, \1\.shadowRadius, vDirectionalShadowCoord\[ i \] \)/;
   if(!direct.test(chunks.lights_fragment_begin) || !direct.test(chunks.shadowmask_pars_fragment))return;
+  // The stock range window is exactly zero at and beyond the cutoff.
+  // Reject before normalization and pow(). A zero radius means unbounded.
+  // Keep the spot cookie lookup outside all pixel-dependent branches.
   chunks.lights_fragment_begin=chunks.lights_fragment_begin.replace(point,
     `if (pointLight.color != vec3(0.)) {
-       getPointLightInfo( pointLight, geometryPosition, directLight );$1
+       vec3 toLamp=pointLight.position-geometryPosition;
+       if(pointLight.distance<=0. || dot(toLamp,toLamp)<pointLight.distance*pointLight.distance){
+         getPointLightInfo( pointLight, geometryPosition, directLight );$1
+         if (directLight.visible) RE_Direct( directLight, $2;
+       }
+     }`).replace(spot,
+    `if (spotLight.color != vec3(0.)) {
+       $1
        if (directLight.visible) RE_Direct( directLight, $2;
-     }`);
+     }`).replace(directional,'if (directionalLight.color != vec3(0.)) { $1 }');
   for(const name of ['lights_fragment_begin','shadowmask_pars_fragment']){
     chunks[name]=chunks[name].replace(direct,
       'sunVisibility( $1.shadowMapSize, $1.shadowIntensity, $1.shadowBias, vDirectionalShadowCoord[ i ] )');

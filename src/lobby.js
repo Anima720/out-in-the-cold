@@ -4,6 +4,7 @@ import { G, DIFF, mulberry32 } from './core.js';
 import { HUD } from './hud.js';
 import { input } from './input.js';
 import { CHECKPOINT, previous, save, prefs, sliders, formatted } from './preferences.js';
+import { survivalBest } from './survival-rules.js';
 import { setMix } from './audio.js';
 import { showTitleTheme, updateTitleVolume } from './title-theme.js';
 
@@ -11,7 +12,9 @@ const CHAPTERS = [
   [10, '01', '坍塌', '地下 430 米。矿灯还亮着，有人比你们更急着离开。'],
   [20, '02', '升井', '暴雪封住了矿区。货场里，最后一列运矿车即将出发。'],
   [0,  '03', '铁马', '沿车厢向前，夺回车头。越过峡谷就是雷达站。'],
-  [4,  '04', '最后阵地', '把情报送出去。只要信号还在，就有人能听见。'],
+  [30, '04', '桥下余火', '断桥下，三短闪。顺着维修班留下的路标，打开通往冰面的南闸。'],
+  [40, '05', '冰河急行', '一辆缴获的卡车，一条正在解冻的冬季便道。别让追兵封住峡口。'],
+  [4,  '06', '最后阵地', '把情报送出去。只要信号还在，就有人能听见。'],
 ];
 const NOTES = {
   recruit: '敌人命中率较低，受到的伤害减半，恢复快。适合初次行动。',
@@ -79,12 +82,31 @@ function select(id) {
   });
   if (open) {
     open.scrollTop = 0;
-    open.querySelector('[aria-pressed=true], .chap, [data-record]')?.focus({ preventScroll: true });
+    open.querySelector('[aria-pressed=true], .chap, [data-record], [data-a=survival]')?.focus({ preventScroll: true });
   }
 }
 export function closePanel() {
   const returnTo = HUD.menu.querySelector('.nav.sel');
   select(null); returnTo?.focus({ preventScroll: true });
+}
+
+function challengeBrief() {
+  const {wave,kills,time}=survivalBest();
+  const clock=Math.floor(time/60)+'′ '+String(time%60).padStart(2,'0')+'″';
+  return `<div class="watch-brief">
+    <div class="watch-map"><div class="watch-scope" aria-hidden="true"><i></i><i></i><i></i></div>
+      <small>联合演习　/　防区 07</small><strong>守住雷达站</strong>
+      <span>夜间防御　·　无限波次</span></div>
+    <div class="watch-best"><div><small>最佳守住</small><b>${wave} 波</b></div>
+      <div><small>击杀</small><b>${kills}</b></div><div><small>坚守时间</small><b>${clock}</b></div></div>
+    <p>击杀敌人和守住每一波都能赚取经费。留在雷达站周围 48 米内，阵亡或脱离防区 10 秒即结束挑战。</p>
+    <div class="watch-keys">
+      <div><kbd>B</kbd>暂停整备，购买弹药、护甲和支援</div>
+      <div><kbd>5</kbd>空袭　<kbd>6</kbd>援军　<kbd>7</kbd>武装直升机</div>
+      <div><kbd>T</kbd>标记目标　<kbd>Enter</kbd>提前迎敌</div>
+    </div>
+    <button class="btn primary" data-a="survival">进入挑战 <span>›</span></button>
+  </div>`;
 }
 
 export function showTitle(q, setQuality, begin) {
@@ -105,6 +127,7 @@ export function showTitle(q, setQuality, begin) {
       ${nav('data-p="new"', last === null ? '开始战役' : '新战役')}
       ${nav('data-p="chap"', '章节选择')}
       ${nav('data-p="log"', '留灯人', '支线任务')}
+      ${nav('data-p="watch"', '长夜守望', '生存挑战')}
       ${nav('data-p="set"', '设置与按键')}
     </nav>
     <div class="m-note">MW3 非官方同人战役　 /　 中文字幕${window.__VOICE_SECONDS?.E_NIKO_01 ? ' · 英语 / 俄语配音' : ''}</div>
@@ -112,7 +135,9 @@ export function showTitle(q, setQuality, begin) {
   ${panel('new','选择难度',diff)}
   ${panel('chap','章节选择',chapters,`<span class="chap-diff">${G.diff.name}</span>`)}
   ${panel('log','留灯人',journal(),`<span class="chap-diff">夜班电报　${countSignals()} / 4</span>`)}
+  ${panel('watch','长夜守望',challengeBrief(),'<span class="chap-diff">生存挑战</span>')}
   ${panel('set','设置与按键',settings(q))}`, {
+    '[data-a=survival]': () => begin(90,'sortie'),
     '[data-film]': e=>G.replayFilm(e.currentTarget.dataset.film),
     '[data-north]': e => begin(8,e.currentTarget.dataset.north),
     '[data-p]': e => select(e.currentTarget.dataset.p), '[data-close]': closePanel,

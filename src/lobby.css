@@ -161,3 +161,45 @@
 .lock-message { color:#cfdee3; font-size:.94em; line-height:1.65; margin:0 0 .94em; }
 .pause-card .m-actions { flex-wrap:wrap; }
 #view { user-select:none; touch-action:none; }
+
+/* Night watch. The operations board and the film share their signal colour. */
+.watch-brief { font-size:clamp(13px,1.82vh,18px); }
+.watch-map { position:relative; isolation:isolate; overflow:hidden; padding:1.4em; background:linear-gradient(90deg,#0d242e 12%,#0e2330bb 69%,#12243033),repeating-linear-gradient(0deg,#72ccfa22 0 1px,transparent 1px 21px),repeating-linear-gradient(90deg,#72ccfa22 0 1px,transparent 1px 21px),#153e4c; border:1px solid #8ed7e934; }
+.watch-map small { font-size:.8em; letter-spacing:.15em; color:#8fcbd7; }
+.watch-map strong { display:block; font-size:1.78em; margin:.37em 0 .21em; letter-spacing:.1em; }
+.watch-map span { font-size:.86em; color:#d4e7e9; }
+.watch-scope { position:absolute; z-index:-1; border-radius:50%; border:1px solid #8beda947; aspect-ratio:1; width:51%; top:50%; right:-2%; transform:translateY(-50%); background:repeating-radial-gradient(circle,#92ebbd4d 0 1px, transparent 1px 22%),linear-gradient(90deg,transparent 49.7%,#78e6ce55 50%,transparent 50.3%),linear-gradient(transparent 49.7%,#78e6ce55 50%,transparent 50.3%); }
+.watch-scope::before { content:""; position:absolute; inset:0; border-radius:inherit; background:conic-gradient(transparent 70%,#63edca47 99.5%,#72efcfb3); }
+.m-side.on .watch-scope::before { animation:watch-scan 6s linear infinite; }
+@keyframes watch-scan { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .m-side.on .watch-scope::before { animation:none; } }
+.watch-scope i { width:6px; height:6px; position:absolute; left:68%; top:31%; border-radius:50%; background:#ffae73; box-shadow:0 0 9px #f08438; }
+.watch-scope i:nth-child(2) { left:32%; top:49%; }
+.watch-scope i:nth-child(3) { left:56%; top:72%; }
+.watch-best { display:grid; grid-template-columns:1fr 1fr 1.18fr; margin-top:.15em; padding:1em 0; background:#abcfff09; }
+.watch-best>div { padding-left:1em; border-left:1px solid #bddde829; }
+.watch-best small { display:block; color:#9fb5c3; margin-bottom:.32em; }
+.watch-best b { font:600 1.35em/1.15 Consolas,monospace; color:#eff8f9; }
+.watch-best div:first-child b { color:#ffae73; }
+.watch-brief p { line-height:1.78; color:#d0e0e6; margin:.94em 0; }
+.watch-keys { color:#b5c9d2; font-size:.94em; line-height:2.06; }
+.watch-keys kbd, #deck-caption kbd { background:#112935; border:1px solid #a8d3db66; padding:.08em .44em; font:600 1em/1.3 Consolas,monospace; margin-right:.6em; color:#e9f8ff; }
+.watch-brief .primary { width:100%; display:flex; justify-content:space-between; margin-top:1em; }
+#deck-caption { position:absolute; inset:0; color:#eefaff; pointer-events:none; text-shadow:0 1px 6px #000b; }
+#deck-caption section { position:absolute; left:7vw; bottom:14vh; opacity:0; }
+#deck-caption small { font-size:clamp(12px,1.8vh,22px); letter-spacing:.22em; color:#d5e9ef; }
+#deck-caption b { display:block; letter-spacing:.11em; margin:.35em 0 .62em; font-size:clamp(18px,3.5vh,36px); }
+#deck-caption i { display:block; height:3px; width:3.2em; background:#ffab71; }
+#deck-caption span { position:absolute; right:5vw; bottom:5vh; font-size:clamp(11px,1.7vh,20px); }
+@media (max-height:720px) {
+  .m-title .m-nav { margin:2.3vh 0; }
+  .watch-map { padding:.89em 1em; }
+  .watch-brief { font-size:12px; }
+  .m-side[data-panel=chap] .chap { padding:1.15vh 12px; }
+}
+@media (max-height:430px) {
+  .m-nav:has([data-a=cont]) .nav { height:clamp(25px,7.55vh,31px); }
+  .m-title .m-premise { display:none; }
+  .m-side[data-panel=chap] .chap span { display:none; }
+  .watch-brief .primary { position:sticky; bottom:0; }
+}

@@ -7,7 +7,7 @@ import { Builder, mat4, gable, labelTex } from './geom.js';
 import { M, TX, stdMat } from './mats.js';
 import { gorge } from './physics.js';
 import { IN, GLSL as IN_GLSL, indoorClip, indoorAt } from './indoor.js';
-import { cloudLattice, polarSky } from './atmosphere.js';
+import { cloudLattice, fieldGradient, polarSky } from './atmosphere.js';
 import { configureLights } from './sunlight.js';
 import { drawWires } from './wire-batch.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -126,46 +126,52 @@ export function initWorld(canvas, Q) {
   snow.onBeforeCompile = (sh) => {
     sh.uniforms.crystals=W.crystals;
     sh.uniforms.snowSun={value:W.sunDir};
+    sh.uniforms.snowField=W.sky.material.uniforms.lattice;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLP = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vLP;
 uniform float crystals;
 uniform vec3 snowSun;
-float h12(vec2 p){ vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }
-// Derive both slopes from the same four heights as the interpolation.
-vec3 snowField(vec2 p){
-  vec2 i=floor(p), f=fract(p), slope=6.*f*(1.-f);
-  vec2 s=f*f*(3.-2.*f);
-  vec2 a=vec2(h12(i), h12(i+vec2(0.,1.)));
-  vec2 b=vec2(h12(i+vec2(1.,0.)),h12(i+vec2(1.)));
-  vec2 q=mix(a,b,s.x);
-  return vec3(mix(q.x,q.y,s.y),slope.x*mix(b.x-a.x,b.y-a.y,s.y),slope.y*(q.y-q.x));
-}
-vec3 snowMacro(vec2 p){
-  const mat2 wind=mat2(.82,-.57,.57,.82);
-  vec3 a=snowField(p*.035)*.45, b=snowField(p*.11+3.1)*.25;
-  vec3 c=snowField((wind*p)*vec2(.42,.065)+7.7)*.30;
-  return vec3(a.x+b.x+c.x,a.yz*.035+b.yz*.11+(c.yz*vec2(.42,.065))*wind); }`)
+uniform sampler2D snowField;
+${fieldGradient}
+vec3 snowMacro(vec2 p,float footprint){
+  const mat2 wind=mat2(.94,-.342,.342,.94);
+  vec3 a=fieldSlope(snowField,p*.035), b=fieldSlope(snowField,p*.11+3.1);
+  // Bend shorter ripples along the shelves of the long drifts. Account
+  // for that bend in the gradient too, so that the lit side follows it.
+  vec2 uv=wind*p;
+  uv.x+=2.86*a.x+1.87*b.x;
+  vec3 c=fieldSlope(snowField,uv*vec2(.42,.065)+7.7);
+  vec3 d=fieldSlope(snowField,uv*vec2(1.62,.21)+3.32);
+  float fine=.029*(1.-smoothstep(.085,.41,footprint));
+  vec2 slope=c.yz*vec2(.42,.065)*.275+d.yz*vec2(1.62,.21)*fine;
+  vec2 grad=a.yz*(.445+2.86*slope.x)*.035+b.yz*(.28+1.87*slope.x)*.11;
+  return vec3(.445*a.x+.28*b.x+.275*c.x+fine*(d.x-.5),grad+slope*wind); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-vec3 field=snowMacro(vLP.xz);
+float snowPixel=length(fwidth(vLP.xz));
+vec3 field=snowMacro(vLP.xz,snowPixel);
 float sM=field.x;
-diffuseColor.rgb *= 0.84 + (sM - 0.5)*0.24;
-diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), (1.0 - smoothstep(0.3, 0.55, sM)));`)
+diffuseColor.rgb *= .83 + (sM-.5)*.31;
+diffuseColor.rgb *= mix(vec3(.86,.935,1.025),vec3(1.02,1.01,1.),smoothstep(.21,.68,sM));`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor=max(roughnessFactor,.71-.077*sM);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{ float fade=1.-smoothstep(15.,90.,length(vViewPosition));
-  normal=normalize(normal+mat3(viewMatrix)*vec3(-field.y,0.,-field.z)*3.1*fade); }`)
+{ float fade=1.-smoothstep(19.,94.,length(vViewPosition));
+  normal=mix(normal,nonPerturbedNormal,.18+.43*smoothstep(.035,.205,snowPixel));
+  normal=normalize(normal+mat3(viewMatrix)*vec3(-field.y,0.,-field.z)*2.64*fade); }`)
       .replace('#include <tonemapping_fragment>', `
 // A crystal belongs to the terrain, not to a quantized viewing direction.
 // Feather its response as it falls below one pixel or streaks past the eye.
-vec2 cells=vLP.xz*38.;
-float footprint=length(fwidth(cells));
-float sparkle=smoothstep(.9987,1.,h12(floor(cells)))*(1.-smoothstep(.35,1.35,footprint));
+vec2 cells=vLP.xz*30.;
+float grain=texelFetch(snowField,ivec2(floor(cells))&ivec2(511),0).r;
+float sparkle=smoothstep(.992,1.,grain)*(1.-smoothstep(.06,.47,length(fract(cells)-.5)));
+sparkle*=(1.-smoothstep(.009,.033,snowPixel))*smoothstep(.013,.14,reflectedLight.directDiffuse.g);
 vec3 look=normalize(vViewPosition)*mat3(viewMatrix);
 float flash=smoothstep(.13,.91,dot(look,snowSun*vec3(-1.,1.,-1.)));
-gl_FragColor.rgb+=vec3(.9,.95,1.)*sparkle*(.12+.50*flash)*crystals;
+gl_FragColor.rgb+=vec3(.94,.975,1.)*sparkle*(.07+.31*flash)*crystals;
 #include <tonemapping_fragment>`);
   };
-  snow.customProgramCacheKey = () => 'snowfield3';
+  snow.customProgramCacheKey = () => 'snowfield4';
   W.mat = {
     snow,
     bed: M.gravel,
@@ -240,6 +246,7 @@ function makeSnow(count) {
   geo.setAttribute('aRnd', new THREE.BufferAttribute(rnd, 1));
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false,
+    name:'Snowfall',
     uniforms: { uOffset: { value: new THREE.Vector3() }, uSway: { value: 0 }, uCam: { value: new THREE.Vector3() }, uBox: { value: box }, uSize: { value: 0.09 }, uPx: { value: G.renderer?.domElement?.height ?? innerHeight }, uAlpha: { value: 0.9 }, ...IN.u },
     vertexShader: `
       uniform vec3 uOffset; uniform vec3 uCam; uniform vec3 uBox; uniform float uSize; uniform float uPx, uSway;
@@ -259,14 +266,20 @@ function makeSnow(count) {
         vec2 edge=abs(relative.xy)/uBox.xy;
         float coverage=min(1.,size/gl_PointSize);
         vA=coverage*coverage*(1.-smoothstep(.43,.5,max(edge.x,edge.y)))
-          *(1.-smoothstep(uBox.z*.28,uBox.z*.5,length(relative)))*smoothstep(.15,.9,dist);
+          *(1.-smoothstep(uBox.z*.28,uBox.z*.5,length(relative)))*smoothstep(.45,1.65,dist);
         if(vA>0. && uInN>0)vA*=1.-smoothstep(.02,.3,indoorK(p));
         if(vA<.001)gl_Position=vec4(2.,2.,2.,1.);
       }`,
     fragmentShader: `
-      uniform float uAlpha; varying float vA;
-      void main(){ vec2 c = gl_PointCoord - 0.5; float a = (1.0 - smoothstep(0.05, 0.5, length(c*vec2(.86,1.15)))) * vA * uAlpha; if(a<0.01) discard; gl_FragColor = vec4(0.97,0.98,1.0,a); }`,
+      uniform float uAlpha,uNight; varying float vA;
+      void main(){
+        vec2 c=gl_PointCoord-.5;
+        float a=(1.-smoothstep(.05,.5,length(c*vec2(.94,1.13))))*vA*uAlpha;
+        if(a<.005)discard;
+        gl_FragColor=vec4(mix(vec3(.84,.9,.97),vec3(.21,.32,.46),uNight),a);
+      }`,
   });
+  mat.uniforms.uNight=W.sky.material.uniforms.uNight;
   W.snow = new THREE.Points(geo, mat);
   W.snow.frustumCulled = false;
   W.snowOffset = new THREE.Vector3();
@@ -719,13 +732,14 @@ export function updateWorld(dt) {
   u.uOffset.value.copy(W.snowOffset);
   W.sky.material.uniforms.uT.value += dt;
   const fogK = clamp((W.fogDensity - 0.003) / 0.009, 0, 1);
-  W.sky.material.uniforms.uNight.value = G.north?.night ?? 0;
+  const night=G.north?.night ?? G.survival?.night ?? G.coldRoad?.night ?? 0;
+  W.sky.material.uniforms.uNight.value = night;
   W.sky.material.uniforms.uPolar.value = G.state === 'cine' || G.state === 'end' ? 0 : G.lvl === 3 ? .94 : G.lvl === 5 ? .55 : .32;
   W.sky.material.uniforms.uFog.value = 0.55 + fogK * 0.45;
   if(W.mtn) {
     const range=W.mtn.material.uniforms;
     range.vis.value=.86-fogK*.33;
-    range.night.value=Math.max(G.north?.night||0,1-smooth((W.fogColor.g-.055)/.19));
+    range.night.value=Math.max(night,1-smooth((W.fogColor.g-.055)/.19));
   }
   if (W.drift) for (const d of W.drift) {
     const flow=d.userData.flow;

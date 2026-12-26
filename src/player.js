@@ -44,6 +44,8 @@ P.damage = (amt, from, force) => {
   if (!P.alive || P.god || G.state !== 'play' || (P.shield && !force)) return;
   amt *= G.diff?.dmg ?? 1;
   if (P.health < 35) amt *= G.diff?.grace ?? 0.55; // COD-style grace when nearly dead
+  if(G.coldRoad?.riding)amt*=.72;
+  if(G.survival)amt=G.survival.absorb(amt);
   P.health -= amt; P.lastHit = G.t;
   P.addShake(0.12);
   if (from && G.hud) {
@@ -71,7 +73,7 @@ export function dismount() {
 
 export function jumpOff() {
   if (P.mounted) dismount();
-  P.jumped = true; P.enabled = false;
+  P.jumped = true; P.landed = false; P.enabled = false; WP.hidden = true;
   P.vel.set(7.2, 6.6, -1.5); P.grounded = false; P.carryZ = 0;
   P.pos.y += 0.1;
   play('rustle', { vol: 0.8, noSlow: true });
@@ -349,8 +351,8 @@ export function updatePlayer(dt) {
     if (P.grounded) {
       if (!wasG && P.landV > 5) { P.landDip = -Math.min(0.18, P.landV * 0.012); play('thud', { vol: Math.min(1, P.landV / 10) }); ownStep(1.6); }
       const ground = !P.onTrain;
-      if (P.jumped && ground && !P.slide) { // landed after the bridge jump: slide to a stop
-        P.slide = true; P.vel.z = -G.v * 0.55; P.vel.x *= 0.4; P.addShake(0.8); P.landDip = -0.3;
+      if (P.jumped && ground && !P.landed) { // landed after the bridge jump: slide to a stop
+        P.landed = true; P.slide = true; P.vel.z = -G.v * 0.55; P.vel.x *= 0.4; P.addShake(0.8); P.landDip = -0.3;
         play('thud', { vol: 1, noSlow: true }); footstep('snow', { vol: 0.5, rate: 0.85, lp: 3000 });
         if (G.onJumpLand) G.onJumpLand();
       }
