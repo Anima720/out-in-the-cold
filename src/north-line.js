@@ -11,7 +11,7 @@ import { talk, prompt, near, objective, hold, panel, transition, lock, hush, rem
 import { dial, writeRoute } from './north-ui.js';
 
 export function startLine(n,step){
-  n.clock='06:07';n.cart=0;n.route=0;n.point=0;n.knocks=0;n.flash=0;
+  n.clock='06:07';n.signed=step==='wire'||step==='signal';n.cart=0;n.route=0;n.point=0;n.knocks=0;n.flash=0;
   n.blackout=n.isolated=false;
   // Reserve the three non-combatants before lighting preparation, so
   // the first glimpse of the crew does not link a skinning program.
@@ -30,7 +30,7 @@ export function startLine(n,step){
     cart();
   }else{
     remember('start');
-    HUD.locCard(['留灯人','北线　/　十四号道岔　06:07','维克托　·　矿山夜班长']);
+    HUD.locCard(['留灯人','北线　/　十四号道岔　06:07','俄罗斯　·　矿山机电维修班　/　夜班长维克托']);
     talk('N_L02',
       'N_L03',
       'N_L04');
@@ -40,19 +40,22 @@ export function startLine(n,step){
 function cart(){
   remember('cart');objective('cart','检修车还压着道岔，去松开后面的制动轮',R.wagon,'检修车');
   talk('N_L05',
-    'N_L06');
+    'N_L06','N_L20');
 }
 function signal(n){
   n.clock='06:21';remember('signal');
-  objective('signal','站进避车棚，用十七号灯给司机闪三下',R.shelter,'避车棚');
+  objective('signal','站进避车棚，用十七号灯向车头闪三下',R.shelter,'避车棚');
 }
 function pass(n){
   remember('signal');n.clock='06:23';
-  hush();lock(true);HUD.show(false);HUD.root.classList.add('letterbox');
+  // Keep the current line intact. A fast player can already be flashing
+  // the lamp while the dispatcher is finishing the instructions.
+  n.lines.length=0;lock(true);HUD.show(false);HUD.root.classList.add('letterbox');
   objective('passing',null);n.light=true;
   bridgeFog(.0048);
   musicMode('bridge');
-  talk('N_L07','N_L08');
+  talk('N_L07');
+  if(n.subtitle<.55)talk('N_L08');
 }
 function bridgeFog(density){
   const w=G.north.world;w.fogTarget=w.fogDensity=density;
@@ -100,7 +103,7 @@ export function lineStep(n,dt){
       const at=near(R.desk,2.47)&&P.pos.z>17.8;
       prompt(at?'按 <kbd>F</kbd> 接电话，翻开交班簿':null);
       if(at&&hit('KeyF')){
-        hush();panel('ledger');objective('ledger',null);
+        n.lines.length=0;panel('ledger');objective('ledger',null);
         playAccent(A,'DISPATCH');
       }
       break;
@@ -117,6 +120,12 @@ export function lineStep(n,dt){
         strike(pos);play('rustle',{vol:.49});
         objective('push','把检修车推过白色标记');
         lock(true);n.using=true;
+        // The train leaves the yard before it reaches the points. Let the
+        // driver report while the crew clears them, not over the bridge cut.
+        // A player already on the push bar no longer needs the cart hint.
+        const hint=n.lines.indexOf('N_L06');
+        if(hint>=0)n.lines.splice(hint,1);
+        n.clock='06:12';talk('N_L15','N_L16','N_L21');
         n.x0=P.pos.x;n.z0=P.pos.z;
       }
       break;
@@ -134,10 +143,8 @@ export function lineStep(n,dt){
       }
       dial('检修车　'+Math.round(n.cart*100)+'%','按住 <kbd>W</kbd> 推车　·　松开停下',n.cart);
       if(n.cart>=1){
-        lock(false);strike(V3(P.pos.x,1,P.pos.z-1.4));n.clock='06:12';
+        lock(false);strike(V3(P.pos.x,1,P.pos.z-1.4));
         objective('switch','回到十四号扳道器，确认出站方向',R.switch,'扳道器');
-        talk('N_L15',
-          'N_L16');
       }break;
     }
     case 'switch':{
@@ -154,6 +161,7 @@ export function lineStep(n,dt){
       if(hit('KeyF')){
         if(n.route){
           panel();n.point=1;strike(R.switch);
+          n.signed=true;
           signal(n);talk('N_L17');
         }else{play('dry',{vol:.53});writeRoute(false);}
       }

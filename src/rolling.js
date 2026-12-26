@@ -1,8 +1,10 @@
 // Freight-car details are built into the car that carries them, including the fall from the bridge.
 import { THREE, mulberry32, clamp } from './core.js';
-import { mat4, canvasTex } from './geom.js';
-import { block, beam, cable, face, sign } from './industry.js';
+import { mat4 } from './geom.js';
+import { plate } from './train-print.js';
+import { block, beam, cable } from './industry.js';
 
+const gravel = new THREE.OctahedronGeometry(1,0);
 const chunk = new THREE.IcosahedronGeometry(1,0);
 const half = Math.PI * .5;
 function mound(c,x,z) {
@@ -41,7 +43,7 @@ export function loadedOre(b,c,base) {
     const size=.04+r()*.12, y=base+mound(c,x,z)+.027;
     const drift=crust(c,x,z)>.68;
     if(drift&&r()<.84)continue;
-    b.add(chunk,drift?'crust':'ore',drift?0xd6dade:0xd2c6b9,mat4(x,y,z,r()*3,r()*6,r()*2,size,size*.78,size*.92));
+    b.add(size<.088?gravel:chunk,drift?'crust':'ore',drift?0xd6dade:0xd2c6b9,mat4(x,y,z,r()*3,r()*6,r()*2,size,size*.78,size*.92));
   }
   for(const side of [-1,1]) {
     const x=side*1.404;
@@ -83,15 +85,19 @@ function flat(b,c,deck) {
   const middle=(c.z1+c.z0)*.5;
   for(const s of [-1,1]) {
     const x=s*1.5;
-    block(b,x,deck+.027,middle,.073,.057,c.z1-c.z0,'steel',0x655c4f);
+    block(b,x,deck+.025,middle,.073,.059,c.z1-c.z0,'steel',0x655c4f);
     for(let i=0;i<8;i++){
       const z=c.z0+.8+i*1.6;
       block(b,x,deck+.498,z,.114,.108,.114,'paint',0xdba353);
       block(b,x,deck+.609,z,.116,.026,.116,'snow');
       block(b,s*1.446,deck+.111,z,.05,.198,.17,'steel',0x726753);
-      if(i<7) cable(b,[[x,deck+.41,z],[x,deck+.257,z+.8],[x,deck+.41,z+1.6]],.016,'steel',0x675745);
+      if(i<7){
+        const curve=new THREE.QuadraticBezierCurve3(new THREE.Vector3(x,deck+.41,z),
+          new THREE.Vector3(x,deck+.104,z+.8),new THREE.Vector3(x,deck+.41,z+1.6));
+        b.add(new THREE.TubeGeometry(curve,5,.016,4),'steel',0x675745);
+      }
     }
-    for(let z=c.z0+.28;z<c.z1;z+=.53) block(b,s*1.26,deck+.006,z,.024,.012,.042,'steel',0x4a4a43);
+    for(let z=c.z0+.28;z<c.z1;z+=.53) block(b,s*1.26,deck+.004,z,.024,.013,.042,'steel',0x4a4a43);
   }
   warning(b,c.z0+.111,deck);warning(b,c.z1-.111,deck);
   if(c.type==='rear') {
@@ -111,34 +117,33 @@ function cabTrim(b,c) {
     b.cyl(side*1.315,4.22,-54.1,.033,.033,4.04,'steel',0x607065,half,0,0,8);
   }
   for(const x of [-.46,.46])block(b,x,4.32,-54.1,.079,.045,4.05,'cabin',0x4c6259);
-  block(b,-1.15,2.84,-55.74,.28,.18,.165,'cabin',0x252d29);
+  block(b,-1.15,2.852,-55.74,.28,.18,.165,'cabin',0x252d29);
   for(let i=0;i<5;i++)block(b,-1.228+.025*i,2.84,-55.653,.011,.12,.026,'dark',0x171818);
   cable(b,[[-1.09,2.78,-55.65],[-1,2.76,-55.58],[-.95,2.53,-55.55],[-.86,2.37,-55.55],[-.746,2.78,-55.659]],.012);
   block(b,-.75,2.801,-55.74,.18,.062,.077,'dark');
   // Hang a paper route card where the driver can see it, clear of the central sight line.
   block(b,1.374,3.447,-53.54,.064,.52,.423,'wood',0x5d4a37);
-  const route=canvasTex(240,320,(x,w,h,r)=>{
-    x.fillStyle='#c7bca2';x.fillRect(0,0,w,h);x.fillStyle='#41372c';x.font='bold 21px monospace';
-    x.fillText('МАРШРУТ  /  17',19,45);
-    for(let i=0;i<8;i++){
-      x.fillStyle=i===5?'#97401e':'#454744';
-      x.fillRect(18,63+i*29,204,.8);
-      x.font='bold 14px monospace';x.fillText('0'+(5+Math.floor(i/3))+'.'+(10+(i*17)%49),19,83+i*29);
-      x.fillRect(94,77+i*29,35+67*r(),4);
-    }
-  },{repeat:false});
-  face(c.inner,[1.338,3.448,-53.54],.35,.454,route,-half);
+  plate(b,'route',1.338,3.448,-53.54,.35,.454,-half);
   block(b,1.33,3.679,-53.54,.025,.05,.154,'steel',0x64716d);
-  sign(c.inner,[0,4.133,-56.03],.52,.127,'2241');
+  block(b,0,4.114,-55.924,.294,.114,.051,'cabin',0x44615b);
+  plate(b,'cab',0,4.114,-55.895,.265,.089);
 }
 
 export function carDetails(b,c,deck) {
   if (c.type==='loco') return cabTrim(b,c);
   if (c.type==='flat'||c.type==='rear') flat(b,c,deck);
-  const id=String(c.idx+1).padStart(2,'0');
-  if (c.type==='gond') sign(c.inner,[-1.07,2.221,c.z1+.022],.545,.227,'КМ   '+id,'ГРУЗ  63 Т',0,'#532f22');
-  if (c.crates) for(const [x0,x1,,z1,h,tarp] of c.crates) {
-    sign(c.inner,[(x0+x1)*.5,deck+.745*h,z1+(tarp ? .039 : .028)],.408,.16,'СЕВЕР','ТРАНЗИТ / '+id,0,tarp?'#374136':'#594536');
+  if(c.type==='gond'){
+    plate(b,'ore'+c.idx,-1.07,2.221,c.z1+.012,.545,.227);
+    for(const side of [-1,1]){
+      const z=c.z0+5.15;
+      block(b,side*1.551,2.24,z,.02,.36,.995,'dark',0x604332);
+      plate(b,'cargo'+c.idx,side*1.564,2.24,z,.963,.329,side*half);
+    }
   }
-  if (c.type==='rear')sign(c.inner,[-.9,deck+.364,23.215],.48,.21,'ТЭМ  2','2241',0,'#374338');
+  if(c.crates)for(const [x0,x1,,z1,h,tarp] of c.crates){
+    const x=(x0+x1)*.5, y=deck+.745*h, z=z1+(tarp?.061:.02);
+    block(b,x,y,z,.424,.181,tarp?.039:.025,'steel',0x3e3d32);
+    plate(b,(tarp?'tarp':'box')+c.idx,x,y,z+(tarp?.022:.015),.408,.16);
+  }
+  if(c.type==='rear')plate(b,'rear',-.9,deck+.364,23.213,.48,.21);
 }

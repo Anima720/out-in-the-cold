@@ -63,11 +63,12 @@ function clear() {
 }
 function advance(n,fn) { for(let i=0;i<n;i++){ tick(); fn(); } }
 function station() {
-  M.steel=new THREE.MeshStandardMaterial();
+  M.concrete=M.steel=new THREE.MeshStandardMaterial();
   W.mat={snow:M.steel,tree:M.steel,scrub:M.steel};
   W.geo={tree1:new THREE.BoxGeometry(),tree2:new THREE.BoxGeometry(),scrub:new THREE.BoxGeometry()};
   const originals=Object.getOwnPropertyDescriptors(Builder.prototype);
   for (const k of Object.keys(originals)) if (k!=='constructor') Builder.prototype[k]=function(){return this;};
+  Builder.prototype.build=()=>[]; // station iterates the list of material batches
   try { buildStation(); stationColliders(); } finally { Object.defineProperties(Builder.prototype,originals); }
 }
 try {

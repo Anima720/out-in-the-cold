@@ -1,4 +1,6 @@
-# 弃于寒冬 · 剧本全文（v6）
+# 弃于寒冬 · v6 历史剧本
+
+> 下文记录早期版本。最新中外文台词见[主线](../src/speech-script.js)和[留灯人](../src/north-script.js)，现行版本已配音。
 
 主角（玩家）是 Delta Force「Metal」小队长睡魔（Metal 0-1）；AI 队友只有特拉克和格林奇。索科洛夫这个角色已删除。
 身份卡：`“睡魔” 军士长 · 三角洲部队 · Metal 0-1`。只有字幕，没有配音。台词表在代码里：第一、二部分 `src/cave.js`，第三部分 `src/director.js`，第四部分 `src/part5.js`，尾声 `src/cine.js`。

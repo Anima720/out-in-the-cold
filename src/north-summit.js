@@ -42,7 +42,7 @@ export function startSummit(n,step){
     remember(step);
     HUD.locCard(['山口','北坡旧航路　/　07:52','海拔 1 830 米']);
     talk('N_S04',
-      'N_S03',
+      'N_S03','N_S25',
       'N_S05',
       'N_S06');
     objective('surveyA','去山口的测向台，寻找雷达站的信号',R.surveyA,'一号测向台');

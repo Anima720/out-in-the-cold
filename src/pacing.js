@@ -6,9 +6,22 @@ import { read, save } from './preferences.js';
 export const DYN = { s:1, enabled:true, cool:0, ms:0, frames:0, late:0 };
 const ring = new Float32Array(180);
 let gauge, drawScale, ptr=0, count=0, elapsed=0, samples=0;
+let worst=0, pressure=0, sustained=0, steady=0, settle=0, trial=0;
+function clearWindow() {
+  DYN.ms=DYN.frames=DYN.late=worst=0;
+}
 function clearSamples() {
   ptr=count=elapsed=samples=0;
-  DYN.ms=DYN.frames=DYN.late=0;
+  pressure=sustained=steady=0;
+  clearWindow();
+}
+export function stagePacing() {
+  // A different scene has a different GPU cost. Retain the current image
+  // scale while discarding the old timing window and any failed-upscale hold.
+  clearSamples();
+  DYN.cool=Math.min(3,DYN.cool);
+  trial=0;
+  settle=4;
 }
 function visible(on) {
   gauge.hidden=!on;
@@ -34,7 +47,7 @@ export function setAdaptive(on) {
   resetScale(); drawScale();
 }
 export function resetScale() {
-  DYN.s=1; DYN.cool=0; clearSamples();
+  DYN.s=1; DYN.cool=0; stagePacing();
 }
 // Resizing the browser's drawing buffer can block on the compositor. Keep the
 // display surface stable during adaptive changes and scale only the HDR passes.
@@ -67,18 +80,39 @@ export function frameTime(raw) {
     }
   }
   if (!DYN.enabled) return;
-  // A single compilation / GC stall should not trigger a resize. Respect a
-  // 60 Hz display's normal 16.67 ms intervals, and recover only after stability.
-  DYN.ms+=Math.min(50,ms); DYN.frames++; DYN.cool-=raw;
+  if(settle){settle--;return;}
+  // One late frame per window (compilation, resize, garbage collection)
+  // is excluded from quality decisions but always included in the F3 meter.
+  const cost=Math.min(50,ms);
+  DYN.ms+=cost; DYN.frames++; worst=Math.max(worst,cost);
+  DYN.cool-=raw; trial-=raw;
   if (ms>20.5) DYN.late++;
-  if (DYN.ms<1100) return;
-  const mean=DYN.ms/DYN.frames, late=DYN.late/DYN.frames;
-  DYN.ms=DYN.frames=DYN.late=0;
+  if (DYN.ms<700) return;
+  const mean=(DYN.ms-worst)/(DYN.frames-1), late=Math.max(0,DYN.late-1)/(DYN.frames-1);
+  clearWindow();
+  // A fast display alternating 8/16/25 ms frames can have many individual
+  // late frames while remaining comfortably above the 60 Hz target.
+  pressure=mean>17.36 ? pressure+1 : 0;
+  // Catch sustained 57–58 FPS plateaus after three trimmed windows.
+  // A single missed refresh or a brief burst still retains full detail.
+  sustained=mean>17 ? sustained+1 : 0;
+  steady=mean<16.86 && late<.035 ? steady+1 : 0;
   let s=DYN.s;
-  if (mean>17.45 || late>.16) {
-    s=Math.max(.6,s-(mean>23?.16:.08)); DYN.cool=9;
-  } else if (DYN.cool<=0 && mean<16.92 && late<.025 && s<1) {
-    s=Math.min(1,s+.04); DYN.cool=5;
+  if (mean>19 || pressure>=2 || sustained>=3) {
+    const fit=Math.floor(s*Math.sqrt(15.8/mean)*25)*.04;
+    s=Math.max(.6,s-.20,Math.min(s-.08,fit));
+    // If the last recovery immediately missed its budget, hold the proven
+    // scale longer. This prevents an oscillating edge pattern at the limit.
+    DYN.cool=trial>0 ? 24 : Math.max(DYN.cool,7);
+    trial=0;
+  } else if (DYN.cool<=0 && steady>=4 && s<1) {
+    s=Math.min(1,s+(mean<14.2?.08:.04));
+    DYN.cool=5;
+    trial=3.5;
   }
-  if (Math.abs(s-DYN.s)>.001) { DYN.s=Number(s.toFixed(2)); drawScale(); }
+  if (Math.abs(s-DYN.s)>.001) {
+    DYN.s=Number(s.toFixed(2));
+    pressure=sustained=steady=0;settle=2;
+    drawScale();
+  }
 }

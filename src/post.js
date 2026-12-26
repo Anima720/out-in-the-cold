@@ -10,9 +10,27 @@ import { IN } from './indoor.js';
 import { G } from './core.js';
 import { airShader, RidgeView } from './atmosphere.js';
 import { prepareFoliage } from './foliage.js';
+import { updateActorDetail } from './actor-detail.js';
 import { W } from './world.js';
+import { placeSun, prepareSunCull } from './sunlight.js';
 
 export const PP = { composer: null, noAO: [] };
+
+// The world is opaque after blending. Packed linear HDR retains emissive
+// values above one without storing an unused destination alpha channel.
+// Require matched colour and depth sample counts (some drivers round up).
+function packedWorld(renderer,samples) {
+  const gl=renderer.getContext();
+  if(!renderer.extensions.has('EXT_color_buffer_float'))return false;
+  const count=format=>{
+    const supported=gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES);
+    let n=Infinity;
+    for(const s of supported)if(s>=samples)n=Math.min(n,s);
+    return n;
+  };
+  const n=count(gl.R11F_G11F_B10F);
+  return Number.isFinite(n) && n===count(gl.DEPTH_COMPONENT24);
+}
 
 class ScenePass extends Pass {
   constructor(samples) {
@@ -21,6 +39,14 @@ class ScenePass extends Pass {
     this.rt.depthTexture = new THREE.DepthTexture(4, 4);
     this.resolve = airShader(this.rt);
     this.fsq = new FullScreenQuad(this.resolve);
+    this.surfaces=[];
+    this.surfaceViews=new WeakMap();
+  }
+  addSurface(mesh) {
+    // The yard and radar compound have large, indexed height fields. Keep
+    // their original index data through re-entry and quality changes.
+    if(!this.surfaceViews.has(mesh))this.surfaceViews.set(mesh,new RidgeView(mesh,192));
+    this.surfaces.push(this.surfaceViews.get(mesh));
   }
   get width(){return this.rt.viewport.z;}
   get height(){return this.rt.viewport.w;}
@@ -34,33 +60,45 @@ class ScenePass extends Pass {
     this.resolve.uniforms.scenePixels.value.set(w,h);
   }
   render(r, writeBuffer) {
-    this.resolve.uniforms.dust.value = G.lvl === 1 && G.quality !== 'low' ? 1 : 0;
-    this.resolve.uniforms.flicker.value = G.workLamp ?? 1;
-    // Composite translucent gas against resolved depth. This keeps its two
-    // batches out of the multisample target and softens contact with solid cover.
-    const fx=G.fx;
-    prepareFoliage(G.camera,W.sun);
-    if(W.mtn){
+    const fx=G.fx, wave=fx.wave, u=this.resolve.uniforms, camera=G.camera;
+    u.dust.value = G.lvl === 1 && G.quality !== 'low' ? 1 : 0;
+    u.flicker.value = G.workLamp ?? 1;
+    // Simulation moves the player after updateWorld. Use the camera being
+    // drawn for both the light grid and the camera-relative weather.
+    placeSun(W,camera);
+    prepareFoliage(camera,W.sun);
+    updateActorDetail(camera);
+    prepareSunCull(W,camera);
+    for(const view of this.surfaces)view.update(camera);
+    W.sky.position.copy(camera.position);
+    W.snow.material.uniforms.uCam.value.copy(camera.position);
+    if(W.mtn?.visible){
+      W.mtn.position.set(camera.position.x,0,camera.position.z);
       if(this.ridges?.mesh!==W.mtn)this.ridges=new RidgeView(W.mtn);
-      this.ridges.update(G.camera);
+      this.ridges.update(camera);
     }
-    r.setRenderTarget(this.rt); r.clear(); r.render(G.scene, G.camera);
-    const wave=fx.wave,u=this.resolve.uniforms;
     u.refraction.value=0;
     if(wave&&G.quality!=='low'&&wave.age<.26) {
       const q=u.pressure.value;
-      q.set(wave.p.x,wave.p.y,wave.p.z,1).applyMatrix4(G.camera.matrixWorldInverse);
+      q.set(wave.p.x,wave.p.y,wave.p.z,1).applyMatrix4(camera.matrixWorldInverse);
       if(q.z<-.6&&q.z>-55) {
         const t=wave.age/.26;
         q.w=(.63+8.1*t*(1.32-.41*t))*wave.size;
         u.refraction.value=.014*(1-t)*Math.min(1,12/-q.z);
       }
     }
+    // Three clears colour and depth for a solid scene background. Only copy
+    // multisample depth when a subsequent pass actually consumes it.
+    const gas=fx.alpha.n || fx.add.n;
+    this.rt.resolveDepthBuffer=!!(gas || u.dust.value || u.refraction.value);
+    r.setRenderTarget(this.rt);
+    if(!G.scene.background?.isColor)r.clear();
+    r.render(G.scene,camera);
     r.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.fsq.render(r);
-    if(fx.alpha.n||fx.add.n) {
+    if(gas) {
       fx.alpha.mesh.material.uniforms.sceneDepth.value=this.rt.depthTexture;
       fx.add.mesh.material.uniforms.sceneDepth.value=this.rt.depthTexture;
-      r.render(fx.vapor,G.camera);
+      r.render(fx.vapor,camera);
     }
   }
 }
@@ -79,9 +117,9 @@ class ViewmodelPass extends Pass {
 }
 
 const FILM = {
-  uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uLow: { value: 0 }, uSlow: { value: 0 }, uGrain: { value: 0.018 }, uPixel: {value:new THREE.Vector2()}, uSharp:{value:0} },
+  uniforms: { tDiffuse: { value: null }, uLow: { value: 0 }, uSlow: { value: 0 }, uGrain: { value: 0.018 }, uPixel: {value:new THREE.Vector2()}, uSharp:{value:0} },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uT, uLow, uSlow, uGrain, uSharp; uniform vec2 uPixel; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uLow, uSlow, uGrain, uSharp; uniform vec2 uPixel; varying vec2 vUv;
     float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
     float lum(vec3 rgb) { return dot(rgb,vec3(.23,.67,.10)); }
     // Resolve the weapon too: its separate camera is drawn after scene MSAA.
@@ -122,7 +160,9 @@ const FILM = {
       col = mix(vec3(l), col, .92 - uLow * .5 - uSlow * .35);          // slight desaturation (more when hurt / slow-mo)
       col = col * col * (3.0 - 2.0 * col) * .17 + col * .83;            // gentle S-curve
       col *= 1.0 - smoothstep(.16, .85, r2) * (.42 + uSlow * .3);      // vignette
-      col += (h(gl_FragCoord.xy + fract(uT) * 917.0) - .5) * uGrain * (1.0 - l * .6);
+      // Anchor the grain to the display. It no longer changes seed every
+      // frame or when the internal scene resolution changes.
+      col += (h(gl_FragCoord.xy) - .5) * uGrain * (1.0 - l * .6);
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
@@ -180,6 +220,9 @@ export function initPost(renderer, Q, getVM) {
   composer.addPass(PP.bloom);
   PP.output = new ShaderPass(PP.bloom.output); composer.addPass(PP.output);
   PP.film = new ShaderPass(FILM); composer.addPass(PP.film);
+  // The film pass writes only to the display. Without AO there are then
+  // exactly two swaps: linear HDR -> the tone-mapped sRGB intermediate.
+  PP.film.needsSwap=false;
   PP.composer = composer;
   applyPost(Q);
   return PP;
@@ -192,7 +235,24 @@ export function applyPost(Q) {
   G.quality = Q.name;
   PP.film.uniforms.uGrain.value = Q.name === 'low' ? 0.01 : 0.017;
   PP.film.uniforms.uSharp.value = Q.name === 'low' ? 0.065 : Q.name === 'medium' ? 0.14 : 0.18;
-  if (PP.scene.rt.samples !== (Q.msaa || 0)) { PP.scene.rt.dispose(); PP.scene.rt.samples = Q.msaa || 0; }
+  const rt=PP.scene.rt, samples=Q.msaa || 0;
+  const packed=Q.name==='medium' && packedWorld(G.renderer,samples);
+  const format=packed?THREE.RGBFormat:THREE.RGBAFormat;
+  if(rt.samples!==samples || rt.texture.format!==format) {
+    rt.dispose();rt.samples=samples;
+    rt.texture.format=format;
+    rt.texture.internalFormat=packed?'R11F_G11F_B10F':null;
+  }
+  // AO needs both HDR buffers. Otherwise the second one only holds the
+  // display-referred image and has no depth consumer.
+  const c=PP.composer, dst=c.renderTarget2, type=Q.ao?THREE.HalfFloatType:THREE.UnsignedByteType;
+  if(dst.texture.type!==type) {
+    dst.dispose();
+    dst.texture.type=type;
+    dst.depthBuffer=!!Q.ao;
+  }
+  c.writeBuffer=c.renderTarget1;
+  c.readBuffer=dst;
 }
 
 export function resizePost(scale) {
@@ -205,7 +265,7 @@ export function resizePost(scale) {
 export function renderPost(dt, low, slow) {
   const u = PP.film.uniforms;
   u.uPixel.value.set(1/PP.scene.width, 1/PP.scene.height);
-  u.uT.value += dt; u.uLow.value = low; u.uSlow.value = slow;
+  u.uLow.value = low; u.uSlow.value = slow;
   PP.output.uniforms.toneMappingExposure.value=G.renderer.toneMappingExposure;
   PP.composer.render(dt);
 }

@@ -20,6 +20,7 @@ export class Streaks {
     this.head=attribute('iHead',3);
     this.tail=attribute('iTail',3);
     this.light=attribute('iLight',4);
+    this.upload=[this.tail,this.head,this.light];
     const mat=new THREE.ShaderMaterial({
       transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
       uniforms:{pixel:{value:1/360},mist:{value:.01}},
@@ -125,7 +126,7 @@ export class Streaks {
     const uniforms=this.mesh.material.uniforms;
     uniforms.pixel.value=2/(G.sceneTarget?.height ?? G.renderer.domElement.height);
     uniforms.mist.value=G.scene.fog?.density??0;
-    for(const attr of [this.tail,this.head,this.light]){
+    for(const attr of this.upload){
       attr.clearUpdateRanges();
       attr.addUpdateRange(0,n*attr.itemSize);
       attr.needsUpdate=true;

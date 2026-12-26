@@ -2,6 +2,7 @@
 // s is distance north (-Z), x is east. Station positions are at the controls,
 // except for start (feet) and dish (the focus of the distant reflector).
 import { northernSnow } from './north-snow.js';
+import { surveyTurn,replyStroke } from './north-receiver.js';
 import { THREE, G, V3, clamp, smooth, lerp, mulberry32 } from './core.js';
 import { Builder, mat4, canvasTex, TEX } from './geom.js';
 import { M } from './mats.js';
@@ -1019,7 +1020,11 @@ function survey(b,p,i){
   f.boxC(0,0,.16,.563,.34,.311,'coat',green,0,0,0,.018);
   panel(f,0,0,.324,.518,.299,.033,slate);
   dial(f,-.072,.048,.343,.238);
-  knob(f,.158,.023,.349,.058,dark,.83);
+  // Only the dial and its index detach from the static panel.
+  const tuner=new THREE.Group(),rim=new Builder();
+  tuner.name='survey-tuner-'+i;tuner.position.set(.158,.023,.349);box.add(tuner);
+  knob(rim,0,0,0,.058,dark);
+  complete(rim,tuner,false);
   knob(f,.158,-.084,.349,.029,rust);
   for(let j=0;j<4;j++)rod(f,-.178+.069*j,-.082,.356,.018,.044,j===1?ivory:ink,H);
   for(const a of sides){
@@ -1028,7 +1033,7 @@ function survey(b,p,i){
   }
   complete(f,box);
   const needle=meterNeedle(box,-.072,.048,.343,.238);
-  S.surveys.push({aerial,needle,dir:Math.atan2(RIDGE.dish.x-x,z-RIDGE.dish.z)});
+  S.surveys.push({aerial,needle,tuner,dir:Math.atan2(RIDGE.dish.x-x,z-RIDGE.dish.z)});
   battery(local,x+.76,y+.025,z+.585);
   cable(local,[[x+.6,y+.47,z+.58],[x+.49,y+.16,z+.47],[x+.16,y+.53,z+.15],[x+.13,y+1,z+.26]],.017,'coat',ink);
   detail(local,-z,39);
@@ -1577,6 +1582,7 @@ export function animateRidge(dt,n={}){
   const bearing=n.bearing??0;
   for(const a of S.surveys){
     a.aerial.rotation.y=-bearing;
+    a.tuner.rotation.z=surveyTurn(bearing);
     a.needle.rotation.z=1.08-2.04*Math.exp(42*(Math.cos(bearing-a.dir)-1));
   }
   const {x,z}=G.camera.position,mast=clamp(n.mast??0,0,1),tx=clamp(n.transmit??0,0,1);
@@ -1587,7 +1593,7 @@ export function animateRidge(dt,n={}){
   const red=mast*(.51+.49*Math.cos(S.t*4.1))**3;
   S.mats.mastLamp.color.setRGB(.18+9*red,.021+.52*red,.011+.2*red);
   S.mastGlow.material.opacity=.86*red;
-  const keyDown=tx>=1?1:tx>0?(.5+.5*Math.sin(tx*39))**3:0;
+  const keyDown=tx>=1?1:tx>0?(.5+.5*Math.sin(tx*39))**3:replyStroke(n);
   S.keyer.rotation.z=.28*(1-keyDown);
   S.txNeedle.rotation.z=.98-1.87*keyDown;
   S.mats.txLamp.color.setRGB(.22+8*keyDown,.023+.77*keyDown,.011+.13*keyDown);

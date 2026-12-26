@@ -11,15 +11,15 @@ import { playAccent, stopAccent } from './fieldmix.js';
 const dispatches = [
   {
     level:1, place:'坍塌', hint:'值班室的咖啡杯旁', time:'04:46', sender:'夜班长', subject:'点名',
-    text:'夜班十七个人，十六个交灯上了东岗的车。安雅去泵房了。我的灯摔坏了，她把十七号塞给了我。',
+    text:'维修班十七人，交灯十六。我的摔坏了，安雅把十七号灯塞给了我。东岗点完名，我就回十四号守道岔。',
     pos:[7.83,.826,-62.11], angle:.23,
   },{
     level:3, place:'升井', hint:'提升机房大门右边，绿色箱子上', time:'05:12', sender:'安雅', subject:'敲门',
-    text:'主井还有三个人在等罐笼。科利亚已经交班了，又折回来替我守排水闸。爸，听见暖气管响，记得回三下。',
+    text:'马卡洛夫的人让停罐笼。我没拉闸。科利亚也折回来帮忙了。爸，听见暖气管响，记得回三下。',
     pos:[5.965,.703,-4.65], angle:-.34,
   },{
     level:2, place:'铁马', hint:'从车尾向前，第一只左侧矮木箱上', time:'06:07', sender:'货场调度', subject:'十四号道岔',
-    text:'十四号，检修车还压着道岔。岔线有落石，只能上北桥。货场这边看不清信号，正线通了就用灯闪三下。',
+    text:'十四号，马卡洛夫的人要封北桥。货场准备发车。岔线塌了，你那头要是能放行，就用灯闪三下。',
     pos:[-.974,2.226,16.915], angle:.36,
   },{
     level:5, place:'最后阵地', hint:'雷达站内，铺着地图的木桌上', time:'07:28', sender:'报务员', subject:'捎封电报',
@@ -42,7 +42,7 @@ export function northMenu() {
     radio1:'山顶电台',radio2:'山顶电台',
   }[resume];
   return `<section class="north-brief"><small>平行战役　/　06:07　北线</small><h3>十四号道岔</h3>
-    <p>货场的列车快开了，检修车还卡在正线上。你是夜班长维克托。女儿安雅没上撤离车，只把十七号矿灯留给了你。</p>
+    <p>你叫维克托，是这座俄罗斯矿山的机电维修班长。女儿安雅没上撤离车。她把十七号矿灯留给你，回去给 Metal 小队开了罐笼。</p>
     <div class="north-actions">${step&&resume!=='start'?`<button data-north="${resume}">继续 · ${step}</button>`:''}
     <button data-north="start">${seen||step?'从头开始':'进入支线'}　›</button>
     ${seen&&resume!=='choice'?'<button data-north="choice">回到抉择</button>':''}</div>

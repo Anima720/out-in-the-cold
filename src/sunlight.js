@@ -1,0 +1,120 @@
+// The world has one directional shadow. Leave the mine's spot shadow and
+// its depth packing alone. Share one comparison texture through chapter and
+// quality changes, including materials compiled before the first lit frame.
+import { THREE } from './core.js';
+
+const sunDepth = new THREE.DepthTexture(1, 1);
+sunDepth.compareFunction = THREE.LessEqualCompare;
+sunDepth.minFilter = sunDepth.magFilter = THREE.LinearFilter;
+const filter = `
+#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+uniform highp sampler2DShadow sunDepth[1];
+float sunVisibility(vec2 size, float strength, float bias, vec4 clip) {
+  vec3 p=clip.xyz/clip.w;
+  vec2 edge=.5-abs(p.xy-.5);
+  float border=min(edge.x,edge.y);
+  if (border<=.0 || p.z>1.) return 1.;
+  // Three's soft PCF assigns [1-f, 1, 1, f] to each axis of a 4x4
+  // footprint. Pair adjacent taps and let the sampler interpolate their
+  // depth tests. The weights still sum to nine, independent of phase.
+  vec2 f=fract(p.xy*size+.5);
+  vec2 a=2.-f, b=1.+f;
+  vec2 lo=p.xy-(f+(1.-f)/a)/size, hi=p.xy+(1.-f+f/b)/size;
+  float z=p.z+bias;
+  float sum=a.y*(a.x*texture(sunDepth[0],vec3(lo,z))
+                +b.x*texture(sunDepth[0],vec3(hi.x,lo.y,z)))
+           +b.y*(a.x*texture(sunDepth[0],vec3(lo.x,hi.y,z))
+                +b.x*texture(sunDepth[0],vec3(hi,z)));
+  // The last four metres used to be cut off on a moving square.
+  return mix(1.,sum/9.,strength*smoothstep(.002,.078,border));
+}
+#endif
+`;
+
+let hardwarePCF=false;
+export function configureLights() {
+  const chunks=THREE.ShaderChunk;
+  if(hardwarePCF || THREE.REVISION!=='170')return;
+  // Compile once per stock material variant. The muzzle-flash slots stay
+  // allocated for the entire chapter, even when no light reaches a pixel.
+  const point=/getPointLightInfo\( pointLight, geometryPosition, directLight \);([\s\S]*?)RE_Direct\( directLight, ([^;]+);/;
+  const direct=/getShadow\( directionalShadowMap\[ i \], (\w+)\.shadowMapSize, \1\.shadowIntensity, \1\.shadowBias, \1\.shadowRadius, vDirectionalShadowCoord\[ i \] \)/;
+  if(!direct.test(chunks.lights_fragment_begin) || !direct.test(chunks.shadowmask_pars_fragment))return;
+  chunks.lights_fragment_begin=chunks.lights_fragment_begin.replace(point,
+    `if (pointLight.color != vec3(0.)) {
+       getPointLightInfo( pointLight, geometryPosition, directLight );$1
+       if (directLight.visible) RE_Direct( directLight, $2;
+     }`);
+  for(const name of ['lights_fragment_begin','shadowmask_pars_fragment']){
+    chunks[name]=chunks[name].replace(direct,
+      'sunVisibility( $1.shadowMapSize, $1.shadowIntensity, $1.shadowBias, vDirectionalShadowCoord[ i ] )');
+  }
+  chunks.shadowmap_pars_fragment+=filter;
+  for(const {uniforms} of Object.values(THREE.ShaderLib)){
+    // UniformsUtils shallow-copies arrays, keeping the render target shared.
+    if(uniforms.directionalShadowMap)uniforms.sunDepth={value:[sunDepth]};
+  }
+  hardwarePCF=true;
+}
+
+// A caster outside the view can still be important. Sweep its bounding
+// sphere down the sun ray. Only reject if no point along that ray can
+// intersect the padded eye frustum. Never change the object's visibility.
+const eye=new THREE.Frustum(), clip=new THREE.Matrix4(), ball=new THREE.Sphere();
+const rate=new Float64Array(6);
+function castsIntoView(object) {
+  if(object.boundingSphere!==undefined) {
+    if(object.boundingSphere===null)object.computeBoundingSphere();
+    ball.copy(object.boundingSphere);
+  } else {
+    const g=object.geometry;
+    if(g.boundingSphere===null)g.computeBoundingSphere();
+    ball.copy(g.boundingSphere);
+  }
+  ball.applyMatrix4(object.matrixWorld);
+  if(!this.intersectsSphere(ball))return false;
+  let enter=0,exit=Infinity;
+  for(let i=0;i<6;i++){
+    // Includes filter support, normal bias and the texel snap.
+    const d=eye.planes[i].distanceToPoint(ball.center)+ball.radius+.24;
+    const v=rate[i];
+    if(v<0)exit=Math.min(exit,-d/v);
+    else if(d<0){
+      if(!v)return false;
+      enter=Math.max(enter,-d/v);
+    }
+    if(enter>exit)return false;
+  }
+  return true;
+}
+
+const xAxis=new THREE.Vector3(),yAxis=new THREE.Vector3();
+export function placeSun({sun,sunDir},camera){
+  const shadow=sun.shadow, ortho=shadow.camera, target=sun.target.position;
+  target.copy(camera.position);
+  target.y-=1;
+  if(sun.castShadow){
+    if(hardwarePCF && !shadow.map) {
+      const {x,y}=shadow.mapSize;
+      // The renderer still attaches a colour target. Only the depth is read.
+      shadow.map=new THREE.WebGLRenderTarget(x,y,{format:THREE.RedFormat,depthTexture:sunDepth});
+      ortho.updateProjectionMatrix();
+    }
+    xAxis.set(sunDir.z,0,-sunDir.x).normalize();
+    yAxis.crossVectors(sunDir,xAxis);
+    const grid=(ortho.right-ortho.left)/shadow.mapSize.x;
+    const x=Math.round(target.dot(xAxis)/grid)*grid;
+    const y=Math.round(target.dot(yAxis)/grid)*grid;
+    const z=Math.round(target.dot(sunDir)/grid)*grid;
+    // Lock all three light-space coordinates, including the depth origin.
+    target.copy(xAxis).multiplyScalar(x).addScaledVector(yAxis,y).addScaledVector(sunDir,z);
+  }
+  sun.position.copy(target).addScaledVector(sunDir,70);
+}
+
+export function prepareSunCull({sun,sunDir},camera) {
+  if(!sun.castShadow)return;
+  eye.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  for(let i=0;i<6;i++)rate[i]=-eye.planes[i].normal.dot(sunDir);
+  sun.shadow.getFrustum().intersectsObject=castsIntoView;
+}

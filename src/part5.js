@@ -14,7 +14,7 @@ import { P, resetPlayer, dismount } from './player.js';
 import { play, loop, musicMode, muffle, stopAllLoops, A } from './audio.js';
 import { HUD } from './hud.js';
 import { D, say, after, afterReal, clearDialogue } from './director.js';
-import { S, buildStation, stationColliders, setPower, updateStation, ground5, hideStation, setDoor, setUplink } from './station.js';
+import { S, buildStation, stationColliders, setPower, updateStation, ground5, hideStation, setDoor, setUplink, stationInterior } from './station.js';
 import { T, GUN_PIVOT } from './train.js';
 import { supportAt } from './physics.js';
 import { fireRocket, sledMesh } from './vehicles.js';
@@ -264,12 +264,8 @@ function enterLevel5() {
   stationColliders();
   W.fogTarget = W.fogDensity = 0.0125;
   if (A.trainLoop) A.trainLoop.setVol(0);
-  setIndoor(STATION_IN, STATION_WIN); indoorScene(); IN.u.uSnowCov.value = 1;
+  stationInterior(); indoorScene();
 }
-// interiors: operations block and armory shed; daylight leaks in through every window and door
-const STATION_IN = [[-7.85, 0.0, -4.85, 7.85, 4.15, 4.85], [-22.08, -0.1, 7.92, -15.92, 2.92, 13.08]];
-const STATION_WIN = [[-4.6, 1.58, -4.85, 1.7], [0, 1.58, -4.85, 1.7], [4.6, 1.58, -4.85, 1.7], [-4.6, 1.58, 4.85, 1.7], [4.6, 1.58, 4.85, 1.7], [0, 1.2, 4.85, 1.9],
-  [-7.85, 1.58, 0, 1.7], [7.85, 1.58, 0, 1.7], [-19.3, 1.5, 13.07, 1.3], [-15.92, 1.1, 10.55, 1.6]];
 G.p5HeloDown = () => {
   const p=D.p5;
   if(p?.ph==='defend'&&p.heloIn&&!p.hindIn&&!p.fin) say('P5_GRIN_HIP',.32);
@@ -645,7 +641,7 @@ G.updatePart5 = (dt, rdt) => {
       spawnWave(6);
     }
     if (P5.ph === 'igla') {
-      if (!WP.hasIgla && near(S.iglaPos, 1.8)) {
+      if (WP.throwT < 0 && !WP.hasIgla && near(S.iglaPos, 1.8)) {
         prompt = '按 <kbd>F</kbd> 拿起针式导弹';
         if (hit('KeyF')) {
           giveIgla(); play('magin', { vol: 0.6, rev: 0 });
@@ -663,11 +659,11 @@ G.updatePart5 = (dt, rdt) => {
     pressure(dt, P5);
     // Igla lock-on
     iglaLock(dt);
-    if (hit('Digit4')) placeClaymore();
+    if (WP.throwT < 0 && hit('Digit4')) placeClaymore();
     { let rb = null, rd = 0.75; for (const r of S.rack) { const d = Math.hypot(P.pos.x - r.pos.x, P.pos.z - r.pos.z); if (d < rd && Math.abs(P.pos.y - r.pos.y) < 1.2 && WP.prim !== r.id && WP.launch !== r.id) { rd = d; rb = r; } }
-      if (rb && !prompt) { prompt = `按 <kbd>F</kbd> 拿取 ${WDEF[rb.id].name}`; if (hit('KeyF')) { giveWeapon(rb.id); play('magin', { vol: 0.6, rev: 0 }); } } }
+      if (WP.throwT < 0 && rb && !prompt) { prompt = `按 <kbd>F</kbd> 拿取 ${WDEF[rb.id].name}`; if (hit('KeyF')) { giveWeapon(rb.id); play('magin', { vol: 0.6, rev: 0 }); } } }
     if (!prompt && near(S.ammoPos, 1.1)) { prompt = '按 <kbd>F</kbd> 补充弹药与手雷'; if (hit('KeyF')) { for (const k of Object.keys(WP.st)) if (WDEF[k] && (k === WP.prim || k === 'pistol' || k === WP.launch)) WP.st[k].reserve = Math.max(WP.st[k].reserve, WDEF[k].reserve); WP.nades = Math.max(WP.nades, 4); WP.clay = Math.max(WP.clay || 0, 3); play('magin', { vol: 0.6, rev: 0 }); HUD.toast('弹药、手雷、阔剑已补满'); } }
-    if (!P.mounted && P.pos.distanceTo(GUN_PIVOT) < 2.4) prompt = prompt || '按 <kbd>F</kbd> 使用 DShK 重机枪';
+    if (!P.mounted && WP.throwT < 0 && P.pos.distanceTo(GUN_PIVOT) < 2.4) prompt = prompt || '按 <kbd>F</kbd> 使用 DShK 重机枪';
     if (!P5.clayTip && WP.clay > 0 && P5.ph === 'defend') { P5.clayTip = D.t; }
     if (P5.clayTip && D.t - P5.clayTip < 6) prompt = prompt || '按 <kbd>4</kbd> 在脚下布设阔剑地雷（敌人靠近自动引爆）';
     if (near(S.iglaPos, 1.8) && P5.ph !== 'igla' && (WP.clay || 0) < 3) { prompt = prompt || '按 <kbd>F</kbd> 拿取阔剑地雷'; if (hit('KeyF')) { WP.clay = 3; play('magin', { vol: 0.5, rev: 0 }); } }

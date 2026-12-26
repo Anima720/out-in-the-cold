@@ -55,7 +55,7 @@ function useBank(ctx) {
   return bank;
 }
 
-function bytes64(b64) {
+export function bytes64(b64) {
   if (Uint8Array.fromBase64) return Uint8Array.fromBase64(b64).buffer;
   const bin=atob(b64), a=new Uint8Array(bin.length);
   for(let i=0;i<a.length;i++) a[i]=bin.charCodeAt(i);
@@ -75,7 +75,7 @@ export function gunShot(cls, o = {}) {
   const C = GUNS[cls] || GUNS.ak, B = A.gun[cls] || A.gun.ak, ctx = A.ctx, t0 = ctx.currentTime + (o.delay || 0);
   const self = !!o.self, slow = o.noSlow ? 1 : Math.max(0.35, G.timeScale ** 0.5), vol = o.vol ?? 1, sp = A.space || 'open';
   const d = self ? 0 : o.pos && A.lpos ? o.pos.distanceTo(A.lpos) : 90;
-  if (!self && A.voices > 70 && d > 25) return null;
+  if (!Number.isFinite(d) || (!self && A.voices > 70 && d > 25)) return null;
   const rate = (o.rate || 1) * (1 + (Math.random() * 2 - 1) * 0.03) * slow;
   const pk = ctx.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 700 + Math.random() * 2800; pk.Q.value = 0.8; pk.gain.value = (Math.random() * 2 - 1) * 3;
   let out = pk, lpf = 0;
@@ -149,7 +149,8 @@ export function initAudio() {
   A.voiceGap.frequency.value=2080; A.voiceGap.Q.value=.76; A.voiceGap.gain.value=0;
   A.voiceGap.connect(A.fxLevel);
   A.sfx = gain(1, A.voiceGap);
-  A.music = gain(0.42, A.scoreLevel);
+  A.scoreGate = gain(1, A.scoreLevel);
+  A.music = gain(0.42, A.scoreGate);
   installVoices(A);
   // reverb
   A.rev = ctx.createConvolver();
@@ -166,8 +167,23 @@ export function initAudio() {
   return true;
 }
 
-export function resumeAudio() { if (A.ctx && A.ctx.state !== 'running') A.ctx.resume().catch(() => {}); }
-export function suspendAudio() { if (A.ctx && A.ctx.state === 'running') A.ctx.suspend().catch(() => {}); }
+// A rapid menu return can request resume before suspend resolves.
+// Always settle on the most recent play/pause intent.
+let gameplayAudible=false;
+export function resumeAudio(){
+  gameplayAudible=true;
+  const c=A.ctx;
+  if(c&&c.state!=='running')c.resume().then(()=>{
+    if(c===A.ctx&&!gameplayAudible)suspendAudio();
+  }).catch(()=>{});
+}
+export function suspendAudio(){
+  gameplayAudible=false;
+  const c=A.ctx;
+  if(c&&c.state==='running')c.suspend().then(()=>{
+    if(c===A.ctx&&gameplayAudible)resumeAudio();
+  }).catch(()=>{});
+}
 
 function panner(pos, ref = 5, roll = 1) {
   const p = A.ctx.createPanner();
@@ -321,7 +337,7 @@ function initMusic() {
     const g = gain(0.09); o.connect(g); g.connect(f1); g.connect(f2); o.start(); M.choirOsc.push({ o, v });
   }
   M.noise = A.b.lp_noise;
-  setInterval(schedule, 25);
+  M.timer=setInterval(schedule,25);
 }
 
 // ---------- recorded music cues (sliced from the delivered track); falls back to procedural music
@@ -331,6 +347,25 @@ const CUEMAP = { intro: ['M_CHASE'], fight: ['M_TRAIN'], turret: ['M_TURRET'], b
   p5calm: ['M5_AWAKE', 'M_INTRO'], p5defend: ['M5_DEFEND', 'M_TRAIN'], p5jugg: ['M5_JUGG', 'M_TURRET'], p5loss: ['M5_LOSS'], p5final: ['M5_FINAL', 'M_BRIDGE'], p6end: ['M6_END', 'M_END'], credits: ['END_CREDITS'], p1dark: ['M5_AWAKE', 'M_INTRO'], p1fight: ['M1_BUILD', 'M5_DEFEND'], p2ride: ['M5_AWAKE', 'M_INTRO'], p2fight: ['M5_JUGG', 'M_TURRET'] };
 const ONCE = new Set(['M_END', 'M5_LOSS', 'M6_END', 'END_CREDITS']);
 let cue = null;
+const tails = new Set();
+
+// The title uses a separate, lightweight context. Do not let a suspended
+// gameplay cue or an old crossfade bleed into the next chapter.
+export function parkScore(){
+  musicMode('off');
+  if(!A.on)return;
+  for(const c of tails)c.stop();
+  const t=A.ctx.currentTime;
+  for(const node of Object.values(M.layers)){
+    node.gain.cancelScheduledValues(t);node.gain.setValueAtTime(0,t);
+  }
+}
+export function enterScore(delay){
+  if(!A.on||!delay)return;
+  const p=A.scoreGate.gain,t=A.ctx.currentTime;
+  p.cancelScheduledValues(t);p.setValueAtTime(0,t);
+  p.setValueAtTime(0,t+delay);p.linearRampToValueAtTime(1,t+delay+.24);
+}
 // Recorded gunshots (CC0, The Free Firearm Sound Library, Still North Media / Ben Jaszczak): single shots cut from
 // the 'Prepared SFX' takes (tools/slice_sfx.py). They replace the synthetic close/far layers per weapon class once decoded;
 // the procedural mechanism clicks and the room/valley tails stay on top. Leading silence (encoder priming) is trimmed.
@@ -395,6 +430,12 @@ export async function loadMusic(map) {
     } catch (e) { console.warn('music decode failed', id); }
   }));
   A.musicReady=true;
+  if(n&&M.timer!=null){
+    // The recorded score has taken over. Stop the silent fallback synth
+    // after its release tail instead of scheduling more notes every 25 ms.
+    clearInterval(M.timer);M.timer=null;
+    for(const {o} of [...M.padOsc,...M.choirOsc])o.stop(A.ctx.currentTime+1.5);
+  }
   if (n && M.mode && M.mode !== 'off') { const m = M.mode; M.mode = ''; musicMode(m); }
   return n;
 }
@@ -408,7 +449,11 @@ export function seekEpilogue(offset){
 function playCue(id, fast, offset=0) {
   if (!offset && cue && cue.id === id && !cue.ended) return;
   const ctx = A.ctx, t = ctx.currentTime;
-  if (cue) { const c = cue; c.g.gain.cancelScheduledValues(t); c.g.gain.setTargetAtTime(0, t, fast ? 0.05 : 0.6); setTimeout(() => c.stop(), 4000); }
+  if (cue) {
+    const c=cue;
+    c.g.gain.cancelScheduledValues(t);c.g.gain.setTargetAtTime(0,t,fast?.05:.6);
+    tails.add(c);c.timer=setTimeout(()=>c.stop(),4000);
+  }
   cue = null; A.scoreName=id;
   const buf = id && A.cues[id]; if (!buf) return;
   const g = gain(0, A.musicCue); g.gain.setTargetAtTime(1, t, ONCE.has(id) ? 0.2 : 0.5);
@@ -423,7 +468,7 @@ function playCue(id, fast, offset=0) {
   };
   sched();
   const iv = once ? 0 : setInterval(sched, 250);
-  cue = { id, g, stop() { clearInterval(iv); for (const s of srcs) { try { s.stop(); } catch {} } g.disconnect(); } };
+  cue = { id, g, stop() { tails.delete(this); clearTimeout(this.timer); clearInterval(iv); for (const s of srcs) { try { s.stop(); } catch {} } g.disconnect(); } };
   if(once) {
     const active=cue;
     srcs[0].onended=()=>{active.ended=true;g.disconnect();};

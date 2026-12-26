@@ -193,7 +193,7 @@ export class Sled {
             if (fired === null) this.burst = 0;
             else { this.burst--; this.fireT = 0.13; g.recoil = 1; }
             if (this.burst === 0) { releaseToken(this); this.fireT = rr(1.4, 2.8); }
-          } else if (requestToken(this)) { this.burst = 4 + (Math.random() * 4 | 0); this.fireT = 0.4; if (!this.called && G.bark) { this.called = true; G.bark(Math.random() < 0.6 ? 'RU_01' : 'RU_04', this.pos); } }
+          } else if (requestToken(this)) { this.burst = 4 + (Math.random() * 4 | 0); this.fireT = 0.4; if (!this.called && G.bark) { this.called = true; G.bark(Math.random() < 0.6 ? 'RU_01' : 'RU_04', g.pos); } }
           else this.fireT = 0.5;
         }
       } else if (this.burst > 0 || this.hasTok) {

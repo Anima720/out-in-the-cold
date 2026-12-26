@@ -9,6 +9,7 @@ const charcoal = 0x24282a, tape = 0xc0ccb6, nickel = 0x888276;
 const dye = [
   { shell: 0x29677a, shade: 0x174451, lining: 0x28343c, hat: 0x977144, trim: 0x839290 },
   { shell: 0xc55727, shade: 0x8f3922, lining: 0x51322b, hat: 0xc47336, trim: 0xebc17e },
+  { shell: 0xb12a31, shade: 0x23354a, lining: 0x192a3b, hat: 0x213349, trim: 0xe0e9cd },
 ];
 
 // Interpolate the width, depth and centre of the section at an arbitrary height.
@@ -24,7 +25,7 @@ function columns(lo, hi, step) {
   return [...a, hi];
 }
 
-function coat(b, c, operator) {
+function coat(b, c, operator, rescuer) {
   const outline = [
     [.759, .185, .138], [.767, .215, .153], [.789, .224, .166], [.806, .218, .163],
     [.884, .212, .158], [.96, .2, .152], [1.017, .197, .146], [1.055, .187, .139],
@@ -54,6 +55,11 @@ function coat(b, c, operator) {
   band(1.026, 1.071, 'coat', charcoal, .009);
   band(1.09, 1.137, 'coat', c.shade, .004);
   band(1.097, 1.13, 'coat:tape', tape, .006);
+  if (rescuer) {
+    band(.812,.854,'coat',c.lining,.004);
+    band(.819,.844,'coat:tape',c.trim,.007);
+    band(1.425,1.44,'coat:tape',c.trim,.009);
+  }
   const buckle = (x, y, z, width, height) => {
     b.boxC(x, y, z, width, height, .014, 'coat:steel', nickel);
     b.boxC(x, y, z + .008, width - .011, height - .01, .006, 'coat:rubber', charcoal);
@@ -96,8 +102,8 @@ function coat(b, c, operator) {
   b.boxC(.005, 1.348, .181, .012, .043, .006, 'coat', charcoal, 0, 0, .21);
   const z = operator ? .174 : .178;
   b.boxC(-.072, 1.341, z, .129, .046, .015, 'coat', charcoal, 0, -.29, 0, .003);
-  badge(b, 'coat', operator ? 0 : 1, -.075, 1.341, z + .0099, .121, -.29);
-  if (operator) {
+  badge(b, 'coat', rescuer ? 3 : operator ? 0 : 1, -.075, 1.341, z + .0099, .121, -.29);
+  if (operator || rescuer) {
     // Shoulder microphone, coiled lead to the radio on her belt.
     b.boxC(.113, 1.356, .16, .068, .093, .038, 'coat:rubber', charcoal, .15, .47, -.13, .007);
     for (let i = 0; i < 5; i++) b.boxC(.121, 1.329 + .009 * i, .177 + i * .001, .045, .004, .004, 'coat:steel', 0x655e54, 0, .47, -.13);
@@ -266,13 +272,46 @@ function helmet(b, c, operator) {
   }
 }
 
+// A knitted watch cap with a folded band and the six-spoked rescue
+// insignia. The ear pads and earpiece leave the mouth unobstructed.
+function driverCap(b,c) {
+  const rows = [[1.703,.1,.122],[1.718,.108,.131],[1.735,.107,.13],
+    [1.763,.108,.128],[1.792,.102,.118],[1.816,.091,.1],
+    [1.839,.063,.072],[1.852,.037,.044],[1.856,.001,.001]];
+  const weave = ([y,w,d],a) => {
+    const rib = .0011 * cos(22*a), edge = .014*cos(a) + .005*sin(a);
+    return [(w+rib)*sin(a),y+edge*(1-smooth((y-1.74)/.085)),
+      .005+(d+rib)*cos(a)-.011*smooth((y-1.77)/.07),.88+rib*104];
+  };
+  rings(b,'head',48,rows,c.hat,weave);
+  rings(b,'head',48,[[1.7,.099,.12],[1.703,.112,.134],[1.711,.115,.137],
+    [1.743,.115,.137],[1.752,.111,.132],[1.754,.105,.127]],c.shade,weave);
+  rings(b,'head',48,[[1.722,.116,.139],[1.739,.116,.139]],c.shell,weave);
+  for (const s of [-1,1]) {
+    b.sphere(.095*s,1.664,.007,.056,'head',c.hat,.39,1.12,.84,15);
+    b.sphere(.108*s,1.659,.009,.039,'head:rubber',charcoal,.37,1,.9,13);
+    cord(b,'head',[[.108*s,1.713,.045],[.106*s,1.69,.056],[.097*s,1.649,.051],[.085*s,1.623,.029]],.006,c.lining,13,5);
+  }
+  b.cyl(0,1.745,.147,.024,.024,.008,'head',c.lining,H,0,0,20);
+  b.cyl(0,1.745,.152,.021,.021,.003,'head:tape',c.trim,H,0,0,20);
+  // Six non-overlapping arms leave no coplanar faces on the badge.
+  for (let j=0;j<6;j++) {
+    const a=j*Math.PI/3;
+    b.boxC(.0113*sin(a),1.745+.0113*cos(a),.155,.006,.011,.003,
+      'head',0x1b507b,0,0,-a,.0006);
+  }
+  b.cyl(0,1.745,.155,.006,.006,.0033,'head',0x1b507b,H,0,0,12);
+}
+
 const cache = new Map();
-export function rescueGear(model, operator) {
-  if (cache.has(operator)) return cache.get(operator);
-  const b = new KitBuilder(), c = dye[+operator];
-  coat(b, c, operator); hood(b, c);
+export function rescueGear(model, operator, rescuer=false) {
+  const key=rescuer ? 2 : +operator;
+  if (cache.has(key)) return cache.get(key);
+  const b = new KitBuilder(), c = dye[key];
+  coat(b, c, operator, rescuer); hood(b, c);
   for (const s of [-1, 1]) sleeves(b, c, model, s);
-  hair(b, operator); helmet(b, c, operator);
-  const g = sew(b, model); cache.set(operator, g);
+  hair(b, operator);
+  if (rescuer) driverCap(b,c); else helmet(b, c, operator);
+  const g = sew(b, model); cache.set(key, g);
   return g;
 }

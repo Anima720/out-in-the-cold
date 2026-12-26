@@ -14,10 +14,13 @@ const road=[[-2.96,-4.3],[-2.95,-12.4],[-2.98,-15.3],[-3.26,-21.1],[-1,-26.3],[.
 const window17=V3(-6.88,1.63,-5.13);
 const shaft=V3(9.29,.63,-17.7);
 export function startYard(n,step,set) {
-  n.driverVoice=L.truck;
   n.clock='06:38';
   n.anya=worker('ANYA',-10,-6.74);
   n.kolya=worker('KOLYA',9.29,-17.71);
+  // Stand in front of the open right door, clear of all three treads,
+  // both escort destinations and the approach to the rear radio.
+  n.driver=worker('RESCUER',L.truck.x+1.39,L.truck.z+.28);
+  n.arrived=false;
   n.power=step!=='power';n.open=n.power&&step!=='knock';
   n.anya.h.hidden=!n.open;n.kolya.h.hidden=true;
   n.turn=n.reel=n.knocks=0;
@@ -55,7 +58,7 @@ function beginKnocks(n){
   objective('knock','听三声敲击，找左侧绿房子，再用扳手回敲',L.door,'信号房');
 }
 function found(n,retry=false){
-  n.open=true;n.power=true;n.met=retry;n.clock='06:49';
+  n.open=true;n.power=true;n.met=retry;n.clock='06:49';n.choiceTip=false;
   const a=n.anya;
   a.h.hidden=false;a.h.crouchT=0;
   hush();
@@ -67,7 +70,7 @@ function found(n,retry=false){
       'N_Y09',
       'N_Y10',
       'N_Y11',
-      'N_Y12');
+      'N_Y12','N_Y29');
   }else talk('N_Y13');
   remember('choice');
   objective('choice','到安雅身边，听她讲清井下的情况',L.door,'安雅');
@@ -152,13 +155,11 @@ export function yardStep(n,dt){
     case 'choice':{
       if(n.elapsed>.62&&!n.met){walk(n.anya,[[-10,-5.51],[-10,-4.91]],1.33);n.met=true;}
       const at=near(L.door,3.73);
-      if(!at||!n.met)break;
-      if(n.lines.length||n.subtitle>1.54){
-        prompt('按 <kbd>空格</kbd> 下一句');
-        if(hit('Space'))n.subtitle=0;
-        break;
-      }
-      prompt('按 <kbd>F</kbd> 和安雅商量救援方案');
+      // The projected marker belongs to navigation, not to Anya's face.
+      if(at&&HUD.mk)HUD.setMarker(null);
+      if(!at&&!HUD.mk)HUD.setMarker(n.goal,n.label);
+      if(!at||!n.met||n.lines.length||n.speaking){prompt();break;}
+      prompt('<kbd>F</kbd> 和安雅商量救援方案');
       if(hit('KeyF')){
         hush();n.clock='06:54';panel('choice');
         objective('decide',null);
@@ -210,21 +211,24 @@ export function yardStep(n,dt){
       }break;
     }
     case 'radioVan':{
-      if(!near(L.truck,4.2)){prompt();dial();break;}
+      n.tuning=near(L.truck,4.2);
+      if(!n.tuning){hold(dt,false,'KeyF',1.41);prompt();dial();break;}
       const delta=(key('ArrowRight')-key('ArrowLeft'));
       n.freq=clamp(n.freq+delta*27*dt,0,100);
       const s=1-smooth((Math.abs(n.freq-81)-1.91)/21),ok=Math.abs(n.freq-81)<=3.1;
       dial(`救援频道　${String(Math.round(n.freq)).padStart(2,'0')}　 /　 81`,
         ok?'南井已应答　·　按住 <kbd>F</kbd> 报告科利亚的位置':'<kbd>←</kbd> <kbd>→</kbd> 调谐　·　对准 81',s);
       if(hold(dt,ok,'KeyF',1.41)){
-        n.clock='07:18';objective('accepted','南井救援队正在确认位置',L.truck,'车载电台');
-        hush();talk('N_Y25',
+        n.tuning=false;n.clock='07:18';objective('accepted','南井救援队正在确认位置',L.truck,'车载电台');
+        // A quick tune can beat Anya's spoken directions. Keep the last
+        // line and let her call over the radio as soon as she finishes it.
+        talk('N_Y25',
           'N_Y26');
       }break;
     }
     case 'accepted':
       if(hit('Space'))hush();
-      else if(n.elapsed<7.5)break;
+      else if(n.elapsed<7.5||n.speaking||n.lines.length)break;
       transition('vigil','07:24　/　北门','窗前的灯','救援车拐上山路。安雅一直守在后窗，直到再也看不见信号房的灯。','ridge1');
       break;
   }

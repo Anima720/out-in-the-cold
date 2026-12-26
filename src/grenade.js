@@ -1,6 +1,7 @@
 import { G, THREE, rr, clamp } from './core.js';
 import { Builder } from './geom.js';
 import { M } from './mats.js';
+import { fragShell } from './frag-model.js';
 import { rayProjectile, groundY, inGorge, rayGround } from './physics.js';
 import { play } from './audio.js';
 import { explodeAt } from './vehicles.js';
@@ -11,14 +12,8 @@ import { J } from './humans.js';
 export const NADES = [];
 let GEO = null;
 function geo() {
-  if (GEO) return GEO;
-  const b = new Builder();
-  b.sphere(0, 0, 0, 0.032, 'pOlive', 0xffffff, 1, 1.18, 1, 12);
-  b.cyl(0, 0.042, 0, 0.01, 0.01, 0.02, 'gunW', 0xffffff, 0, 0, 0, 10);
-  b.boxC(0.013, 0.03, 0, 0.006, 0.05, 0.012, 'gunW', 0xffffff, 0, 0, 0.25, 0.002);
-  const m = {}; GEO = { list: [] };
-  for (const [k, list] of b.parts) GEO.list.push([b.geometry(k), M[k]]);
-  return GEO;
+  // Same shell as the held model, without its two animated props.
+  return GEO ??= { list: [fragShell()] };
 }
 
 export function throwNade(pos, vel, owner) {
@@ -31,11 +26,13 @@ export function throwNade(pos, vel, owner) {
 }
 
 const _d = new THREE.Vector3(), _n = new THREE.Vector3();
-export function updateNades(dt) {
-  if (GL.length) updateGL(dt);
+export function updateNades(frameDt) {
+  if (GL.length) updateGL(frameDt);
   for (let i = NADES.length - 1; i >= 0; i--) {
     const n = NADES[i];
-    n.fuse -= dt;
+    const dt=Math.min(frameDt,n.flightStart??frameDt);
+    n.fuse-=n.fresh?dt:frameDt;
+    if(n.flightStart!=null){n.flightStart=null;n.fresh=false;}
     if (n.anchor) {
       if (n.held || !n.rest || !n.anchor.owner.collider) { n.anchor=null; n.rest=false; }
       else n.pos.copy(n.anchor.local).applyMatrix4(n.anchor.node.matrixWorld);
@@ -61,7 +58,7 @@ export function updateNades(dt) {
           n.pos.addScaledVector(_d, Math.max(0, hit.t - (hit.mobile ? .0002 : .035)));
           const body=hit.mobile?.collider;
           _n.setScalar(0);
-          if (body && body.frame===G.frame && dt>0) _n.copy(body.motion).divideScalar(dt);
+          if (body && body.frame===G.frame && frameDt>0) _n.copy(body.motion).divideScalar(frameDt);
           n.vel.sub(_n);
           const vn = n.vel.dot(hit.normal);
           n.vel.addScaledVector(hit.normal, -vn * 1.38); // restitution ~0.38

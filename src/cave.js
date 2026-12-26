@@ -929,7 +929,7 @@ function updateSurface(dt) {
       C.refill = true;
       HUD.setMarker(CV.rpgPos.clone().setY(1.2), 'RPG');
     }
-    if ((WP.launch !== 'rpg' || empty) && Math.hypot(P.pos.x - CV.rpgPos.x, P.pos.z - CV.rpgPos.z) < 1.3) {
+    if (WP.throwT < 0 && (WP.launch !== 'rpg' || empty) && Math.hypot(P.pos.x - CV.rpgPos.x, P.pos.z - CV.rpgPos.z) < 1.3) {
       prompt = empty ? '按 <kbd>F</kbd> 补充火箭弹' : '按 <kbd>F</kbd> 拿取 РПГ-7';
       if (hit('KeyF')) {
         giveWeapon('rpg', 1, 4); C.refill = false;

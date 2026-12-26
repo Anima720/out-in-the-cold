@@ -23,7 +23,7 @@ const pages=[
   [10,'span','DELTA FORCE　 /　METAL','金属小队',['睡魔　　Metal 0-1','特拉克　Metal 0-2','格林奇　Metal 0-3']],
   [20,'gulf','THREE MONTHS LATER','迪拜',['约翰·普莱斯　上尉','尤里']],
   [29.8,'flight','SIBERIA　 /　AFTERMATH','断桥当夜',['尼科莱　搜救飞行员','克拉辛　俄军高级将领']],
-  [39.5,'vigil','THE KEEPER　 /　14','留灯人',['维克托　夜班长','安雅　　信号工','科利亚　泵站检修工']],
+  [39.5,'vigil','THE KEEPER　 /　14','留灯人',['维克托　机电维修班长','安雅　　信号检修工','科利亚　泵站检修工']],
   [50.1,'desk','STORY　 /　LEVEL DESIGN','Anima720',['出品　·　剧本　·　关卡构思']],
   [60.4,'relay','CODE　 /　ART　 /　SOUND','制作',['程序、模型、特效和声音　　Claude · Anthropic','支线、场景、动作和渲染　　Codex · OpenAI','尾声与支线静帧　　OpenAI 图像生成']],
   [71,'span','SCORE　 /　FIELD RECORDINGS','音乐与声音',['Beneath the White Sky　　Gemini','矿区电报与救援动机　　OpenAI','枪械与环境实录　　CC0']],

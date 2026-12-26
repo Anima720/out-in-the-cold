@@ -24,7 +24,7 @@ import { startYard,yardStep } from './north-yard.js';
 import { startGallery,galleryStep } from './north-gallery.js';
 import { startSummit,summitStep } from './north-summit.js';
 import { dialogue, hush, panel, prompt, remember, transition } from './north-action.js';
-import { startShift,clearShift,slide,dial,updateShift } from './north-ui.js';
+import { startShift,clearShift,slide,dial,updateShift, scrollJournal } from './north-ui.js';
 import { leaveWork } from './north-tools.js';
 import { countSignals } from './signals.js';
 import { setStill } from './reel.js';
@@ -114,7 +114,7 @@ function releaseArea(n,carry=false){
   areas[n.zone].hide();n.zone='';
   clearHumans();clearFX();G.boxes.length=0;
   setIndoor([]);IN.u.uSnowCov.value=0;leaveWork();
-  n.anya=n.kolya=null;
+  n.anya=n.kolya=n.driver=null;
   n.shot=null;n.jumpers=null;n.transition=null;n.panel='';n.vision=0;
   HUD.root.classList.remove('letterbox');
   slide();dial();if(!carry)hush();
@@ -123,6 +123,7 @@ function enter(step,carry=false){
   const n=run;
   releaseArea(n,carry);
   const [zone,pos,yaw]=spawn(step),part=areas[zone];
+  n.signed=zone!=='rail';
   n.zone=zone;n.location=part.title;n.strike=n.flash=n.pulse=n.tones=0;
   n.move=1;n.light=true;n.rattle=0;n.using=false;n.key=null;n.hold=0;
   n.lampLeft=false;n.pitch=0;
@@ -174,6 +175,7 @@ export function startNorth(step=read('northStep')||'start'){
 function updateNorth(dt){
   const n=run;if(!n||!P.alive)return;
   if(n.panel==='book'){
+    if(key('ArrowUp')||key('ArrowDown'))scrollJournal((key('ArrowDown')?1:-1)*dt*420);
     if(!key('Tab')){
       panel();HUD.objective(n.task);HUD.setMarker(n.goal,n.label);
     }
@@ -194,13 +196,22 @@ function updateNorth(dt){
     }
     return;
   }
+  // This runs before player movement. Consume a conversation press here,
+  // even on the final syllable, so the same press cannot jump or mantle.
+  if(n.phase==='choice'&&(n.speaking||n.lines.length)&&hit('Space')){
+    input.pressed.delete('Space');
+    if(n.speaking)n.subtitle=0;
+  }
   if(!n.panel)dialogue(dt);
+  else if(n.speaking)n.subtitle=Math.max(0,n.subtitle-dt);
   n.strike=Math.max(0,n.strike-dt);n.pulse=Math.max(0,n.pulse-dt);n.flash=n.pulse>0;
   if(input.lmbPressed&&P.enabled&&!n.lampLeft&&n.phase!=='signal'){
     n.light=!n.light;play('ui',{vol:.21,rate:n.light?1.09:.84});
   }
-  const part=areas[n.zone];
+  const part=areas[n.zone],locked=!P.enabled;
   part.step(n,dt);
+  // A film, panel or the third knock can hand control back on this frame.
+  if(locked||n.phase==='choice'&&n.lines.length)input.pressed.delete('Space');
   if(n.transition)return;
   part.animate(dt,n);updateShift(n);
 }

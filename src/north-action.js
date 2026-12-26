@@ -7,7 +7,7 @@ import { play, playVO, A } from './audio.js';
 import { NORTH_LINES } from './north-script.js';
 import { key, clearInput } from './input.js';
 import { save } from './preferences.js';
-import { dial, readPage, slide } from './north-ui.js';
+import { dial, readPage, slide, labelLine } from './north-ui.js';
 
 export const dist=p=>Math.hypot(P.pos.x-p.x,P.pos.z-p.z);
 export const near=(p,r=2.25)=>dist(p)<=r&&Math.abs(P.pos.y+1-p.y)<1.8;
@@ -19,10 +19,13 @@ export function talk(...lines){
   }
   G.north.lines.push(...lines);
 }
-function emitter(n,who){
+function emitter(n,who,radio){
   if(who==='安雅')return n.anya?.h;
   if(who==='科利亚')return n.zone==='pump'?n.lockerVoice:n.kolya?.h;
-  if(who==='司机')return n.driverVoice;
+  if(who==='司机'&&!radio&&n.zone==='yard'&&n.driver){
+    n.driver.speakingTime=0;
+    return n.driver.h;
+  }
   return null;
 }
 export function hush(){
@@ -36,11 +39,11 @@ export function dialogue(dt) {
   if(n.speaking)A.stopVoice?.();
   if(!cue){if(n.speaking)HUD.say(null);n.speaking=false;return;}
   const [who,,words,radio]=NORTH_LINES[cue];
-  HUD.say(who,words,radio);
+  HUD.say(who,words,radio);labelLine(n,who);
   n.history.push([who,words,radio]);if(n.history.length>40)n.history.shift();
   n.speaking=true;
   // Over a travel still there is no listener walking through the old room.
-  const length=playVO(cue,radio,n.transition?null:emitter(n,who));
+  const length=playVO(cue,radio,n.transition?null:emitter(n,who,radio));
   G.onLine?.(cue);
   n.subtitle=Math.max(length+.2,clamp(1.03+[...words].length*.115,2.3,5.7));
 }

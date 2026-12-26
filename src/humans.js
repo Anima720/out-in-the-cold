@@ -2,10 +2,12 @@ import { G, THREE, clamp, damp, lerp, smooth, fwdYaw, rightYaw, yawOf, angDiff, 
 import { triUV, mat4, rbox } from './geom.js';
 import { TX } from './mats.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { beginLoose, updateLoose, loosePose } from './loose-arms.js';
+import { initContacts, queueContact, finishContacts } from './loose-shadow.js';
 import { nearParts, resolveJoint } from './mobile-collision.js';
 import { raySegment, raySphere, groundY } from './physics.js';
-import { initAvatars, makeAvatar, avMotion } from './avatars.js';
-import { armMaterial, carriedArms } from './carried-arms.js';
+import { initAvatars, makeAvatar, avMotion, poseFace } from './avatars.js';
+import { armMaterial, carriedArms, carry, weaponFit } from './carried-arms.js';
 
 // joints
 const NEARJ = [0, 1, 2, 3, 4, 5, 6]; // head, neck, pelvis, shoulders, elbows
@@ -279,17 +281,18 @@ function fallbackBody(f) {
 
 export function initHumans() {
   initAvatars();
+  initContacts();
   for (const [name, cap] of [['ru', 72], ['us', 4], ['jg', 3], ['kr', 2]]) {
     const f = HR.f[name] = { name, cap, meshes: {}, weapons: [], body: [], list: [],
       free: Array.from({ length: cap }, (_, i) => cap - 1 - i), used: new Set() };
     addParts(f, carriedArms(name), armMaterial(), true);
   }
 }
-// third-person gun per h.gunKind: instanced part, length W0 -> muzzle (W1), trigger / support hand positions along the gun
-const GPART = { rifle: 'rifle', smg: 'g_smg', shotgun: 'g_shotgun', pkm: 'g_pkm', rpg: 'g_rpg', dmr: 'g_dmr' };
+// W0 to muzzle (W1). Grip positions follow the receiver and attachments
+// in arm-bounds.js, independently of the reach used by the combat rig.
 export const GK = {
-  rifle: { len: 0.85, g1: 0.24, g2: 0.5, up: 0 }, smg: { len: 0.63, g1: 0.22, g2: 0.4, up: 0 }, shotgun: { len: 0.97, g1: 0.26, g2: 0.55, up: 0 },
-  pkm: { len: 1.13, g1: 0.26, g2: 0.6, up: 0 }, rpg: { len: 1.0, g1: 0.12, g2: 0.32, up: 0.07 }, dmr: { len: 1.17, g1: 0.26, g2: 0.6, up: 0 },
+  rifle: {len:.85, up:0}, smg: {len:.63, up:0}, shotgun: {len:.97, up:0},
+  pkm: {len:1.13, up:0}, rpg: {len:1, up:.07}, dmr: {len:1.17, up:0},
 };
 
 function allocSlot(fname) {
@@ -460,8 +463,9 @@ export class Human {
       j[J.W0].copy(j[J.Ne]).addScaledVector(tf, 0.18).addScaledVector(tr, -0.1);
       j[J.W1].copy(j[J.W0]).addScaledVector(UP, -0.3).addScaledVector(tr, 0.4);
     } else {
-      _g1.copy(_s0).addScaledVector(_dir, gk.g1).addScaledVector(_wu, -0.075);
-      _g2.copy(_s0).addScaledVector(_dir, gk.g2).addScaledVector(_wu, -0.045);
+      const fit=this.carryFit=weaponFit(this);
+      _g1.copy(_s0).addScaledVector(_dir,fit.grip).addScaledVector(_wu,-fit.gripDrop);
+      _g2.copy(_s0).addScaledVector(_dir,fit.lead).addScaledVector(_wu,-fit.leadDrop);
       if (mk > 0 && this.meleeKind === 'knife') { // keep the fist outside the face; thrust straight into the chest
         _g2.lerp(_t1.copy(_s0).addScaledVector(_dir, 0.3), mk);
         _t1.copy(j[J.Ne]).addScaledVector(tr, lerp(0.34, 0.1, ms)).addScaledVector(UP, lerp(0.02, -0.13 + Math.min(0, _a.y) * 0.2, ms)).addScaledVector(tf, lerp(-0.06, 0.53, ms));
@@ -601,6 +605,7 @@ export class Human {
       this.av.mesh.visible = true;
       if (this.av.detail) this.av.detail.visible = !G.camera || G.camera.position.distanceToSquared(j[J.P]) < 31 * 31;
       if (!this.av.posed) this.av.set(j, this.headFwd);
+      poseFace(this.av,this);
       this.av.posed = false;
     }
     else {
@@ -616,12 +621,16 @@ export class Human {
     _fw.subVectors(j[J.KL], j[J.AL]); pr('foot', 0, j[J.AL], j[J.TL], _fw);
     _fw.subVectors(j[J.KR], j[J.AR]); pr('foot', 1, j[J.AR], j[J.TR], _fw);
     }
-    // primary gun (by gunKind; a downed man's primary lies beside him at dropM) + sidearm + knife
-    const gp = this.gunKind && M[GPART[this.gunKind]] ? GPART[this.gunKind] : 'rifle';
-    const dropped = this.sidearm && this.dropM, showP = !this.noWeapon && !this.weaponGone && (!this.sidearm || dropped);
-    if (showP) M[gp].setMatrixAt(M[gp].count++, dropped ? this.dropM : segMatrix(j[J.W0], j[J.W1], rag ? UP : this.weaponUp));
-    if (M.pistol && this.sidearm && !this.noWeapon && (!this.weaponGone || this.dropM))
-      M.pistol.setMatrixAt(M.pistol.count++, segMatrix(j[J.W0], j[J.W1], rag ? UP : this.weaponUp));
+    const dropped=this.sidearm&&this.dropM;
+    if ((!this.noWeapon||this.loosePrimary) && !this.weaponGone && (!this.sidearm||dropped)) {
+      const held=dropped||segMatrix(j[J.W0],j[J.W1],rag?UP:this.weaponUp);
+      carry(f,this,false,loosePose(this,false,held));
+      queueContact(this.loosePrimary);
+    }
+    if(this.sidearm&&(!this.noWeapon||this.loosePistol)&&(!this.weaponGone||this.dropM)) {
+      carry(f,this,true,loosePose(this,true,segMatrix(j[J.W0],j[J.W1],rag?UP:this.weaponUp)));
+      queueContact(this.loosePistol);
+    }
     if (M.knife && this.meleeT >= 0 && this.meleeKind === 'knife' && !rag) {
       _fw.subVectors(j[J.HR], j[J.ER]).normalize().lerp(this.aim, smooth((this.meleeT - MW) / (MS - MW))).normalize();
       _t1.copy(j[J.HR]).addScaledVector(_fw, .05); _x.copy(_t1).add(_fw);
@@ -691,13 +700,9 @@ export class Human {
   goDown(dir) {
     this.downed = true; this.hp = 14; this.meleeT = -1; this.sidearm = 1; this.aimT = 0; this.aimTarget = 0; this.crouchT = 0; this.vel.set(0, 0, 0); this.grips = null;
     if (dir && Math.abs(dir.x) + Math.abs(dir.z) > 1e-3) _f.set(-dir.x, 0, -dir.z).normalize(); else _f.copy(this.bodyFwd).setY(0).normalize();
-    const yaw = this.downYaw ?? yawOf(_f), r = rightYaw(yaw, _r), gl = (GK[this.gunKind] || GK.rifle).len;
-    fwdYaw(yaw, _f);
+    const yaw = this.downYaw ?? yawOf(_f);
     this.down = { t: 0, yaw, die: -1, from: null, cw: 0, cph: 0, bend: Math.random() };
-    _p.copy(this.pos).addScaledVector(r, 0.45).addScaledVector(_f, -0.05).setY(this.pos.y + 0.06);
-    _n.copy(_f).multiplyScalar(0.95).addScaledVector(r, 0.3).normalize();
-    _t1.copy(_p).addScaledVector(_n, gl);
-    this.dropM = segMatrix(_p, _t1, r, new THREE.Matrix4());
+    beginLoose(this, false, segMatrix(this.j[J.W0], this.j[J.W1], this.weaponUp), dir, 3);
   }
   poseDowned(dt) {
     const d = this.down, j = this.j;
@@ -760,6 +765,7 @@ export class Human {
   die(dir, joint = J.P, force = 5, part = 'torso') {
     if (!this.alive) return;
     this.alive = false; this.deadT = 0;
+    beginLoose(this, !!this.sidearm, segMatrix(this.j[J.W0], this.j[J.W1], this.weaponUp), dir, force);
     this.rag = new Ragdoll(this, dir, joint, force);
     if (this.onDeath) this.onDeath(part);
     if (G.onCorpse) G.onCorpse(this);
@@ -775,6 +781,7 @@ export class Human {
       this.rag.step(dt);
       if (this.deadT > 2 && (this.j[J.P].z > 260 || this.j[J.P].y < -60)) { this.remove(); return; }
     }
+    if (this.loosePrimary || this.loosePistol) updateLoose(this, dt);
   }
 }
 
@@ -908,6 +915,7 @@ export function updateHumans(dt) {
   const factions = Object.values(HR.f);
   for (const f of factions) for (const im of f.weapons) im.count = 0;
   for (const h of G.humans) h.render();
+  finishContacts();
   for (const f of factions) {
     for (const im of f.body) {
       const a = im.instanceMatrix.array;
@@ -929,5 +937,6 @@ export function clearHumans() {
   for (const h of [...G.humans]) h.remove();
   for (const f of Object.values(HR.f)) for (const im of f.list) { im.count = 0; im.visible = false; }
   G.humans.length = 0;
+  finishContacts();
 }
 if (typeof window !== 'undefined') window.__Human = Human; // test hook (lineup shots)

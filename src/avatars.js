@@ -1,3 +1,5 @@
+import { prepareSoldierFace, poseSoldierFace } from './soldier-face.js';
+import { speechPose } from './articulation.js';
 // Skinned soldier avatars (Microsoft Rocketbox library, MIT; built by tools/make_avatars.py) driven by the procedural
 // 19-joint skeleton in humans.js. Nothing here animates on its own: every frame each of the 20 bones is placed from a
 // pair of joints (a "driver" segment) and a facing reference, relative to where that segment sat in the model's bind
@@ -36,6 +38,7 @@ PAL.yu = { c: [[0.045, 0.05, 0.045], [0.11, 0.12, 0.105], [0.235, 0.245, 0.215]]
 const LOOK = {
   ANYA: { crew: true, operator: true, bulk: .92 },
   KOLYA: { crew: true, operator: false },
+  RESCUER: { crew: true, operator: false, rescuer: true, bulk: 1.045 },
   TRUCK: { bulk: 1.08, acc: 'gaiter' },
   GRINCH: { pal: 'gr', acc: 'shemagh' },
   PRICE: { pal: 'pr', acc: 'beanie', squash: [1.688, 0.122] },
@@ -184,7 +187,7 @@ export function makeAvatar(variant, fac, name) {
   const bones = model.inv.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; });
   const sk = new THREE.Skeleton(bones, model.inv);
   const mesh = lk.crew
-    ? new THREE.SkinnedMesh(workLayer(model, lk.operator), AV.mats[name] ||= workerMaterial(model, lk.operator))
+    ? new THREE.SkinnedMesh(workLayer(model, lk.operator), AV.mats[name] ||= workerMaterial(model, lk.operator, lk.rescuer))
     : new THREE.SkinnedMesh(model.g, material(model, lk.pal || fac));
   mesh.bind(sk, new THREE.Matrix4());
   mesh.castShadow = true; mesh.receiveShadow = true;
@@ -192,7 +195,7 @@ export function makeAvatar(variant, fac, name) {
   const limited = !lk.crew && !name && fac !== 'kr';
   let detail;
   if (fac !== 'kr') {
-    const g = lk.crew ? rescueGear(model, lk.operator) : soldierKit(model, lk.pal || fac, lk.acc);
+    const g = lk.crew ? rescueGear(model, lk.operator, lk.rescuer) : soldierKit(model, lk.pal || fac, lk.acc);
     const am = new THREE.SkinnedMesh(g, kitMaterial(limited));
     am.bind(sk, new THREE.Matrix4()); am.castShadow = !limited; am.receiveShadow = true;
     am.boundingSphere = mesh.boundingSphere; am.frustumCulled = true;
@@ -202,6 +205,8 @@ export function makeAvatar(variant, fac, name) {
   G.scene.add(mesh);
   const av = { mesh, bones, model, bulk: lk.bulk || BULK[model.name] || 1, posed: false, set: (j, hf) => pose(av, j, hf), dispose: () => { G.scene.remove(mesh); sk.dispose(); AV.live.delete(av); } };
   av.crew = lk.crew; av.operator = lk.operator; av.detail = detail;
+  av.rescuer = lk.rescuer;
+  prepareSoldierFace(av);
   AV.live.add(av);
   return av;
 }
@@ -387,7 +392,7 @@ function solve(av, h, dt, st) {
   const aimP = Math.asin(clamp(h.aim.y, -1, 1));
   // The mechanic is out of breath and favours one side until he regains his
   // footing. During the ladder climb the scripted hand contacts take priority.
-  const tired = av.crew && !av.operator ? (h.grips ? .24 : 1) : 0;
+  const tired = av.crew && !av.operator && !av.rescuer ? (h.grips ? .24 : 1) : 0;
   const labour = tired * (.185 + .038 * Math.sin(st.ti * 3.7) + mw * .054 * Math.sin(TAU * st.ph));
   const leanT = (h.aimT || 0) * (0.1 - aimP * 0.45) + 0.28 * st.crouchMv - (h.flinch || 0) * 0.15 - (h.recoil || 0) * 0.06 + labour + (seat?.lean || 0);
   st.lean += (leanT - st.lean) * (1 - Math.exp(-10 * dt));
@@ -457,9 +462,9 @@ function solve(av, h, dt, st) {
       _axis.subVectors(j[J.W1], j[J.W0]).normalize();
       _right.crossVectors(_axis, h.weaponUp).normalize();
       _eye.copy(m.off.eye).applyQuaternion(Qw[B.H]).add(P[B.H]).sub(j[J.W0]).sub(_dR);
-      const sight = h.sidearm ? .06 : h.faction === 'us' ? .084 : h.gunKind === 'dmr' ? .095 : .067;
+      const sight = h.sidearm ? .089 : h.carryFit?.sightY ?? .067;
       _dR.addScaledVector(h.weaponUp, clamp(_eye.dot(h.weaponUp) - sight, -.099, .153) * brace);
-      const offset = h.sidearm ? 0 : h.gunKind === 'rpg' ? .088 : .009;
+      const offset = h.sidearm ? 0 : h.gunKind === 'rpg' ? .06 : .009;
       _dR.addScaledVector(_right, clamp(_eye.dot(_right) + offset, -.117, .106) * brace);
       if (!h.sidearm) {
         // Long handguards and transitions to low ready can put the fore-end
@@ -489,7 +494,6 @@ function solve(av, h, dt, st) {
         // The game supplies a point inside the glove. Solve to the wrist, then
         // refine once using the hand's actual rotation and bind-space centre.
         if (!bars) _jT.addScaledVector(_right, sd ? .012 : -.008);
-        if (!bars && !sd && !h.sidearm) _jT.addScaledVector(h.weaponUp, h.gunKind === 'rpg' ? -.026 : .016);
         _contact.copy(_jT);
         _jT.addScaledVector(_v2.subVectors(_contact, P[S]).normalize(), -.053);
       }
@@ -532,6 +536,11 @@ function solve(av, h, dt, st) {
 
 // Called after Human.animate(): poses the skeleton from the clips (blending in from / out to the joint-driven pose
 // over a quarter second) and writes the joints back. Returns false when the joint-driven pose should be used.
+export function poseFace(av,h){
+  const speech=speechPose(h);
+  if(av.crew)workerExpression(av.mesh,av.operator,speech,av.rescuer);
+  else poseSoldierFace(av,h,speech);
+}
 export function avMotion(av, h, dt) {
   if (!MO.ready || !av.model.par) return false;
   const st = av.st || (av.st = mstate(av, h));
@@ -540,7 +549,6 @@ export function avMotion(av, h, dt) {
   if (st.w <= 0) { st.first = true; return false; }
   if (ok) solve(av, h, dt, st);
   if (ok && st.cabStep) st.cabStep.blend(st, h, dt);
-  if (av.crew) workerExpression(av.mesh, av.operator);
   const m = av.model, j = h.j;
   if (st.w < 1) { // blend with the joint-driven pose of this frame's joints
     pose(av, j, h.headFwd, st.DM);

@@ -1,3 +1,4 @@
+import { startSpeechFace, endSpeechFace } from './articulation.js';
 // All clips are dry mono recordings. The emitter stays in scene coordinates
 // even on the train, where the listener and the cast move in the same frame.
 import { G, THREE, clamp } from './core.js';
@@ -96,6 +97,7 @@ function decode(A,id){
 function cancel(A,slot) {
   const h=A[slot]; if(!h)return;
   A[slot]=null;
+  endSpeechFace(h);
   if(h.src) {
     const t=A.ctx.currentTime;
     slide(h.fade.gain,0,t,.004);
@@ -226,7 +228,9 @@ function begin(A,h,buf) {
     follow(A,h,true);
   }
   h.started=at; h.end=at+buf.duration;
+  startSpeechFace(h.performer,h,buf,c);
   src.onended=()=>{
+    endSpeechFace(h);
     for(const node of [src,fade,h.filter,h.pan,h.direct,h.wet])node?.disconnect();
     if(A[h.slot]===h){
       A[h.slot]=null;
@@ -243,7 +247,7 @@ export function speak(A,id,radio=false,emitter=null,bark=false){
   const slot=bark?'shout':'speaking';
   if(bark && A.shout)return 0;
   cancel(A,slot);
-  const h=A[slot]={id,slot,bark,radio,emitter:radio?null:emitter,next:0,nextWall:0,
+  const h=A[slot]={id,slot,bark,radio,performer:emitter,emitter:radio?null:emitter,next:0,nextWall:0,
     forward:new THREE.Vector3(0,0,-1),blocked:false};
   if(cached)begin(A,h,cached);
   else decode(A,file).then(buf=>begin(A,h,buf));

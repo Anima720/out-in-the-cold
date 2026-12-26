@@ -36,7 +36,7 @@ const logs=[],vo=[],slides=[];
 let sub,menu,key='',silent=false,hz=60;
 const mock={
   read:k=>prefs[k],save:(k,v)=>prefs[k]=String(v),
-  key:k=>key===k,hit:k=>pressed.has(k),clearInput:()=>{pressed.clear();key=''},input:{},
+  key:k=>key===k,hit:k=>pressed.has(k),clearInput:()=>{pressed.clear();key=''},input:{pressed},
   G,HUD:{root:{classList:{remove:noop,add:noop}},say:(...a)=>{sub=a},
     show:noop,showMenu:(name,html)=>{menu=html},menu:{querySelector:noop},
     clearScene:()=>{sub=null},fade:noop,objective:noop,locCard:noop,setMarker:noop,
@@ -49,7 +49,7 @@ const mock={
   IN:{u:{uSnowCov:{}}},showNorth:()=>({door:{position:{}},gate:{}}),
   worker:()=>({h:{pos:V3()},path:[]}),RAIL:{start:point,shelter:point,wire:point,road:point},
   Human:class{pos=V3();vel=V3();aim=V3()},
-  LAND:{switch:point,wheel:point,fuse:point,truck:point},PUMP:{start:point,intake:point,locker:point,exit:point,steam:[]},
+  LAND:{door:V3(-10,1,-5.3),switch:point,wheel:point,fuse:point,truck:point},PUMP:{start:point,intake:point,locker:point,exit:point,steam:[]},
   RIDGE:{radio:point,start:point,mast:point,radio:point,surveyA:point,surveyB:point,dish:V3(1,1,-1)},
   floorRidge:()=>0,slide:(...args)=>{if(args.length)slides.push(args)},
   playVO:(id,radio,actor)=>{
@@ -61,7 +61,7 @@ const mock={
 for(const k of ('play musicMode stopAllLoops playAccent stopAccent clearHumans clearFX clear5 setIndoor '+
   'snowHeight hideNorth animateNorth showRail hideRail railFloor animateRail finishPass '+
   'floorPump showPump hidePump animatePump pumpGust showRidge hideRidge animateRidge '+
-  'startShift clearShift dial updateShift leaveWork setStill readPage writeRoute choiceProgress '+
+  'startShift clearShift dial updateShift scrollJournal labelLine leaveWork setStill readPage writeRoute choiceProgress '+
   'walk poseCrew Builder canvasTex block face M').split(' '))mock[k]=noop;
 G.scene={background:color(),fog:{color:color()}};
 G.renderer={};G.onLine=id=>logs.push(id);
@@ -135,7 +135,11 @@ for(hz of [30,60,120])for(const mode of [false,true]){
   n=start('escort2');atGoal();tick(1.16,'KeyF');cross(7.5);phase('surveyA');
   assert.equal(n.clock,'07:52');assert(logs.includes('N_Y27'));
   n=start('escort1');atGoal();tick(1.16,'KeyF');phase('radioVan');
-  tick(1.74,'ArrowRight');tick(1.55,'KeyF');phase('accepted');tick(7.6);cross(6.2);
+  tick(1.74,'ArrowRight');tick(1.55,'KeyF');phase('accepted');
+  for(let i=0;i<32*hz&&n.phase==='accepted';i++)tick(1/hz);
+  assert(!n.speaking&&!n.lines.length);
+  assert.deepEqual(logs.slice(-4),['N_Y28','N_Y24','N_Y25','N_Y26']);
+  cross(6.2);
   phase('surveyA');assert(logs.includes('N_Y25')&&logs.includes('N_Y26'));
   assert.equal(n.clock,'07:52');
   n=start('escort1');atGoal();tick(1.16,'KeyF');tick(1.74,'ArrowRight');tick(1.55,'KeyF');
@@ -143,6 +147,31 @@ for(hz of [30,60,120])for(const mode of [false,true]){
   cross(6.2,true);phase('surveyA');assert(!logs.includes('N_Y26'));
   console.log('PASS '+hz+'Hz normal travel, rapid exits, skip, ordering, resume, both rescues, silent='+mode);
 }
+// The player samples the same edge after the director. Check the edge
+// itself in addition to the visible progression of the conversation.
+function spaceEdge(){
+  pressed.add('Space');
+  G.levelUpdate(1/60);
+  const reachesPlayer=pressed.has('Space');
+  pressed.clear();
+  return reachesPlayer;
+}
+for(const voiceOff of [false,true]){
+  hz=60;silent=voiceOff;
+  const a=start('knock');atGoal();mock.P.pos.z=-3.1;knock();tick(.8);phase('choice');
+  for(const id of ['N_Y06','N_Y07','N_Y08','N_Y09','N_Y10','N_Y11','N_Y12','N_Y29']){
+    assert.equal(logs.at(-1),id);
+    if(id==='N_Y29')tick(a.subtitle-.04);
+    assert.equal(spaceEdge(),false,id+' should own Space');
+  }
+  assert(!a.speaking&&!a.lines.length);
+  assert.equal(spaceEdge(),true,'a fresh jump should still work');
+  tap();phase('decide');assert.equal(spaceEdge(),false);
+  tick(1,'KeyB');phase('fuse');
+  start('signal');atGoal();knock();tick(1);phase('passing');
+  assert.equal(spaceEdge(),false);phase('wire');
+}
+console.log('PASS skip owns its Space edge, post-conversation movement and cutscene skip');
 hz=60;silent=false;
 assert(!journal().includes('北线回电'));
 for(const guided of [false,true]){

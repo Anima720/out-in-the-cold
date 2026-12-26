@@ -1,9 +1,11 @@
+import { prepareFieldArm } from './field-geometry.js';
 // Compile the exact lighting / skinning permutations together. Calling render() first
 // forces the driver to wait for each link in turn. No simulated time during preparation.
 import { THREE, G } from './core.js';
 import { PP } from './post.js';
 import { W } from './world.js';
 import { sledMesh } from './snowmobile.js';
+import { stagePacing } from './pacing.js';
 
 let badge, note, job, ready;
 const labels = {1:'矿井深处',3:'主井提升机',2:'运矿支线',5:'废弃雷达站',8:'北线 · 十四号道岔'};
@@ -43,7 +45,10 @@ function vertexVariant(obj){
 const shadowSide=[THREE.BackSide,THREE.FrontSide,THREE.DoubleSide];
 const channel=map=>map ? map.channel : '-';
 let depthCache=[];
+const depthUsers=new Map();
 function releaseDepth(){
+  for(const [o,m] of depthUsers)if(o.customDepthMaterial===m)o.customDepthMaterial=undefined;
+  depthUsers.clear();
   for(const m of depthCache)m.dispose();
   depthCache=[];
 }
@@ -53,13 +58,24 @@ function releaseDepth(){
 function caster(group,variants,obj,m,key){
   const side=m.shadowSide??shadowSide[m.side];
   const id=[key,side,channel(m.map),channel(m.alphaMap),m.alphaTest>0,channel(m.displacementMap)].join(':');
-  if(variants.has(id))return;
-  variants.add(id);
-  const mat=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side,
-    map:m.map??null,alphaMap:m.alphaMap??null,alphaTest:m.alphaTest??0,
-    displacementMap:m.displacementMap??null});
-  depthCache.push(mat);
-  reference(group,obj,mat);
+  let mat=variants.get(id);
+  if(!mat){
+    mat=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side,
+      map:m.map??null,alphaMap:m.alphaMap??null,alphaTest:m.alphaTest??0,
+      displacementMap:m.displacementMap??null});
+    variants.set(id,mat);
+    depthCache.push(mat);
+    reference(group,obj,mat);
+  }
+  // Three shares one depth material between ordinary, instanced and skinned
+  // meshes. Reuse the matching compiled variant on opaque dynamic casters
+  // so adjacent draws don't repeatedly invalidate that material's program.
+  if((obj.isSkinnedMesh||obj.isInstancedMesh) && obj.material===m &&
+     obj.customDepthMaterial===undefined && !m.transparent && !m.alphaTest &&
+     !m.alphaMap && !m.displacementMap && !m.clipShadows){
+    obj.customDepthMaterial=mat;
+    depthUsers.set(obj,mat);
+  }
 }
 
 function launch(r, vm, key) {
@@ -75,9 +91,18 @@ function launch(r, vm, key) {
     if(m.uniforms)for(const u of Object.values(m.uniforms))load(u?.value);
   }
   function compile(scene,cam,viewmodel=false){
-    const variants=new Set(),depth=new Set(),normals=new Set();
+    const variants=new Set(),depth=new Map(),normals=new Set();
     const flat=new THREE.Group(),casters=new THREE.Group(),lights=new THREE.Group();
-    const shadow=!viewmodel&&r.shadowMap.enabled&&W.sun.castShadow;
+    let shadow=false;
+    if(!viewmodel && r.shadowMap.enabled){
+      // The sun is disabled underground. High quality still needs the
+      // player's shadow-casting spotlight and its skinned depth variants.
+      scene.traverseVisible(obj=>{
+        if(!obj.isLight)return;
+        lights.children.push(obj);
+        if(obj.castShadow)shadow=true;
+      });
+    }
     const ao=!viewmodel&&PP.gtao?.enabled;
     const visit=obj=>{
       if(!obj.material||!obj.geometry)return;
@@ -96,10 +121,16 @@ function launch(r, vm, key) {
     };
     if(viewmodel)scene.traverse(visit);
     else{
+      for(const view of PP.scene.surfaces)view.restore();
+      PP.scene.surfaces.length=0;
       scene.traverseVisible(obj=>{
-        if(shadow&&obj.isLight)lights.children.push(obj);
         visit(obj);
+        if((obj.material===W.mat.snow || obj.userData.snowSurface) && !obj.castShadow && obj.geometry.index?.count>48000)
+          PP.scene.addSurface(obj);
       });
+      // The first anonymous soldier can start outside accessory range.
+      // Include its skinned close-up kit before an encounter brings it in.
+      for(const h of G.humans)if(h.av?.detail && !h.av.detail.visible)visit(h.av.detail);
       // Adjacent track cells start behind the fog. Junction traffic and
       // the aircraft stay hidden until the signal, in the same chapter.
       if(W.root.visible)W.root.traverse(visit);
@@ -169,6 +200,11 @@ export function stage(vm) {
     job = launch(r, vm, section());
   }
   const deadline = performance.now()+7;
+  if(G.state==='play'&&G.lvl!==8){
+    while(prepareFieldArm())if(performance.now()>=deadline){
+      note.textContent='准备装备';return 1;
+    }
+  }
   while (job.textures.length && performance.now()<deadline) {
     const t=job.textures.pop();
     if (!t.image || t.image.complete === false) continue;
@@ -192,5 +228,6 @@ export function stage(vm) {
 }
 
 export function staged() {
+  stagePacing();
   if (badge) badge.hidden = true;
 }

@@ -41,11 +41,8 @@ function windSlopes() {
   return texture(bytes,N,N,true);
 }
 
-function field(zone,boxes,lamps) {
-  const yard=zone==='yard',ridge=zone==='ridge';
-  const [x0,z0,w,h]=ridge?[-24,-212,48,228]:yard?[-25,-55,50,80]:[-26,-50,62,96];
-  const W=ridge?256:640,H=ridge?1152:960, sx=W/w,sz=H/h;
-  const data=new Uint8Array(W*H*4),random=mulberry32(3492);
+export function snowBrush([x0,z0,w,h],W,H) {
+  const sx=W/w,sz=H/h,data=new Uint8Array(W*H*4);
   // RGBA = short-range occlusion, light spill, compressed snow, long shadow.
   // Smooth falloffs are in metres and both ends of the atlas fade out.
   function paint(channel,x,z,rx,rz,softness,strength,angle=0,round=false) {
@@ -77,6 +74,17 @@ function field(zone,boxes,lamps) {
       paint(3,x-.64*t,z+t,sx,sz,.46+.36*t,.92-.074*j);
     }
   }
+  function finish(){
+    return {map:texture(data,W,H),rect:new THREE.Vector4(x0,z0,1/w,1/h)};
+  }
+  return {contact,paint,finish};
+}
+
+function field(zone,boxes,lamps) {
+  const yard=zone==='yard',ridge=zone==='ridge';
+  const area=ridge?[-24,-212,48,228]:yard?[-25,-55,50,80]:[-26,-50,62,96];
+  const {paint,contact,finish}=snowBrush(area,ridge?256:640,ridge?1152:960);
+  const random=mulberry32(3492);
   for(const [a,b,c,d,e,f,,tag] of boxes){
     if(tag==='inv'||tag==='glass'||e-b<.16||(!ridge&&b>.29))continue;
     contact((a+d)*.5,(c+f)*.5,(d-a)*.5,(f-c)*.5,e-b);
@@ -138,7 +146,7 @@ function field(zone,boxes,lamps) {
     paint(3,14.4,19.0,4.41,3.53,.82,1);
     paint(3,9.56,-6.2,2.08,1.78,.9,.92);
   }
-  return {map:texture(data,W,H),rect:new THREE.Vector4(x0,z0,1/w,1/h)};
+  return finish();
 }
 
 export function northernSnow(s,zone,lamps=[]) {
@@ -147,9 +155,12 @@ export function northernSnow(s,zone,lamps=[]) {
   if(zone==='rail')s.lightSpill=power;
   const ground=s.root.children.find(o=>o.material===source&&o.isMesh);
   if(!ground)return;
-  const {map,rect}=field(zone,s.boxes,lamps);
-  const mat=ground.material=source.clone();
-  mat.name='North snow / '+zone;
+  surfaceSnow(ground,field(zone,s.boxes,lamps),power,'North snow / '+zone,high);
+}
+
+export function surfaceSnow(ground,{map,rect},power,name,high=false){
+  const source=ground.material, mat=ground.material=source.clone();
+  mat.name=name;ground.userData.snowSurface=true;
   mat.normalScale.multiplyScalar(high?.87:.79);
   mat.roughness=Math.max(mat.roughness,.88);
   wind??=windSlopes();

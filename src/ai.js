@@ -143,6 +143,9 @@ export class Enemy {
     }
     // hit: flinch and stagger half a step back along the shot (same car, centre-lane rules)
     if (this.stagT > 0) {
+      // Pointer lock and render-only frames can hold time at zero. Keep
+      // the pose and muzzle finite until the knockback can actually move.
+      if (dt <= 0) return;
       this.stagT -= dt; h.crouchT = 0.25; h.aimTarget = 0.2;
       const car = carAt(h.pos.z);
       let nz = h.pos.z + Math.sign(this.hitDir.z || 1) * 0.9 * dt;

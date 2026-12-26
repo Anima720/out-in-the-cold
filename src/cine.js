@@ -1,14 +1,21 @@
-import { buildRescueHeli, animateRescueHeli } from './rotorcraft.js';
+import { seated } from './motor-kit.js';
+import { makeSky, GULF_SUN } from './cinematic-sky.js';
+import { skyline, OASIS } from './gulf-skyline.js';
+import { causeway } from './gulf-road.js';
+import { trimWagon, paintwork } from './gulf-wagon.js';
+import { buildRescueHeli } from './rotorcraft.js';
+import { rescueSet,searchPass,signalTimes } from './retrieval.js';
 // Epilogue: "three months later · Dubai" code-driven cutscene, credits roll, post-credits scene.
-import { G, THREE, clamp, lerp, smooth, rr, mulberry32 } from './core.js';
+import { G, THREE, clamp, lerp, smooth } from './core.js';
 import { Builder } from './geom.js';
 import { M, TX } from './mats.js';
 import { W } from './world.js';
-import { Human, J, clearHumans } from './humans.js';
+import { Human, clearHumans } from './humans.js';
 import { HUD } from './hud.js';
 import { startReel, updateReel, endReel } from './reel.js';
-import { seekEpilogue, musicMode, playVO, A, loop, stopAllLoops, muffle } from './audio.js';
-import { S, ground5, buildStation } from './station.js';
+import { play,seekEpilogue, musicMode, playVO, A, loop, stopAllLoops, muffle } from './audio.js';
+import { S, ground5, buildStation, setPower, setUplink, stationInterior } from './station.js';
+import { setIndoor, IN } from './indoor.js';
 import { input, hit } from './input.js';
 import { WP } from './weapon.js';
 
@@ -18,6 +25,8 @@ const _v = new THREE.Vector3(), _l = new THREE.Vector3();
 function saveLook() {
   const u = W.sky.material.uniforms;
   C.saved = {
+    rooms:IN.boxes,windows:IN.wins,cover:IN.u.uSnowCov.value,
+    power:S.powered,uplink:S.uplink?.state??'off',sent:S.uplink?.pct??0,
     fog: W.fogColor.clone(), fogT: W.fogTarget, top: u.top.value.clone(), bot: u.bot.value.clone(), sunDir: W.sunDir.clone(),
     sunC: W.sun.color.clone(), sunI: W.sun.intensity, hemiS: W.hemi.color.clone(), hemiG: W.hemi.groundColor.clone(), hemiI: W.hemi.intensity,
     exp: G.renderer.toneMappingExposure, env: G.scene.environmentIntensity ?? 1,
@@ -39,6 +48,8 @@ function setLook(o) {
 export function restoreLook() {
   if (!C.saved) return;
   const s = C.saved; C.saved = null;
+  setIndoor(s.rooms,s.windows);IN.u.uSnowCov.value=s.cover;
+  if(C.replay&&S.built){setUplink(s.uplink,s.sent);setPower(s.power);}
   setLook({ fog: s.fog, bot: s.bot, top: s.top, density: s.fogT, sunDir: s.sunDir, sun: [s.sunC, s.sunI], hemi: [s.hemiS, s.hemiG, s.hemiI], exp: s.exp, env: s.env, snow: true });
   for (const o of C.objs) G.scene.remove(o);
   C.objs.length = 0;
@@ -55,94 +66,20 @@ export function restoreLook() {
 G.cineRestore = restoreLook;
 
 // ---------- Dubai ----------
-function windowTex() {
-  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
-  const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 64, 64);
-  const r = mulberry32(9);
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 8; j++) { const v = r(); if (v < 0.72) continue; x.fillStyle = v > 0.94 ? '#d7bc86' : v > 0.84 ? '#a88a5b' : '#6d604c'; x.fillRect(4 + i * 15, 3 + j * 8, 9, 4); }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-function buildDubai() {
-  const g = new THREE.Group();
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x16313c, roughness: 0.28, metalness: 0.2, envMapIntensity: 0.8 }));
-  water.position.y = -0.5; g.add(water);
-  const sand = new THREE.Mesh(new THREE.PlaneGeometry(6000, 3000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xb48a5c, roughness: 1 }));
-  sand.position.set(0, 0.3, -1700); g.add(sand);
-  const city = new THREE.MeshStandardMaterial({ color: 0x3a4048, emissive: 0xffffff, emissiveMap: windowTex(), emissiveIntensity: 0.85, roughness: 0.5, metalness: 0.35, envMapIntensity: 0.8 });
-  const b = new Builder(), r = mulberry32(42);
-  for (let i = 0; i < 170; i++) {
-    const x = (r() - 0.5) * 1500, z = -260 - r() * 700, h = 30 + Math.pow(r(), 2.2) * 230, w = 14 + r() * 26, d = 14 + r() * 26;
-    if (Math.abs(x - 120) < 60 && z > -500) continue;
-    b.add(new THREE.BoxGeometry(w, h, d), 'city', 0xffffff, new THREE.Matrix4().makeTranslation(x, h / 2, z), 1 / 28);
-    if (r() < 0.25) b.add(new THREE.BoxGeometry(w * 0.6, h * 0.25, d * 0.6), 'city', 0xffffff, new THREE.Matrix4().makeTranslation(x, h + h * 0.125, z), 1 / 28);
+let bay;
+function buildDubai(){
+  if(!bay){
+    const root=new THREE.Group(),sky=makeSky(),road=new THREE.Group();
+    const waterfront=skyline(root),traffic=causeway(road),car=buildSUV(),drive=trimWagon(car);
+    root.add(sky,road,car);
+    bay={root,car,move(t,z){
+      sky.userData.time.value=t;waterfront(t);
+      road.visible=car.visible=t<34;
+      if(road.visible){traffic(t,z);drive(t,z);}
+    }};
   }
-  // the supertall on the skyline
-  for (let k = 0; k < 9; k++) { const s = 1 - k * 0.1, h = 70; b.add(new THREE.CylinderGeometry(24 * s - 2, 24 * s, h, 6), 'city', 0xffffff, new THREE.Matrix4().makeTranslation(-330, h / 2 + k * h, -980), 1 / 28); }
-  b.add(new THREE.CylinderGeometry(0.5, 3, 140, 6), 'city', 0xffffff, new THREE.Matrix4().makeTranslation(-330, 700, -980), 1 / 28);
-  // Hotel Oasis (fictional): tall curved tower with a lit crown and helipad
-  const hx = 120, hz = -420;
-  for (let k = 0; k < 22; k++) { const y = k * 12, s = 1 - Math.pow(k / 22, 2) * 0.45; b.add(new THREE.BoxGeometry(46 * s, 12, 30 * s), 'city', 0xffffff, new THREE.Matrix4().makeTranslation(hx - k * 0.8, y + 6, hz), 1 / 28); }
-  b.build({ city }, g);
-  const glow = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x9fd8ff, emissiveIntensity: 2.0 });
-  const crown = new THREE.Mesh(new THREE.TorusGeometry(15, 0.8, 8, 40), glow); crown.rotation.x = Math.PI / 2; crown.position.set(hx - 17, 272, hz); g.add(crown);
-  // helipad cantilevered off the top floor's east face: deck + pad + two diagonal struts back into the facade, edge lights
-  const topX = hx - 21 * 0.8 + 46 * (1 - Math.pow(21 / 22, 2) * 0.45) / 2, padX = topX + 9.5, padY = 265;
-  const pb = new Builder();
-  pb.cyl(padX, padY, hz, 11, 11, 1.0, 'steel', 0x8c949a, 0, 0, 0, 40);
-  pb.boxC(topX + 1.2, padY - 0.1, hz, 4.8, 0.8, 9, 'steel', 0x7a8086);
-  for (const sz of [-4, 4]) { const a = Math.atan2(padX - topX - 2, 16); pb.cyl((topX + padX + 2) / 2, padY - 8.5, hz + sz, 0.35, 0.35, Math.hypot(padX - topX - 2, 16), 'steel', 0x5e646a, 0, 0, -a, 8); }
-  pb.build(M, g);
-  const padLit = new THREE.MeshStandardMaterial({ color: 0, emissive: 0x9fffc0, emissiveIntensity: 4 });
-  const lb2 = new Builder();
-  for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2; lb2.boxC(padX + Math.cos(a) * 10.6, padY + 0.55, hz + Math.sin(a) * 10.6, 0.35, 0.12, 0.35, 'lit', 0); }
-  for (const [x0, z0, x1, z1] of [[-2.2, -3, -2.2, 3], [2.2, -3, 2.2, 3], [-2.2, 0, 2.2, 0]]) lb2.boxC(padX + (x0 + x1) / 2, padY + 0.52, hz + (z0 + z1) / 2, Math.abs(x1 - x0) + 0.6, 0.05, Math.abs(z1 - z0) + 0.6, 'mark', 0);
-  lb2.build({ lit: padLit, mark: new THREE.MeshStandardMaterial({ color: 0xe8e8e0, roughness: 0.6 }) }, g);
-  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 1.2, 50, 8), glow); spire.position.set(hx - 17, 300, hz); g.add(spire);
-  // rooftop where Price and Yuri watch
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(40, 80, 30), city); roof.position.set(-40, 40, -170); g.add(roof);
-  const rb = new Builder(); rb.boxC(-40, 80.4, -170, 40, 0.8, 30, 'concrete', 0x8a8a84); rb.boxC(-40, 81.2, -156, 40, 0.8, 0.4, 'concrete', 0x8a8a84);
-  for (let i = 0; i < 3; i++) rb.boxC(-52 + i * 6, 81.5, -178, 3, 2.2, 3, 'steel', 0x5e6266);
-  rb.build(M, g);
-  // coastal highway leading to the hotel
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(22, 760).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2a2b2d, roughness: 0.75 }));
-  road.position.set(60, 0.35, -40); g.add(road);
-  const lb = new Builder();
-  for (let z = 330; z > -400; z -= 9) lb.boxC(60, 0.37, z, 0.18, 0.02, 4.5, 'concrete', 0xffffff);
-  for (let z = 330; z > -400; z -= 32) for (const sx of [-1, 1]) {
-    lb.cyl(60 + sx * 12.5, 5, z, 0.12, 0.16, 10, 'steel', 0x6a6e72);
-    lb.boxC(60 + sx * 11, 10, z, 3.2, 0.12, 0.3, 'steel', 0x6a6e72);
-    lb.boxC(60 + sx * 9.8, 9.9, z, 0.9, 0.08, 0.35, 'lamp', 0);
-  }
-  lb.build({ ...M, lamp: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffc27a, emissiveIntensity: 6 }) }, g);
-  // date palms on both verges and in the median planters
-  const pp = new Builder(), pr = mulberry32(7);
-  for (let z = 322; z > -390; z -= 16) for (const x of [60 - 16.5, 60 + 16.5, 60]) {
-    if (x === 60 && (Math.round(z / 16) & 1)) continue;
-    const zz = z + (pr() - 0.5) * 4, h = 7 + pr() * 4, lean = (pr() - 0.5) * 0.12;
-    pp.cyl(x, h / 2, zz, 0.2, 0.32, h, 'trunk', 0x6a5640, lean, 0, lean, 7);
-    if (x === 60) pp.boxC(x, 0.5, zz, 2.4, 0.5, 2.4, 'concrete', 0xb9ad98);
-    for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + pr(), L = 3 + pr() * 0.8; pp.boxC(x + Math.cos(a) * L * 0.45 + lean * h, h - 0.25, zz + Math.sin(a) * L * 0.45, L, 0.05, 0.55, 'frond', 0x3f5a2a, 0, -a, -0.38); }
-  }
-  pp.build({ ...M, trunk: new THREE.MeshStandardMaterial({ color: 0x6a5640, roughness: 0.95 }), frond: new THREE.MeshStandardMaterial({ color: 0x3b5228, roughness: 0.8, side: THREE.DoubleSide }) }, g);
-  // the hotel's lit vertical fins and podium
-  const fin = new Builder();
-  for (let k = 0; k < 22; k++) { const y = k * 12, sc = 1 - Math.pow(k / 22, 2) * 0.45, cx = hx - k * 0.8; for (let i = -3; i <= 3; i++) fin.boxC(cx + i * 46 * sc / 7, y + 6, hz + 15 * sc + 0.3, 0.35, 11.6, 0.5, 'fin', 0); }
-  fin.boxC(hx, 4, hz + 26, 70, 8, 22, 'concrete', 0xc8b89a);
-  fin.build({ ...M, fin: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffe2b0, emissiveIntensity: 1.35 }) }, g);
-  // traffic: a few cars on both carriageways (moved in updateCine)
-  C.traffic = [];
-  const tc = mulberry32(3);
-  for (let i = 0; i < 12; i++) {
-    const cb = new Builder(), cg = new THREE.Group(), out = i % 3 === 0; // every third car drives toward the camera
-    cb.boxC(0, 0.6, 0, 1.8, 0.6, 4.4, 'body', 0xffffff, 0, 0, 0, 0.1); cb.boxC(0, 1.1, 0.3, 1.6, 0.5, 2.2, 'body', 0xffffff, 0, 0, 0, 0.12);
-    for (const sx of [-1, 1]) { cb.boxC(sx * 0.6, 0.65, -2.21, 0.36, 0.12, 0.04, 'head', 0); cb.boxC(sx * 0.65, 0.68, 2.21, 0.3, 0.12, 0.04, 'tail', 0); }
-    cb.build({ body: new THREE.MeshStandardMaterial({ color: [0xd8d8d8, 0x1a1c20, 0x7a1d1d, 0xc9b28a][i % 4], roughness: 0.3, metalness: 0.7 }), head: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xfff2d8, emissiveIntensity: 6 }), tail: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xff2a1a, emissiveIntensity: 4 }) }, cg);
-    if (out) cg.rotation.y = Math.PI;
-    g.add(cg); C.traffic.push(out ? { g: cg, out, x: 60 + [3.5, 7.5][i % 2], z0: -395 + i * 46 + tc() * 12, v: 24 + tc() * 6 }
-      : { g: cg, out, x: 52.5, gap: 22 + (i % 6) * 26 + tc() * 8, drift: 0.6 + tc() * 1.6 });
-  }
-  G.scene.add(g); C.objs.push(g);
-  return g;
+  G.scene.add(bay.root);C.objs.push(bay.root);C.car=bay.car;
+  W.sky.visible=false;
 }
 
 // SUV cabin, seen from the back seat in the epilogue: shaped dashboard with an instrument binnacle (two lit dials),
@@ -170,7 +107,7 @@ function interiorSUV(b) {
   // floor: carpet, transmission tunnel, pedals
   b.boxC(0, 0.37, 0.35, 1.78, 0.03, 2.9, 'carpet', 0xffffff);
   b.boxC(0, 0.45, -0.3, 0.26, 0.16, 1.5, 'carpet', 0xffffff, 0, 0, 0, 0.05);
-  for (const [x, w] of [[-0.58, 0.07], [-0.45, 0.09], [-0.3, 0.07]]) b.boxC(x, 0.5, -0.92, w, 0.11, 0.025, 'chrome', 0xffffff, -0.5, 0, 0, 0.01);
+  for (const [x, w] of [[-0.58, 0.07], [-0.45, 0.09], [-0.3, 0.07]]) b.boxC(x, 0.5, -0.535, w, 0.11, 0.025, 'chrome', 0xffffff, -0.5, 0, 0, 0.01);
   // dashboard: lower panel, upper pad sloping up to the windscreen base, a brow over the binnacle
   b.boxC(0, 0.82, -1.0, 1.86, 0.36, 0.34, P, 0xffffff, 0, 0, 0, 0.04);
   b.boxC(0, 1.06, -0.98, 1.86, 0.14, 0.52, P, 0xffffff, -0.18, 0, 0, 0.05);
@@ -196,7 +133,7 @@ function interiorSUV(b) {
   }
   // front seats: cushion with bolsters, backrest tilted back, headrest on two posts
   for (const sx of [-1, 1]) {
-    const x = sx * 0.45, z = 0.38;
+    const x = sx * 0.45, z = 0.332;
     b.boxC(x, 0.54, z, 0.52, 0.12, 0.55, Lh, 0xffffff, 0.06, 0, 0, 0.05);
     for (const bx of [-1, 1]) b.boxC(x + bx * 0.23, 0.6, z, 0.07, 0.1, 0.5, Lh, 0xffffff, 0.06, 0, 0, 0.03);
     b.boxC(x, 0.44, z, 0.44, 0.1, 0.45, P, 0xffffff);                                         // base / rails
@@ -243,23 +180,24 @@ function interiorSUV(b) {
 function buildSUV() {
   const g = new THREE.Group(), b = new Builder();
   // body as a shell around the cabin (bonnet, tailgate, door skins, underbody), so the interior is not buried in a block
-  b.boxC(0, 0.68, -1.79, 2.0, 0.76, 1.22, 'car', 0xffffff, 0, 0, 0, 0.12);                  // bonnet / engine bay
-  b.boxC(0, 0.68, 2.15, 2.0, 0.76, 0.5, 'car', 0xffffff, 0, 0, 0, 0.12);                    // tailgate
-  for (const sx of [-1, 1]) b.boxC(sx * 0.96, 0.68, 0.36, 0.08, 0.76, 3.1, 'car', 0xffffff, 0, 0, 0, 0.03); // door skins
-  b.boxC(0, 0.31, 0.36, 1.92, 0.04, 3.1, 'dark', 0x202224);                                 // underbody
-  b.boxC(0, 0.33, 0.35, 1.8, 0.06, 2.9, 'dark', 0x202224);                                  // cabin floor
+  b.boxC(0,.963,-1.79,2,.194,1.22,'car',0xffffff,0,0,0,.052);
+  b.boxC(0,.68,-2.237,1.991,.751,.326,'car',0xffffff,0,0,0,.056);
+  b.boxC(0,.681,2.222,1.99,.756,.358,'car',0xffffff,0,0,0,.046);
+  b.boxC(0,.689,-1.673,1.441,.66,.977,'dark',0x272628);
+  b.boxC(0,.671,1.799,1.441,.66,.876,'dark',0x272628);
+  for(const sx of [-1,1]){
+    b.boxC(sx*.961,.977,.4,.079,.166,3.303,'car',0xffffff,0,0,0,.022);
+    b.boxC(sx*.85,.95,1.972,.272,.218,.584,'car',0xffffff);
+  }
+  b.boxC(0,.33,0,1.902,.066,2.147,'dark',0x202224);
   b.boxC(0, 1.79, 0.425, 1.9, 0.1, 2.75, 'car', 0xffffff, 0, 0, 0, 0.05);
   for (const sx of [-1, 1]) for (const z of [-0.95, 0.35, 1.75]) b.boxC(sx * 0.95, 1.41, z, 0.08, 0.7, 0.12, 'car', 0xffffff, z < 0 ? 0.42 : 0);
-  b.boxC(0, 1.41, 1.85, 1.9, 0.7, 0.06, 'car', 0xffffff);
-  for (const [x, z] of [[-0.95, -1.55], [0.95, -1.55], [-0.95, 1.55], [0.95, 1.55]]) b.cyl(x, 0.42, z, 0.42, 0.42, 0.32, 'dark', 0x151515, 0, 0, Math.PI / 2, 16);
-  for (const sx of [-1, 1]) { b.boxC(sx * 0.7, 0.95, -2.41, 0.42, 0.14, 0.04, 'head', 0); b.boxC(sx * 0.75, 0.95, 2.41, 0.32, 0.14, 0.04, 'tail', 0); }
   interiorSUV(b);
-  b.build({ ...M, ...IM(), car: new THREE.MeshStandardMaterial({ color: 0x46515a, roughness: 0.48, metalness: 0.22, envMapIntensity: 0.8 }), head: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xfff2d8, emissiveIntensity: 7 }), tail: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xff2a1a, emissiveIntensity: 5 }) }, g);
-  const glass = new THREE.MeshStandardMaterial({ color: 0x182028, roughness: 0.05, metalness: 0.7, transparent: true, opacity: 0.32, depthWrite: false });
+  b.build({ ...M, ...IM(), car: paintwork() },g);
+  const glass = new THREE.MeshStandardMaterial({ color: 0x182028, roughness: 0.05, metalness: 0.7, transparent: true, opacity: 0.235, depthWrite: false, side:THREE.DoubleSide,forceSinglePass:true });
   const ws = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.75), glass); ws.position.set(0, 1.42, -1.0); ws.rotation.x = 0.4; g.add(ws);
   for (const sx of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 0.68), glass); w.position.set(sx * 0.97, 1.41, 0.4); w.rotation.y = sx * Math.PI / 2; g.add(w); }
   const fill = new THREE.PointLight(0xc6d6eb, 10, 11, 2); fill.position.set(-3.2, 3.2, 0.8); g.add(fill); // sky bounce on the shaded doors and faces
-  G.scene.add(g); C.objs.push(g);
   return g;
 }
 
@@ -274,7 +212,7 @@ function buildHeli() {
 // ---------- line helper (subtitles + optional VO) ----------
 import { LINES as LN } from './speech-script.js';
 function line(id) {
-  const L = LN[id]; const vo = playVO(id, !!L[3], C.humans?.[0]);
+  const L = LN[id]; const vo = playVO(id, !!L[3], id.startsWith('E_NIKO_')?C.heli:C.humans?.[0]);
   G.onLine?.(id);
   HUD.say(L[0], L[2], !!L[3]);
   C.lineEnd = C.t + (vo || Math.max(2.2, 0.8 + L[1].split(/\s+/).length * 0.38));
@@ -293,7 +231,12 @@ const SHOTS = [
   // the same night, far north: Nikolai's searchlight over the radar station (track 0:45-0:56)
   { t: NIGHT, fn: () => { HUD.hideBig(); setNight(); HUD.fade(0, 1.6); } },
   { t: NIGHT + 1.2, fn: () => line('E_NIKO_01') },
+  // The same rising three notes heard when the terminal accepted the send.
+  ...signalTimes.map((at,i)=>({t:NIGHT+at,fn:()=>{
+    if(C.t-NIGHT-at<.18) play('ui',{vol:.195,rev:.032,rate:1+i*.25});
+  }})),
   { t: NIGHT + 6.6, fn: () => line('E_NIKO_02') },
+  { t:NIGHT+8.69,fn:()=>{if(C.heli)play('clack',{pos:C.heli.g.position,ref:5,vol:.66,rate:.83});} },
   // track 0:57: hard cut to black the moment he has said it, straight into the credits
   { t: BLACK, fn: () => { HUD.fade(1, 0.01, '#000'); HUD.say(null); C.lineEnd = 0; if (C.heliSnd) { C.heliSnd.stop(); C.heliSnd = null; } if (A.windLoop) A.windLoop.setVol(0); clearNight(); } },
   { t: ROLL, fn: () => { HUD.hideBig(); C.rollT0=ROLL; } },
@@ -303,25 +246,30 @@ const SHOTS = [
 ];
 
 function setDubai() {
+  setIndoor([]);IN.u.uSnowCov.value=0;
   clearHumans();
   if (S.root) S.root.visible = false;
-  setLook({ fog: 0xc58a5a, top: 0x3c3f63, bot: 0xd9905a, density: 0.0011, sunDir: new THREE.Vector3(0.15, 0.08, -1), sun: [0xffb06a, 2.1], hemi: [0xffd2a8, 0x5a4a40, 1.0], exp: 0.98, env: 0.7, snow: false });
+  setLook({fog:0xdf9464,density:.00158,sunDir:GULF_SUN,
+    sun:[0xffb468,3.18],hemi:[0xf8cfb3,0x835944,1.18],exp:1.02,env:.67,snow:false});
   buildDubai();
-  // Price and Yuri on the rooftop
-  C.car = buildSUV();
-  const pr = new Human('us', { head: 'head_price', name: 'PRICE' }); pr.noWeapon = true; pr.grips = { R: new THREE.Vector3(), L: new THREE.Vector3() };
+  const pr = new Human('us', { head: 'head_price', name: 'PRICE' }); pr.noWeapon = true;
   const yu = new Human('us', { head: 'head_yuri', name: 'YURI' }); yu.aimTarget = 0; yu.noWeapon = true;
-  pr.sit = { seat: new THREE.Vector3() }; yu.sit = { seat: new THREE.Vector3() };
+  pr.sit=seated(true);yu.sit=seated(false);yu.sit.lean=.026;
   C.humans = [pr, yu];
   if (A.windLoop) A.windLoop.setVol(0.05);
 }
 function setNight() {
   for (const o of C.objs) G.scene.remove(o); C.objs.length = 0; clearHumans(); C.car = null; C.humans = null; C.traffic = null;
   if (!S.built) buildStation();
+  stationInterior();setUplink('done',100);setPower(true);
   S.root.visible = true;
-  setLook({ fog: 0x070a0f, top: 0x020305, bot: 0x070a0f, density: 0.03, sunDir: new THREE.Vector3(-0.3, 0.6, 0.4), sun: [0x7d8fb8, 0.08], hemi: [0x3a4658, 0x07090c, 0.22], exp: 1.0, env: 0.12, snow: true });
-  W.sky.visible = false; C.heli = buildHeli();
-  C.heliSnd = loop('heli', { pos: C.heli.g.position, vol: 0.9, ref: 30, rev: 0.3 });
+  setLook({fog:0x344f67,top:0x060f1a,bot:0x3b5368,density:.0108,
+    sunDir:new THREE.Vector3(.686,.392,-.708),sun:[0xc3e0ff,1.26],
+    hemi:[0xb8d7fa,0x6283a3,.917],exp:1.05,env:.28,snow:true});
+  const {root}=rescueSet();
+  G.scene.add(root);C.objs.push(root);
+  W.sky.visible=false;C.heli=buildHeli();
+  C.heliSnd = loop('heli', { pos: C.heli.g.position, vol: .76, ref: 30, rev: .137 });
   if (A.windLoop) A.windLoop.setVol(0.45);
 }
 function clearNight() {
@@ -392,53 +340,50 @@ export function updateCine(rdt) {
   cam.fov = 50; cam.updateProjectionMatrix();
   const carZ = lerp(240, -150, clamp((t - CAR0) / (CAR1 - CAR0), 0, 1));
   if (C.car) {
+    bay.move(t,carZ);
     C.car.position.set(56.5, 0.35, carZ); C.car.rotation.y = 0;
     const [pr, yu] = C.humans;
-    pr.sit.seat.set(56.05, 1.18, carZ + 0.45); pr.pos.set(56.05, 0.45, carZ + 0.45); pr.yaw = 0;
-    yu.sit.seat.set(56.95, 1.18, carZ + 0.45); yu.pos.set(56.95, 0.45, carZ + 0.45); yu.yaw = 0.1;
-    pr.grips.R.set(56.2, 1.61, carZ - 0.155); pr.grips.L.set(55.9, 1.61, carZ - 0.155);
+    for(const human of C.humans){
+      const x=human===pr?56.05:56.95;
+      const seat=human.sit;
+      seat.seat.set(x,1.086,carZ+.218);
+      human.pos.set(x,.413,carZ+.218);human.yaw=0;
+      seat.footL.set(x-.141,.866,carZ-.275);
+      seat.footR.set(x+.114,.855,carZ-.327);
+    }
+    pr.sit.barR.set(56.217,1.591,carZ-.14);pr.sit.barL.set(55.883,1.591,carZ-.14);
+    pr.aim.set(.084+.235*Math.sin(t*.69),-.11,-1).normalize();
     yu.aim.set(0.3, 0, -1);
   }
   if (window.__lockCam) { if (C.humans) for (const h of C.humans) h.vel.set(0, 0, 0); return; }
-  if (t < 16) { // wide over the water toward the skyline
-    const u = smooth((t - 4) / 12);
-    cam.position.set(lerp(-90, -10, u), lerp(22, 34, u), lerp(320, 170, u));
-    cam.lookAt(_l.set(110, lerp(120, 150, u), -420));
-  } else if (t < 26) { // tracking shot alongside the SUV on the coastal highway
-    const u = (t - 16) / 10;
-    cam.position.set(56.5 - lerp(7, 4.5, u), lerp(1.6, 2.4, u), carZ + lerp(5, -1, u));
-    cam.lookAt(_l.set(56.5, 1.25, carZ - 0.4));
-  } else if (t < 34) { // from the back seat: the hotel through the windscreen
-    cam.position.set(56.5, 1.6, carZ + 0.95);
-    cam.lookAt(_l.set(100, 20, -420));
-    cam.fov = 58; cam.updateProjectionMatrix();
-  } else if (t < NIGHT) { // push toward the hotel crown
-    const u = smooth((t - 34) / 10);
-    cam.position.set(lerp(30, 70, u), lerp(130, 215, u), lerp(-120, -290, u));
-    cam.lookAt(_l.set(110, 250, -420));
-  } else if (t >= NIGHT && C.heli) { // blizzard night: Nikolai's searchlight sweeps the roof and the dish
-    const H = C.heli, u = t - NIGHT;
-    H.g.position.set(lerp(30, 18, smooth(u / 15)) + Math.sin(u * 0.7) * 0.6, 26 + Math.sin(u * 1.1) * 0.5, lerp(-34, -24, smooth(u / 15)));
-    H.g.rotation.set(0.08, 2.3 - u * 0.012, Math.sin(u * 0.9) * 0.03);
-    if (C.heliSnd) C.heliSnd.setPos(H.g.position);
-    // sweep: across the roof from the stairs, over the dish, then it stops on a spot beside the dish
-    const k = smooth(clamp((u - 1) / 9, 0, 1));
-    _v.set(lerp(9, -2.2, k) + Math.sin(u * 1.7) * lerp(1.6, 0.2, k), 4.4, lerp(-4, 1.6, k) + Math.cos(u * 1.3) * lerp(2.2, 0.3, k));
-    if (u > 4.5 && u < 7.5) _v.lerp(_l.set(-3.5, 5.6, -0.5), Math.sin((u - 4.5) / 3 * Math.PI)); // lingers on the dish
-    animateRescueHeli(H,u,_v);
-    if (u < 8.5) { // wide from the snowfield south-west of the station
-      cam.position.set(lerp(-36, -32, u / 8.5), 11, lerp(40, 36, u / 8.5));
-      cam.lookAt(_l.set(lerp(4, 2, u / 8.5), 9, -6)); cam.fov = 46;
-    } else { // closer, slow push toward the roof and the dish under the beam
-      const w = (u - 8.5) / 6.5;
-      cam.position.set(lerp(-13, -11, w), lerp(9.5, 9, w), lerp(12, 10, w));
-      cam.lookAt(_l.set(-2.6, 5.0, 0.2)); cam.fov = 42;
-    }
-    cam.updateProjectionMatrix();
+  if (t < 16) {
+    const u=smooth((t-9.3)/8);
+    cam.position.set(lerp(-101,-48,u),lerp(11,24,u),lerp(342,232,u));
+    cam.lookAt(_l.set(23,lerp(105,94,u),-419));cam.fov=43;
+  } else if (t < 21) {
+    const u=(t-16)*.2;
+    cam.position.set(lerp(53.49,51.548,u),lerp(1.11,1.642,u),carZ+lerp(7.88,3.86,u));
+    cam.lookAt(_l.set(56.45,1.34,carZ-.62));cam.fov=36;
+  } else if (t < 26) {
+    const u=(t-21)*.2;
+    cam.position.set(lerp(53.21,52.22,u),lerp(1.18,1.69,u),carZ-lerp(5.41,2.31,u));
+    cam.lookAt(_l.set(56.33,1.291,carZ-.26));cam.fov=38;
+  } else if (t >= 28.17 && t < 31.61) {
+    const u=(t-28.17)/3.44;
+    cam.position.set(56.613-.065*u,1.767+.017*u,carZ-.531);
+    cam.lookAt(_l.set(56.09,1.733,carZ+.079));cam.fov=41;
+  } else if (t < 34) {
+    const u=smooth((t-26)*.125);
+    cam.position.set(56.555-.026*u,1.616+.016*u+.003*Math.sin(t*4),carZ+lerp(1.116,.458,u));
+    cam.lookAt(_l.set(56.47+.22*u,1.486+.394*u,carZ-1.33));cam.fov=64-u*5;
+  } else if (t < NIGHT) {
+    const u=smooth((t-33.3)/7.8);
+    cam.position.set(lerp(41,120,u),lerp(161,250,u),lerp(-166,-312,u));
+    cam.lookAt(_l.set(OASIS.x-5,lerp(199,230,u),OASIS.z));cam.fov=42;
+  } else if (t>=NIGHT && C.heli) {
+    searchPass(C.heli,t-NIGHT,cam,W);
+    C.heliSnd?.setPos(C.heli.g.position);
   }
   if (C.humans) for (const h of C.humans) h.vel.set(0, 0, 0);
-  if (C.traffic && C.car) for (const c of C.traffic) {
-    const z = c.out ? c.z0 + c.v * Math.max(0, t - 4) : carZ - c.gap - c.drift * Math.max(0, t - CAR0);
-    c.g.visible = z > -405 && z < 345; c.g.position.set(c.x, 0.35, z);
-  }
+  cam.updateProjectionMatrix();
 }

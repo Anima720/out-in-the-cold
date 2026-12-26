@@ -10,7 +10,9 @@ import { roadRig } from './motor-vehicles.js';
 import { addBox } from './physics.js';
 import { play } from './audio.js';
 import { W } from './world.js';
+import { setIndoor, IN } from './indoor.js';
 import { dressStation } from './relay.js';
+import { stationFence, finishStation } from './station-finish.js';
 
 export const S = { built: false, cols: [], cover: [], root: null, lights: [], powered: false };
 // Fence geometry and pedestrian gateways share one definition. Wide gates expose several lanes.
@@ -88,27 +90,18 @@ function coverFor(cx, cz, r, tier) {
   S.cover.push({ x: cx + (dx / L) * (r + 0.55), z: cz + (dz / L) * (r + 0.55), tier, used: null });
 }
 
-function chainLink() {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const x = c.getContext('2d');
-  x.strokeStyle = '#fff'; x.lineWidth = 3;
-  x.beginPath(); x.moveTo(0, 0); x.lineTo(64, 64); x.moveTo(64, 0); x.lineTo(0, 64); x.moveTo(-32, 32); x.lineTo(32, -32); x.moveTo(32, 96); x.lineTo(96, 32); x.moveTo(-32, 32); x.lineTo(32, 96); x.moveTo(32, -32); x.lineTo(96, 32); x.stroke();
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 5); t.anisotropy = 4;
-  return new THREE.MeshStandardMaterial({ color: 0x8b9196, map: t, alphaTest: 0.45, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.55 });
-}
-
 // ---------- build ----------
 export function buildStation() {
   if (S.built) { S.root.visible = true; return; }
   S.built = true;
   const root = new THREE.Group(); S.root = root; G.scene.add(root);
-  root.add(terrainMesh());
+  const ground=terrainMesh(); root.add(ground);
   const mats = {
     ...M,
     glass: new THREE.MeshStandardMaterial({ color: 0x10161b, roughness: 0.08, metalness: 0.85, envMapIntensity: 1.4 }),
     light: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffe2b0, emissiveIntensity: 0 }),
     screen: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x7dff9a, emissiveIntensity: 0 }),
-    fence: chainLink(),
+    fence: stationFence(),
     dish: new THREE.MeshStandardMaterial({ color: 0xc9cccd, map: M.steel.map, normalMap: M.steel.normalMap, roughness: 0.55, metalness: 0.6, side: THREE.DoubleSide }),
   };
   S.mats = mats;
@@ -134,7 +127,7 @@ export function buildStation() {
   for (const [x, z, w, rotY] of [[-4.6, -4.85, 2, 0], [0, -4.85, 2, 0], [4.6, -4.85, 2, 0], [-4.6, 4.85, 2, 0], [4.6, 4.85, 2, 0], [-7.85, 0, 2, Math.PI / 2], [7.85, 0, 2, Math.PI / 2]]) {
     B.boxC(x, 0.97, z, rotY ? 0.5 : w + 0.2, 0.08, rotY ? w + 0.2 : 0.5, 'steel', 0x6a6c6e);
     for (const sx of [-1, 1]) B.boxC(x + (rotY ? 0 : sx * (w / 2)), 1.58, z + (rotY ? sx * (w / 2) : 0), 0.06, 1.15, 0.06, 'paint', 0x4f5b4a);
-    B.boxC(x, 1.58, z, rotY ? 0.07 : 0.05, 1.15, rotY ? 0.05 : 0.07, 'paint', 0x4f5b4a);                                    // mullion
+    B.boxC(x, 1.543, z, rotY ? 0.079 : 0.05, 1.135, rotY ? 0.05 : 0.079, 'paint', 0x4f5b4a);                                    // mullion
     B.boxC(x, 2.13, z, rotY ? 0.07 : w, 0.05, rotY ? w : 0.07, 'paint', 0x4f5b4a);                                          // head rail
     for (const sx of [-1, 1]) {
       const cx = x + (rotY ? 0 : sx * w / 4), cz = z + (rotY ? sx * w / 4 : 0), pw = w / 2 - 0.06, ph = 1.08;
@@ -191,7 +184,7 @@ export function buildStation() {
     const L = id === 'svd' ? 1.25 : id === 'pkm' ? 1.2 : id === 'rpg' ? 0.95 : 0.95;
     B.boxC(x, 0.2 + L / 2, 4.5, 0.05, L, 0.09, 'gun', 0xffffff);
     if (id === 'rpg') { B.cyl(x, 1.25, 4.45, 0.045, 0.012, 0.22, 'pGreen', 0xffffff); B.cyl(x, 0.8, 4.45, 0.04, 0.04, 0.2, 'wood', 0x7a5232); }
-    else B.boxC(x, 0.75, 4.42, 0.05, 0.22, 0.1, id === 'pkm' ? 'pGreen' : 'gun', 0xffffff, 0.2, 0, 0);
+    else B.boxC(x, 0.75, 4.42, 0.061, 0.22, 0.1, id === 'pkm' ? 'pGreen' : 'gun', 0xffffff, 0.2, 0, 0);
     if (id === 'svd') B.cyl(x, 1.0, 4.42, 0.02, 0.02, 0.26, 'gun', 0xffffff);
     S.rack.push({ id, pos: new THREE.Vector3(x, 0.15, 3.8) });
   });
@@ -207,7 +200,8 @@ export function buildStation() {
     const zA = 3.6 - 0.5 * (i + 1), zB = 3.6 - 0.5 * i;
     solid(8.3, 0, zA, 9.7, rise * (i + 1), zB, 'concrete', i % 2 ? CON : 0x8f8d86);
   }
-  solid(8.0, 0, -4.7, 9.7, R, -2.9, 'concrete', CON2);                               // landing
+  solid(8.0, 0, -4.7, 9.7, R, -2.9, 'concrete', CON2, 'concrete', false);
+  B.box(8.0,0,-4.7,9.7,R-.024,-2.9,'concrete',CON2);                               // landing
   for (let i = 0; i <= 7; i++) B.cyl(9.75, 0.5 + i * 0.6, 3.4 - i * 0.95, 0.03, 0.03, 1.1, 'steel', STL);
   B.add(new THREE.CylinderGeometry(0.03, 0.03, 9.2, 6), 'steel', STL, new THREE.Matrix4().compose(new THREE.Vector3(9.75, 3.0, -0.6), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.58, 0, 0)), new THREE.Vector3(1, 1, 1)));
   // --- roof: dish pedestal, alignment panel, vents
@@ -248,7 +242,8 @@ export function buildStation() {
   solid(3.8, 0, -6.6, 4.6, 0.42, -5.8, 'crate', 0xffffff, 'wood');                  // ammo crate (Truck sits here later)
   // --- armory shed (south-west)
   const AH = 2.8;
-  solid(-22.2, -0.2, 7.8, -15.8, 0.1, 13.2, 'concrete', CON2);
+  solid(-22.2, -0.2, 7.8, -15.8, 0.1, 13.2, 'concrete', CON2, 'concrete', false);
+  B.box(-22.246,-.2,7.754,-15.754,.1,13.246,'concrete',CON2);
   wallX(7.8, 8.05, -22.2, -15.8, AH, [], 'concrete', 0x8c8a82);
   wallX(12.95, 13.2, -22.2, -15.8, AH, [{ a: -20, b: -18.6, y0: 1.1, y1: 1.9 }], 'concrete', 0x8c8a82);
   wallZ(-22.2, -21.95, 8.05, 12.95, AH, [], 'concrete', 0x8c8a82);
@@ -304,13 +299,13 @@ export function buildStation() {
       const t = (i / n) * L, x = ax + dx * t, z = az + dz * t;
       const u = side === 'n' || side === 's' ? x : z;
       if (gaps[side].some(([a, b]) => u > a + 0.3 && u < b - 0.3)) continue;
-      B.cyl(x, 1.2, z, 0.05, 0.05, 2.4, 'steel', STL, 0, 0, 0, 6);
+      // The two cross runs already own all four corner posts.
+      if (dx!==0 || (i>0 && i<n)) B.cyl(x, 1.2, z, 0.05, 0.05, 2.4, 'steel', STL, 0, 0, 0, 6);
       if (i < n) {
         const t2 = ((i + 0.5) / n) * L, u2 = side === 'n' || side === 's' ? ax + dx * t2 : az + dz * t2;
         if (gaps[side].some(([a, b]) => u2 > a && u2 < b)) continue;
         const cx = ax + dx * t2, cz = az + dz * t2, seg = L / n, ry = side === 'n' || side === 's' ? 0 : Math.PI / 2;
-        for (const y of [0.5, 1.2, 1.9, 2.35]) B.boxC(cx, y, cz, seg, 0.025, 0.025, 'steel', 0x3d4042, 0, ry, 0);
-        B.boxC(cx, 1.2, cz, seg, 2.2, 0.01, 'fence', 0xffffff, 0, ry, 0); // chain-link panel (alpha-tested texture)
+        B.add(new THREE.PlaneGeometry(seg,2.32),'fence',0xffffff,mat4(cx,1.26,cz,0,ry),0);
       }
     }
     // colliders between gaps
@@ -378,7 +373,8 @@ export function buildStation() {
   seg(B, V3(-3.06, R + 0.04, -0.15), V3(-2.1, R + 0.04, 0.75), 0.025, 'dark', DK); seg(B, V3(-2.1, R + 0.04, 0.75), V3(-1.15, R + 0.04, 1.45), 0.025, 'dark', DK); // to the panel
   attachRadio(root,3);
   S.instruments = dressStation(B, root, mats, R);
-  B.build(mats, root);                                                                                      // (static dish pedestal parts were added after the main build before: the tower and plate were never drawn)
+  finishStation(S,B,ground,R);
+  for(const mesh of B.build(mats,root))if(mesh.material===mats.fence)mesh.castShadow=false;
   const yb = new Builder();
   yb.cyl(0, 0, 0, 0.62, 0.62, 0.16, 'steel', 0x6f7375, 0, 0, 0, 20);                                    // turntable + gear ring
   yb.cyl(0, -0.05, 0, 0.67, 0.67, 0.05, 'dark', DK, 0, 0, 0, 28);
@@ -514,8 +510,16 @@ export function blowDoor() {
 }
 export function kickDoor() { const d = S.door; if (!d) return; d.tgt = 1.55; d.vel = 13; }
 
+// interiors: operations block and armory shed; daylight leaks in through every window and door
+const STATION_IN = [[-7.85, 0.0, -4.85, 7.85, 4.15, 4.85], [-22.08, -0.1, 7.92, -15.92, 2.92, 13.08]];
+const STATION_WIN = [[-4.6, 1.58, -4.85, 1.7], [0, 1.58, -4.85, 1.7], [4.6, 1.58, -4.85, 1.7], [-4.6, 1.58, 4.85, 1.7], [4.6, 1.58, 4.85, 1.7], [0, 1.2, 4.85, 1.9],
+  [-7.85, 1.58, 0, 1.7], [7.85, 1.58, 0, 1.7], [-19.3, 1.5, 13.07, 1.3], [-15.92, 1.1, 10.55, 1.6]];
+export function stationInterior(){
+  setIndoor(STATION_IN,STATION_WIN);IN.u.uSnowCov.value=1;
+}
 export function setPower(on) {
   S.powered = on;
+  S.stationSpill.value=on?1:0;
   S.mats.light.emissiveIntensity = on ? 5 : 0;
   S.mats.screen.emissiveIntensity = on ? 2.2 : 0;
   S.lamp.intensity = on ? 10.5 : 0;

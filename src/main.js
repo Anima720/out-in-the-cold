@@ -1,3 +1,4 @@
+import { prepareFieldArm } from './field-geometry.js';
 import { initPacing, resetScale, frameTime, fitDisplay } from './pacing.js';
 import { stage, staged, invalidateStage, needsStage } from './preflight.js';
 import { updateOrder } from './command.js';
@@ -15,7 +16,8 @@ import { updateNades, NADES } from './grenade.js';
 import { buildDShK, updateTrain, T } from './train.js';
 import { initHumans, updateHumans } from './humans.js';
 import { initFX, updateFX } from './fx.js';
-import { prepareAudio, initAudio, resumeAudio, suspendAudio, stopAllLoops, updateListener, loop, A, play, musicMode, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
+import { prepareAudio, initAudio, resumeAudio, suspendAudio, stopAllLoops, updateListener, loop, A, play, parkScore, enterScore, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
+import { leaveTitleTheme } from './title-theme.js';
 import { updateSignal } from './signals.js';
 import { initWeapon, renderViewmodel, WP, WDEF } from './weapon.js';
 import { P, updatePlayer } from './player.js';
@@ -78,6 +80,10 @@ async function boot() {
   document.getElementById('boot').classList.add('done');
   requestAnimationFrame(frame);
   window.__ready = true;
+  if(window.requestIdleCallback){
+    const pack=()=>{if(G.state==='title'&&prepareFieldArm())requestIdleCallback(pack);};
+    requestIdleCallback(pack);
+  }
   if (params.autostart) begin(CHECKPOINT.has(+params.ck)||+params.ck===NORTH ? +params.ck : 0);
 }
 
@@ -105,7 +111,7 @@ function goHome() {
   G.state = 'title'; G.paused = false; input.enabled = false; clearInput();
   releaseLock();input.keyLook=false;input.lockFailed=false;
   if (G.cineRestore) G.cineRestore();
-  stopAllLoops(); A.trainLoop = A.windLoop = null; musicMode('off'); suspendAudio();
+  stopAllLoops(); A.trainLoop = A.windLoop = null; parkScore(); suspendAudio();
   HUD.clearScene(); HUD.show(false); HUD.fade(0, 0);
   showTitle(Q.name, setQuality, begin);
 }
@@ -143,8 +149,10 @@ function startAmbience() {
 }
 
 function beginSound(){
+  const release=leaveTitleTheme();
   if (!A.ctx) { if (initAudio()) { startAmbience(); loadAllVO(window.__VO).then((n) => { window.__voLoaded = n; }); loadMusic(window.__MUSIC).then((n) => { window.__musicLoaded = n; }); loadSFX(window.__SFX).then((n) => { window.__sfxLoaded = n; }); } }
   if (A.on && !A.loops.has(A.trainLoop)) startAmbience();
+  enterScore(release);
   resumeAudio();
 }
 function replayFilm(which){

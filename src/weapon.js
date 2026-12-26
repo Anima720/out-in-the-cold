@@ -1,3 +1,4 @@
+import { armPrints } from './carried-arms.js';
 import { loadLauncher, ROUND } from './launcher-motion.js';
 import { alignPrism, focusEyepiece, SEAL } from './eye-relief.js';
 import { updateWork } from './north-tools.js';
@@ -13,10 +14,14 @@ import { machineGun } from './model-pkm.js';
 import { workshop } from './model-kit.js';
 import { airDefenceTube, grenadeTube, rocketBody } from './model-launcher.js';
 import { armoryMaterials } from './armory.js';
-import { driveHands, rigArm, loosen } from './hand-motion.js';
+import { driveHands, rigArm } from './hand-motion.js';
+import { input, key } from './input.js';
+import { beginCast, clearCast, stepCast } from './throw-clock.js';
+import { buildThrowArm, moveThrowArm } from './throw-motion.js';
 import { hand, gloveMats } from './hands.js';
 import { IN } from './indoor.js';
 import { W as WLD } from './world.js';
+import { LoadoutGroup } from './active-groups.js';
 import { clipLaunch } from './mobile-collision.js';
 import { raycast } from './physics.js';
 import { play, gunShot, impactSnd, A } from './audio.js';
@@ -259,25 +264,6 @@ function ubRigs(U) {
     u.rig = carryRig(u.g, shell, 0, Y, zc, 0.0105); }
 }
 
-// left arm that winds up and lobs the grenade (pivot at the shoulder, arm points along -z)
-function buildThrowArm() {
-  const pivot = new THREE.Group(), b = new Builder();
-  // left hand palm-up under the grenade, fingers and thumb closed round it; sleeve back to the elbow, upper arm to the shoulder pivot
-  hand(b, { side: 'L', tag: 'nade', palm: [0.04, 0.018, -0.548], fwd: [0.02, 0.12, -1], up: [0, -1, 0.1], grip: [{ cap: [[0.04, 0.05, -0.55], [0.04, 0.05, -0.55], 0.031] }],
-    curl: [[1.5, 1.6, 0.8], [1.5, 1.6, 0.8], [1.5, 1.6, 0.8], [1.5, 1.6, 0.8]], spread: 0.2,
-    thumb: { dir: [-0.7, -0.6, -0.4], bend: [0.1, 0.3, 0.25] }, elbow: [0.012, -0.01, -0.24] });
-  upperArm(b, [0.012, -0.01, -0.24], [0, 0, 0.02]);
-  const glove=b.build(VM,pivot,{cast:false}).find(m=>m.material===VM.gloveV);
-  glove.geometry.userData.gripTag='nade';
-  const nade = new THREE.Group(), nb = new Builder();
-  nb.sphere(0, 0, 0, 0.031, 'pOlive', 0xffffff, 1, 1.15, 1, 14);
-  nb.cyl(0, 0.042, 0, 0.009, 0.009, 0.022, 'gunW', 0xffffff, 0, 0, 0, 10);
-  nb.boxC(0.012, 0.03, 0, 0.006, 0.05, 0.012, 'gunW', 0xffffff, 0, 0, 0.25, 0.002);
-  nb.build(M, nade, { cast: false });
-  nade.position.set(0.04, 0.05, -0.55); pivot.add(nade);
-  pivot.position.set(-0.2, -0.3, 0.12);
-  return { pivot, nade, glove };
-}
 // sleeve-only upper arm between two points (elbow ball + tapered tube)
 function upperArm(b, A, B) {
   const a = new THREE.Vector3(...A), c = new THREE.Vector3(...B), d = c.clone().sub(a), L = d.length();
@@ -381,13 +367,14 @@ export function initWeapon() {
   WP.rim=new THREE.DirectionalLight(0xa8d1ff,1.6);
   WP.rim.position.set(2,2.15,-3.9);scene.add(WP.rim);
   WP.flashLight = new THREE.PointLight(0xffb060, 0, 2.5, 2); scene.add(WP.flashLight);
-  const root = new THREE.Group(); cam.add(root);
+  const root = new LoadoutGroup(); cam.add(root);
   WP.root = root;
   VM = vmMats();
+  armPrints(VM.ink.map,workshop(VM).stamp.map);
   WP.models = { m4: buildM4(), ak: buildAK({ ub: true }), ak12: buildAK({ rail: true, ub: true }), smg: buildSMG(), pistol: buildPistol(), igla: buildIgla(), rpg: buildRPG(), pkm: buildPKM(), svd: buildAK({ ext: 0.24, barrel: 0.009, mag: 'short', scope: true }), saiga: buildAK({ ext: -0.06, barrel: 0.016, muzR: 0.022, mag: 'box' }) };
   for (const m of Object.values(WP.models)) { m.g.visible = false; root.add(m.g); }
   WP.attm = buildAttachments(VM); root.add(WP.attm.scope); ubRigs(WP.attm.ub);
-  WP.throwArm = buildThrowArm(); WP.throwArm.pivot.visible = false; cam.add(WP.throwArm.pivot);
+  WP.throwArm = buildThrowArm(VM); WP.throwArm.pivot.visible = false; cam.add(WP.throwArm.pivot);
   WP.knife = buildKnifeArm(); WP.knife.pivot.visible = false; cam.add(WP.knife.pivot);
   initDischarge(WP);
   WP.equipWork=()=>updateWork(WP,G.player,VM,0);
@@ -405,6 +392,7 @@ export function initWeapon() {
 }
 
 export function resetWeapons() {
+  clearCast(WP);
   // every level starts with the Delta loadout: M4A1 (red dot) + M1911; enemy guns (AK, PKM, ...) are picked up from the dead
   WP.st = { m4: { ammo: DEF.m4.mag, reserve: DEF.m4.reserve }, pistol: { ammo: DEF.pistol.mag, reserve: DEF.pistol.reserve } };
   for (const k of Object.keys(DEF)) if (!WP.st[k]) WP.st[k] = { ammo: 0, reserve: 0 };
@@ -451,7 +439,7 @@ export function giveWeapon(id, ammo, reserve, att) {
   WP.sw = null; switchTo(id);
 }
 export function switchTo(id) {
-  if (!id) return;
+  if (!id || WP.throwT>=0) return;
   if (DEF[id].launcher && WP.launch !== id) return;
   if (!DEF[id].launcher && id !== 'pistol' && id !== WP.prim) return;
   if (id === WP.cur && !WP.sw) return;
@@ -590,19 +578,58 @@ export function startMelee() {
   return true;
 }
 
+// The carried grenade is only spent on release. The key-up can arrive
+// before the draw finishes. A return always uses the original live object.
+function prepareThrow(live=null){
+  // Keep the actual last pose (including the RPG round, magazine or bolt)
+  // rigidly attached until the gun has cleared the camera. The cancelled
+  // reload cannot play more events or transfer ammunition.
+  const interrupted=WP.reloadT>=0||WP.checkT>=0||WP.togT>=0;
+  beginCast(WP,input.epoch,live);
+  if(interrupted){
+    const g=WP.m.g;
+    WP.cast.lowerFrom={pos:g.position.clone(),rot:g.rotation.clone()};
+  }
+  WP.reloadT=WP.togT=WP.checkT=-1;
+}
 export function startThrow() {
-  if (WP.nades <= 0 || WP.throwT >= 0 || WP.sw || WP.meleeT >= 0) return false;
-  WP.reloadT = -1; WP.throwT = 0; WP.thrown = false; WP.tb = null; WP.tbK = 1; WP.togT = -1;
-  play('pin', { vol: 0.6, rev: 0 });
+  if (WP.nades<=0 || WP.throwT>=0 || WP.sw || WP.meleeT>=0 || WP.hidden) return false;
+  prepareThrow();
+  play('rustle',{vol:.33,rev:0,rate:1.23});
   return true;
 }
-// G near a live enemy grenade: snatch it (it keeps burning) and lob it back on a quicker version of the throw
 export function startThrowBack(n) {
-  if (WP.throwT >= 0 || WP.sw || WP.meleeT >= 0) return false;
-  WP.reloadT = -1; WP.throwT = 0; WP.thrown = false; WP.tb = n; WP.tbK = 1.75; WP.togT = -1;
-  n.held = true; n.owner = 'player'; n.warned = true; n.g.visible = false;
-  play('rustle', { vol: 0.6, rev: 0, rate: 1.6 }); play('clink', { vol: 0.35, rev: 0, rate: 0.8 });
+  if (!n||n.held||n.fuse<=0||WP.throwT>=0||WP.sw||WP.meleeT>=0||WP.hidden) return false;
+  prepareThrow(n);
+  n.held=true;n.owner='player';n.warned=true;n.g.visible=false;
+  play('rustle',{vol:.58,rev:0,rate:1.6});play('clink',{vol:.34,rev:0,rate:.81});
   return true;
+}
+
+function advanceThrow(w,p,dt){
+  const arm=w.throwArm;
+  if(w.throwT<0||!p.alive||p.downed||p.mounted||w.hidden||!p.enabled||p.mantle){
+    if(w.cast)clearCast(w);
+    return 0;
+  }
+  const a=stepCast(w,dt,key('KeyG'),input.epoch);
+  if(!a)return 0;
+  moveThrowArm(arm,a,w.throwT,w.cam,w.hidden);
+  if(a.pull)play('pin',{vol:.59,rev:0});
+  if(a.whoosh)play('rustle',{vol:.43+.19*a.heat,rev:0,rate:1.16+.18*a.heat});
+  if(a.release){
+    w.thrown=true;
+    if(a.back){
+      const n=w.tb;w.tb=null;
+      if(n?.held&&n.fuse>0)G.onThrowBack?.(n,arm);
+    }else if(w.nades>0){
+      --w.nades;
+      G.onThrow?.(a.heat,arm);
+    }
+    p.recoil(-.004-.008*a.heat,-.0015);
+    p.fovKick=.64+1.33*a.heat;
+  }
+  return arm.lower;
 }
 
 export function updateViewmodel(dt, p) {
@@ -675,30 +702,19 @@ export function updateViewmodel(dt, p) {
     y -= low * 0.32; rx -= low * 0.6; rz += low * 0.3;
     if (t >= 0.54) W.sw = null;
   }
-  // grenade throw: weapon drops away, left arm winds up overhand and lobs (throw-back: the same motion, 1.75x faster,
-  // starting from the hand coming up off the floor with the enemy grenade)
-  const TA = W.throwArm;
-  TA.pivot.visible = false;
-  if (W.throwT >= 0) {
-    W.throwT += dt;
-    const t = W.throwT * (W.tbK || 1);
-    const low = keys([[0, 0], [0.12, 1], [0.55, 1], [0.85, 0]], t);
-    y -= low * 0.3; rx -= low * 0.55; x += low * 0.08; rz -= low * 0.25;
-    TA.pivot.visible = t < 0.66;
-    // hand path: rise into view, wind up high-left, whip forward, follow through down
-    aimArm(TA.pivot, keysV([[0, [-0.2, -0.32, 0.1]], [0.3, [-0.23, -0.25, 0.14]], [0.45, [-0.16, -0.3, 0.06]]], t),
-      keysV([[0, [-0.18, -0.62, -0.3]], [0.12, [-0.15, -0.2, -0.42]], [0.2, [-0.17, -0.17, -0.41]], [0.32, [-0.26, -0.02, -0.33]],
-        [0.4, [-0.05, 0.03, -0.56]], [0.52, [0.05, -0.3, -0.45]], [0.66, [0.0, -0.66, -0.3]]], t),
-      keys([[0, 0.2], [0.2, 0.35], [0.32, 0.6], [0.42, -0.15], [0.6, -0.3]], t), 0.5);
-    loosen(TA.glove, smooth((t-.345)/.073)*(1-.45*smooth((t-.46)/.165)));
-    TA.nade.visible = t<.37 && !W.thrown && (W.tbK === 1 || t > 0.06);
-    if (!W.thrown && t >= 0.37) {
-      W.thrown = true;
-      if (W.tb) { const n = W.tb; W.tb = null; if (n.held && G.onThrowBack) G.onThrowBack(n); }
-      else { W.nades--; if (G.onThrow) G.onThrow(); }
-      play('rustle', { vol: 0.6, rev: 0, rate: 1.3 }); p.recoil(-0.012, 0); p.fovKick = 2;
-    }
-    if (t >= 0.85) { W.throwT = -1; W.tb = null; }
+  const lower=advanceThrow(W,p,dt);
+  const from=W.cast?.lowerFrom;
+  if(from&&!W.thrown&&lower<.995){
+    const g=mdl.g;
+    g.position.copy(from.pos);g.position.x+=lower*.074;g.position.y-=lower*.475;
+    g.rotation.copy(from.rot);g.rotation.x-=lower*.62;g.rotation.z-=lower*.24;
+    W.attm.scope.visible=false;
+    W.root.visible=!W.hidden&&!W.throwArm.pivot.visible;
+    updateDischarge(W,dt);
+    return;
+  }
+  if(lower>0){
+    y-=lower*.475;rx-=lower*.62;x+=lower*.074;rz-=lower*.24;
   }
   // underbarrel toggle: cant the rifle, thumb the selector
   if (W.togT >= 0) {
@@ -983,7 +999,7 @@ export function updateViewmodel(dt, p) {
     if (reloadPhase>=0) loadLauncher(mdl,reloadPhase);
   }
   driveHands(W,mdl,reloadPhase);
-  W.root.visible = !W.hidden;
+  W.root.visible = !W.hidden && !W.throwArm.pivot.visible && lower<.995;
   updateDischarge(W,dt);
 }
 

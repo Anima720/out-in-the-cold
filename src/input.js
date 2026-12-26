@@ -1,7 +1,7 @@
 import { G } from './core.js';
 
 export const input = {
-  down: new Set(), pressed: new Set(),
+  down: new Set(), pressed: new Set(), epoch: 0,
   mdx: 0, mdy: 0, lmb: false, rmb: false, lmbPressed: false, wheel: 0,
   locked: false, lockFailed: false, waiting: false, keyLook: false, fsT: 0,
   mx: 0.5, my: 0.5, sens: 1, enabled: false,
@@ -12,6 +12,7 @@ const playing=()=>G.state==='play'&&!G.paused;
 const held=()=>document.pointerLockElement===CV;
 
 export function clearInput() {
+  input.epoch++;
   input.down.clear(); input.lmb = input.rmb = false; input.mx = input.my = 0.5; endFrame();
 }
 function cancelPending(){

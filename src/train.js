@@ -1,7 +1,12 @@
 import { TrainBatch } from './train-batch.js';
 import { attachRadio } from './signals.js';
 import { G, THREE, clamp } from './core.js';
-import { Builder, TEX, mat4, labelTex, canvasTex } from './geom.js';
+import { Builder, mat4 } from './geom.js';
+import { block } from './industry.js';
+import { AXLE, RADIUS, gondolaRib, tailBeam, brakeWheel, fanDeck, gunFeed, gunPosition, hanger, walkwayJoint, wheelBox, wheelRim } from './train-running.js';
+import { pane, doorFrame, cabFinish, instrumentCluster } from './train-cab.js';
+import { plate, trainPrint } from './train-print.js';
+import { barricade, cargoCover, timberDeck } from './train-freight.js';
 import { M } from './mats.js';
 import { loadedOre, straps, carDetails } from './rolling.js';
 import { addBox, groundY, gorge } from './physics.js';
@@ -61,33 +66,18 @@ function mats() {
   if (T.mats) return T.mats;
   const crust = M.snow.clone(); crust.vertexColors = true;
   T.mats = {
-    ...M, crust,
+    ...M, crust, plates:trainPrint(),
     glass: new THREE.MeshStandardMaterial({ color: 0x141c22, roughness: 0.04, metalness: 0.9, envMapIntensity: 1.6 }),
     light: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xfff0c8, emissiveIntensity: 6 }),
     red: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff3a22, emissiveIntensity: 5 }),
     // cab interior: painted panels (vertex colour), clear window glass, lamps and indicator bulbs
     cabin: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08, envMapIntensity: 0.55 }),
-    glassT: new THREE.MeshStandardMaterial({ color: 0xa8bcc8, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.2, depthWrite: false, envMapIntensity: 1.4, side: THREE.DoubleSide }),
+    glassT: new THREE.MeshStandardMaterial({ color: 0xa8bcc8, roughness: 0.06, metalness: 0.1, transparent: true, forceSinglePass: true, opacity: 0.29, depthWrite: false, envMapIntensity: 1.4, side: THREE.DoubleSide }),
     lamp: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffd9a0, emissiveIntensity: 3.2 }),
     indG: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x4dff6a, emissiveIntensity: 2.2 }),
     indA: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffb030, emissiveIntensity: 2.2 }),
   };
   return T.mats;
-}
-
-// backlit gauge face (one texture for all dials)
-let DIAL = null;
-function dialTex() {
-  return DIAL || (DIAL = canvasTex(128, 128, (g) => {
-    g.fillStyle = '#1a1c1c'; g.beginPath(); g.arc(64, 64, 63, 0, 7); g.fill();
-    g.fillStyle = '#e9e2c8'; g.beginPath(); g.arc(64, 64, 55, 0, 7); g.fill();
-    g.strokeStyle = '#c23a2a'; g.lineWidth = 6; g.beginPath(); g.arc(64, 64, 46, -0.2, 0.75); g.stroke();
-    g.strokeStyle = '#1a1a1a';
-    for (let i = 0; i <= 20; i++) { const a = -Math.PI * 1.25 + (i / 20) * Math.PI * 2.0, r0 = i % 5 ? 44 : 38; g.lineWidth = i % 5 ? 1.5 : 3; g.beginPath(); g.moveTo(64 + Math.cos(a) * r0, 64 + Math.sin(a) * r0); g.lineTo(64 + Math.cos(a) * 52, 64 + Math.sin(a) * 52); g.stroke(); }
-    g.fillStyle = '#222'; g.font = 'bold 13px Arial'; g.textAlign = 'center'; g.fillText('кгс/см²', 64, 92);
-    g.strokeStyle = '#111'; g.lineWidth = 3.5; g.beginPath(); g.moveTo(64, 64); g.lineTo(64 + Math.cos(-0.6) * 44, 64 + Math.sin(-0.6) * 44); g.stroke();
-    g.fillStyle = '#111'; g.beginPath(); g.arc(64, 64, 6, 0, 7); g.fill();
-  }, { repeat: false }));
 }
 
 const SNOW = 0xf2f5f8;
@@ -112,12 +102,16 @@ function bogie(b, zc, axles = 2) {
   }
   b.boxC(0, 1.12, zc, 2.0, 0.2, 0.5, 'dark', 0x2e2f30);
   const zs = axles === 2 ? [-sp, sp] : [-sp * 1.6, 0, sp * 1.6];
-  for (const az of zs) T.wheelInfo.push({ car: T.cars.length, pos: new THREE.Vector3(0, 0.44, zc + az) });
+  hanger(b,zc,zs.at(-1));
+  for(const az of zs){
+    wheelBox(b,zc+az);
+    T.wheelInfo.push({ car:T.cars.length, pos:new THREE.Vector3(0,AXLE,zc+az) });
+  }
 }
 
 function carChassis(b, c, color) {
   const L = c.z1 - c.z0, zc = (c.z0 + c.z1) / 2;
-  b.boxC(0, 1.21, zc, 2.9, 0.3, L, 'dark', 0x2c2d2e); // top stays under the deck planks (avoids z-fighting)
+  b.boxC(0, 1.258, zc, 2.9, 0.204, L, 'dark', 0x2c2d2e); // top stays under the deck planks (avoids z-fighting)
   b.boxC(0, 1.15, zc, 0.5, 0.3, L - 0.08, 'dark', 0x252627);
   for (const sx of [-1, 1]) b.boxC(sx * 1.5, 1.3, zc, 0.14, 0.34, L, 'paint', color);
   bogie(b, c.z0 + 2.3); bogie(b, c.z1 - 2.3);
@@ -132,11 +126,7 @@ function crate(b, x0, x1, z0, z1, h, tarp) {
   // frame battens
   for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.boxC(cx + ox * (w / 2 - 0.03), y0 + h / 2, cz + oz * (d / 2 - 0.03), 0.08, h + 0.02, 0.08, 'wood', 0xa88b62);
   b.boxC(cx, y0 + h * 0.5, cz, w + 0.03, 0.08, d + 0.03, 'wood', 0xa88b62);
-  if (tarp) {
-    b.boxC(cx, y0 + h + 0.02, cz, w + 0.06, 0.06, d + 0.06, 'cloth', 0x4d5a45);
-    b.boxC(cx, y0 + h * 0.75 - 0.009, cz, w + 0.07, h * 0.5, d + 0.07, 'cloth', 0x4a5742);
-  }
-  b.boxC(cx, y0 + h + (tarp ? 0.08 : 0.04), cz, w * 0.92, 0.07, d * 0.88, 'snow', SNOW);
+  cargoCover(b,cx,y0,cz,w,h,d,tarp);
   straps(b,cx,y0,cz,w,h,d,tarp);
   addBox(x0, y0, z0, x1, y0 + h, z1, 'wood');
 }
@@ -149,7 +139,7 @@ function buildLoco(b, c) {
   for (const sx of [-1, 1]) b.boxC(sx * 1.5, 1.28, -61, 0.08, 0.3, 18, 'paint', red);
   bogie(b, c.z0 + 3.4, 3); bogie(b, c.z1 - 3.4, 3);
   b.boxC(0, 0.92, -61.6, 2.3, 0.6, 5.2, 'dark', 0x1f2021);
-  for (const sx of [-1, 1]) b.cyl(sx * 1.17, 0.92, -61.6, 0.3, 0.3, 5.2, 'dark', 0x1f2021, Math.PI / 2, 0, 0, 10);
+  for (const sx of [-1, 1]) b.cyl(sx * 1.17, 0.92, -61.6, 0.3, 0.3, 5.152, 'dark', 0x1f2021, Math.PI / 2, 0, 0, 10);
   // front end: buffer beam, pilot, headlights, steps, coupler
   b.boxC(0, 1.42, c.z0 - 0.15, 3.0, 0.45, 0.3, 'paint', red);
   for (let i = 0; i < 5; i++) b.boxC(0, 0.85 + i * 0.08, c.z0 - 0.42 + i * 0.05, 2.7 - i * 0.12, 0.08, 0.12, 'dark', 0x2a2a2a);
@@ -160,39 +150,48 @@ function buildLoco(b, c) {
   b.boxC(0, HT + 0.05, hzc, HX * 2 - 0.16, 0.1, HL - 0.1, 'paint', green);
   b.boxC(0, HT + 0.11, hzc, HX * 2 - 0.3, 0.05, HL - 0.3, 'snow', SNOW);
   b.boxC(0, 2.6, hz0 - 0.03, HX * 2 - 0.1, 1.2, 0.04, 'dark', 0x26302a); // front radiator grille
-  for (let x = -0.9; x <= 0.9; x += 0.1) b.boxC(x, 2.6, hz0 - 0.06, 0.02, 1.15, 0.03, 'dark', 0x1a1d1b);
+  for (let x = -0.9; x <= 0.9; x += 0.1) block(b, x, 2.6, hz0 - 0.06, 0.02, 1.15, 0.03, 'dark', 0x1a1d1b);
   b.cyl(0, 3.0, hz0 - 0.08, 0.17, 0.17, 0.1, 'light', 0, Math.PI / 2, 0, 0, 14);  // headlight
   b.cyl(0, 3.0, hz0 - 0.03, 0.22, 0.22, 0.08, 'dark', 0x222222, Math.PI / 2, 0, 0, 14);
-  for (const sx of [-0.7, 0.7]) b.cyl(sx, 1.95, hz0 - 0.05, 0.07, 0.07, 0.08, 'light', 0, Math.PI / 2, 0, 0, 10);
+  for (const sx of [-0.7, 0.7]) b.cyl(sx, 1.95, hz0 - 0.062, 0.07, 0.07, 0.08, 'light', 0, Math.PI / 2, 0, 0, 10);
   b.boxC(0, 3.42, hz0 - 0.02, 0.9, 0.18, 0.04, 'paint', red);
   for (const sx of [-1, 1]) {
-    for (let z = hz0 + 0.6; z < hz0 + 2.8; z += 0.13) b.boxC(sx * (HX + 0.012), 2.5, z, 0.025, 1.3, 0.05, 'dark', 0x2a3329); // radiator slats
+    for (let z = hz0 + 0.6; z < hz0 + 2.8; z += 0.13) block(b, sx * (HX + 0.012), 2.5, z, 0.025, 1.3, 0.05, 'dark', 0x2a3329); // radiator slats
     for (let i = 0; i < 4; i++) {
       const z = hz0 + 3.7 + i * 2.15;
       b.boxC(sx * (HX + 0.008), 2.45, z, 0.02, 1.55, 1.7, 'paint', 0x4c6646);
       b.boxC(sx * (HX + 0.03), 2.45, z + 0.66, 0.03, 0.14, 0.04, 'steel', 0x9a9a9a);
-      for (let k = 0; k < 6; k++) b.boxC(sx * (HX + 0.02), 2.95, z - 0.55 + k * 0.22, 0.03, 0.3, 0.06, 'dark', 0x2a3329);
+      for (let k = 0; k < 6; k++) block(b, sx * (HX + 0.02), 2.95, z - 0.55 + k * 0.22, 0.03, 0.3, 0.06, 'dark', 0x2a3329);
     }
     b.boxC(sx * (HX + 0.01), 1.95, hzc, 0.02, 0.12, HL, 'paint', red);
     for (let z = hz0 + 0.3; z <= hz1 - 0.2; z += 2.25) b.cyl(sx * 1.43, 1.95, z, 0.018, 0.018, 1.0, 'steel', 0xb0b0b0, 0, 0, 0, 5);
     b.boxC(sx * 1.43, 2.45, hzc, 0.035, 0.035, HL - 0.4, 'steel', 0xb8b8b8);
     icicles(b, sx * 1.5, 1.14, c.z0, c.z1, 0.4);
   }
-  for (const z of [hz0 + 1.6, hz0 + 3.2]) { b.cyl(0, HT + 0.08, z, 0.62, 0.62, 0.08, 'dark', 0x1b1c1d, 0, 0, 0, 16); b.cyl(0, HT + 0.12, z, 0.5, 0.5, 0.03, 'snow', SNOW, 0, 0, 0, 14); }
+  fanDeck(b,HT,hz0);
   b.cyl(0.35, HT + 0.32, -61.2, 0.17, 0.2, 0.55, 'dark', 0x242424, 0, 0, 0, 8); // exhaust stack
-  b.boxC(0, HT + 0.065, -58.6, 1.2, 0.06, 1.2, 'dark', 0x3a3e3a); // hatch
   // ---- cab shell: wall pieces around the window and door openings, green outside, pale lining inside
   const IN = 0x8fa79a;
   const wp = (x0, x1, y0, y1, z0_, z1_, ix, iz) => {
-    b.boxC((x0 + x1) / 2, (y0 + y1) / 2, (z0_ + z1_) / 2, x1 - x0, y1 - y0, z1_ - z0_, 'paint', green);
-    if (y1 > F + 0.01) { const ya = Math.max(y0, F); b.boxC((x0 + x1) / 2 + ix * ((x1 - x0) / 2 + 0.006), (ya + y1) / 2, (z0_ + z1_) / 2 + iz * ((z1_ - z0_) / 2 + 0.006), ix ? 0.012 : x1 - x0 - 0.01, y1 - ya, iz ? 0.012 : z1_ - z0_ - 0.01, 'cabin', IN); }
+    // Butt the long walls to the two end panels instead of covering the
+    // same 70 mm twice. Keep lining off the finished floor and headliner.
+    if(ix){z0_=Math.max(z0_,z0+.07);z1_=Math.min(z1_,z1-.07);}
+    const x=(x0+x1)*.5,z=(z0_+z1_)*.5,w=x1-x0,l=z1_-z0_;
+    block(b,x,(y0+y1)*.5,z,w,y1-y0,l,'paint',green);
+    const low=Math.max(y0,F+.004),high=Math.min(y1,R-.011);
+    if(high<=low)return;
+    if(ix)block(b,x+ix*(w*.5+.006),(low+high)*.5,z,.012,high-low,l-.027,'cabin',IN);
+    else {
+      const a=Math.max(-1.393,x0),d=Math.min(1.393,x1);
+      block(b,(a+d)*.5,(low+high)*.5,z+iz*(l*.5+.006),d-a,high-low,.012,'cabin',IN);
+    }
   };
   const sideZw0 = -55.65, sideZw1 = -54.0, wy0 = 3.0, wy1 = 3.9;
   for (const sx of [-1, 1]) {
     const xa = sx > 0 ? W2 - 0.07 : -W2, xb = xa + 0.07;
     wp(xa, xb, DECK, wy0, z0, z1, -sx, 0); wp(xa, xb, wy1, R, z0, z1, -sx, 0);
     wp(xa, xb, wy0, wy1, z0, sideZw0, -sx, 0); wp(xa, xb, wy0, wy1, sideZw1, z1, -sx, 0);
-    b.boxC(sx * (W2 - 0.035), (wy0 + wy1) / 2, (sideZw0 + sideZw1) / 2, 0.02, wy1 - wy0, sideZw1 - sideZw0, 'glassT', 0);
+    pane(b,sx*(W2-.035),(wy0+wy1)*.5,(sideZw0+sideZw1)*.5,sideZw1-sideZw0,wy1-wy0,sx*Math.PI*.5);
     b.boxC(sx * (W2 + 0.005), wy0 - 0.02, (sideZw0 + sideZw1) / 2, 0.06, 0.05, sideZw1 - sideZw0 + 0.1, 'dark', 0x1c1c1c);
     b.boxC(sx * (W2 + 0.03), wy0 + 0.02, (sideZw0 + sideZw1) / 2, 0.05, 0.03, sideZw1 - sideZw0, 'snow', SNOW);
     b.boxC(sx * (W2 + 0.006), 2.05, cz, 0.02, 0.22, z1 - z0, 'paint', red);
@@ -204,33 +203,33 @@ function buildLoco(b, c) {
   wp(-W2, W2, DECK, fy0, fa, fb, 0, 1); wp(-W2, W2, fy1, R, fa, fb, 0, 1); wp(-0.12, 0.12, fy0, fy1, fa, fb, 0, 1);
   for (const sx of [-1, 1]) {
     wp(sx > 0 ? 1.3 : -W2, sx > 0 ? W2 : -1.3, fy0, fy1, fa, fb, 0, 1);
-    b.boxC(sx * 0.71, (fy0 + fy1) / 2, fz, 1.18, fy1 - fy0, 0.02, 'glassT', 0);
+    pane(b,sx*.71,(fy0+fy1)*.5,fz,1.18,fy1-fy0,Math.PI);
     b.boxC(sx * 0.71, fy1 + 0.09, fb + 0.12, 1.1, 0.03, 0.22, 'dark', 0x2a2a2a);                       // sun visor
     b.boxC(sx * 0.62, fy0 + 0.3, fa - 0.03, 0.02, 0.6, 0.02, 'dark', 0x111111, 0, 0, sx * 0.5);         // wiper
-    b.boxC(sx * 0.71, fy0 - 0.02, fa - 0.05, 1.2, 0.05, 0.1, 'snow', SNOW);
+    b.boxC(sx * 0.71, fy0 - 0.02, fa - 0.057, 1.2, 0.05, 0.1, 'snow', SNOW);
   }
-  b.boxC(0, F + 0.3, fb + 0.1, 0.5, 0.6, 0.18, 'cabin', 0x4e5c54);                                       // heater
+  b.boxC(0, F + 0.307, fb + 0.1, 0.5, 0.601, 0.18, 'cabin', 0x4e5c54);                                       // heater
   for (let k = 0; k < 4; k++) b.boxC(0, F + 0.12 + k * 0.13, fb + 0.195, 0.44, 0.03, 0.01, 'dark', 0x222222);
   // rear wall: window on the left, door opening on the right
   const ra = z1 - 0.07, rb = z1, rz = z1 - 0.035, d0 = CAB.door0, d1 = CAB.door1, dTop = 3.95, ry0 = 3.0, ry1 = 3.85, rw0 = -1.2, rw1 = -0.15;
   wp(-W2, d0, DECK, ry0, ra, rb, 0, -1); wp(-W2, d0, ry1, R, ra, rb, 0, -1);
   wp(-W2, rw0, ry0, ry1, ra, rb, 0, -1); wp(rw1, d0, ry0, ry1, ra, rb, 0, -1);
-  b.boxC((rw0 + rw1) / 2, (ry0 + ry1) / 2, rz, rw1 - rw0, ry1 - ry0, 0.02, 'glassT', 0);
+  pane(b,(rw0+rw1)*.5,(ry0+ry1)*.5,rz,rw1-rw0,ry1-ry0);
   wp(d1, W2, DECK, R, ra, rb, 0, -1); wp(d0, d1, dTop, R, ra, rb, 0, -1);
   b.boxC((d0 + d1) / 2, (DECK + F) / 2, rz, d1 - d0, F - DECK, 0.07, 'paint', green);                  // step riser
-  b.boxC((d0 + d1) / 2, F - 0.01, rz + 0.06, d1 - d0, 0.04, 0.2, 'steel', 0x6a6d70);                   // sill plate
+  b.boxC((d0 + d1) / 2, F - 0.01, rz + 0.06, d1 - d0 - .014, 0.04, 0.2, 'steel', 0x6a6d70);                   // sill plate
   b.boxC((-W2 + d0) / 2, 2.05, rb + 0.006, d0 + W2, 0.22, 0.02, 'paint', red); b.boxC((d1 + W2) / 2, 2.05, rb + 0.006, W2 - d1, 0.22, 0.02, 'paint', red);
   b.boxC((rw0 + rw1) / 2, ry0 - 0.02, rb + 0.04, rw1 - rw0 + 0.1, 0.05, 0.1, 'snow', SNOW);
   for (const x of [d0 - 0.025, d1 + 0.025]) b.boxC(x, (F + dTop) / 2, rz, 0.064, dTop - F, 0.1, 'dark', 0x2b2f2b); // door jambs
   // roof
   b.boxC(0, R + 0.07, cz, W2 * 2 + 0.06, 0.14, z1 - z0 + 0.12, 'paint', 0x3c4d38);
   b.boxC(0, R + 0.17, cz, W2 * 2 - 0.2, 0.08, z1 - z0 - 0.1, 'snow', SNOW);
-  b.boxC(0, R - 0.005, cz, W2 * 2 - 0.15, 0.01, z1 - z0 - 0.1, 'cabin', 0xa8b8ac);
+  b.boxC(0, R - 0.007, cz, W2 * 2 - 0.15, 0.01, z1 - z0 - 0.1, 'cabin', 0xa8b8ac);
   b.cyl(-0.5, R + 0.38, z0 + 0.4, 0.07, 0.07, 0.6, 'dark', 0x888888, Math.PI / 2, 0, 0, 6);              // horn
   b.cyl(-0.5, R + 0.3, z0 + 0.4, 0.02, 0.02, 0.2, 'dark', 0x555555, 0, 0, 0, 5);
   b.cyl(0.6, R + 0.55, -53.0, 0.012, 0.012, 0.9, 'dark', 0x222222, 0, 0, 0, 4);                         // radio whip
   // ---- interior: floor, driver's desk (right), assistant's desk (left), seats, cabinet, lamp
-  b.boxC(0, F - 0.005, cz, W2 * 2 - 0.15, 0.01, z1 - z0 - 0.1, 'cabin', 0x2c2e2c);
+  b.boxC(0, F - 0.005, cz, W2 * 2 - 0.15, 0.01, z1 - z0 - .153, 'cabin', 0x2c2e2c);
   // Recess the metal support below the finished floor and the desks a
   // little into the lining. The walking plane remains exactly at F.
   b.boxC(0, (DECK + F - 0.01) / 2, cz, W2 * 2 - 0.1, F - DECK - 0.01, z1 - z0 - 0.1, 'dark', dk);
@@ -245,7 +244,7 @@ function buildLoco(b, c) {
   b.boxC(-1.05, 2.97, -55.62, 0.36, 0.04, 0.01, 'indA', 0);
   b.boxC(-0.75, 2.86, -55.7, 0.07, 0.18, 0.06, 'dark', 0x111111, 0.3, 0, 0);                               // handset
   for (const [x, z] of [[CAB.seat.x, CAB.seat.z + 0.05], [-0.85, -55.05]]) {
-    b.cyl(x, F + 0.22, z, 0.04, 0.05, 0.44, 'steel', 0x444444, 0, 0, 0, 8);
+    b.cyl(x, F + 0.23, z, 0.04, 0.05, 0.42, 'steel', 0x444444, 0, 0, 0, 8);
     b.cyl(x, F + 0.02, z, 0.22, 0.24, 0.04, 'steel', 0x444444, 0, 0, 0, 10);
     b.boxC(x, F + 0.48, z, 0.46, 0.09, 0.42, 'cabin', 0x4a2e22);
     b.boxC(x, F + 0.85, z + 0.24, 0.44, 0.55, 0.08, 'cabin', 0x4a2e22, 0.12, 0, 0);
@@ -255,12 +254,10 @@ function buildLoco(b, c) {
   b.cyl(0.28, F + 0.42, -52.17, 0.08, 0.08, 0.5, 'paint', red, 0, 0, 0, 10);                             // extinguisher
   b.cyl(0, R - 0.05, -54.1, 0.16, 0.12, 0.06, 'dark', 0x333333, 0, 0, 0, 12);
   b.sphere(0, R - 0.1, -54.1, 0.11, 'lamp', 0, 1, 0.45, 1, 12);                                         // dome lamp
-  // indicator lamps, switches on the driver's panel
-  for (let i = 0; i < 6; i++) b.cyl(0.32 + i * 0.17, dTopY + 0.288, -55.96, 0.018, 0.018, 0.02, i % 3 === 0 ? 'red' : i % 3 === 1 ? 'indG' : 'indA', 0, Math.PI / 2 - 0.6, 0, 0, 8);
-  for (let i = 0; i < 5; i++) b.boxC(0.4 + i * 0.2, dTopY + 0.04, -55.62, 0.03, 0.05, 0.03, 'steel', 0xcccccc, -0.5, 0, 0);
-  b.boxC(0.3, dTopY + 0.08, -55.7, 0.2, 0.16, 0.34, 'dark', 0x252826);                                     // controller quadrant
-  b.boxC(0.3, dTopY + 0.165, -55.7, 0.04, 0.01, 0.3, 'dark', 0x0e0e0e);
-  b.cyl(1.2, dTopY + 0.07, -55.3, 0.09, 0.1, 0.14, 'dark', 0x2a2a2a, 0, 0, 0, 12);                        // brake valve body
+  cabFinish(b);
+  b.boxC(.34, dTopY + 0.085, -55.625, 0.2, 0.15, 0.34, 'dark', 0x252826);                                     // controller quadrant
+  b.boxC(.34, dTopY + 0.165, -55.625, 0.04, 0.01, 0.3, 'dark', 0x0e0e0e);
+  b.cyl(1.2, dTopY + 0.074, -55.39, 0.09, 0.1, 0.132, 'dark', 0x2a2a2a, 0, 0, 0, 12);                        // brake valve body
   // ---- colliders: running board/underframe, hood, cab base, walls (door gap), desks, cabinet, roof
   addBox(-1.55, 1.15, c.z0, 1.55, DECK, c.z1, 'metal');
   addBox(-HX, DECK, hz0, HX, HT, hz1, 'metal');
@@ -271,10 +268,10 @@ function buildLoco(b, c) {
   addBox(0.12, F, z0, W2, dTopY, dzF, 'metal'); addBox(-W2, F, z0, -0.35, 2.75, -55.62, 'metal');
   addBox(-1.41, F, -53.9, -0.99, 4.05, -52.9, 'metal');
   addBox(-W2, R, z0, W2, R + 0.2, z1, 'metal');
-  // number plates on the hood sides
-  for (const sx of [-1, 1]) {
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.42), new THREE.MeshBasicMaterial({ map: labelTex('ТЭМ2-2241', { fg: '#efe6c8' }), transparent: true }));
-    plate.position.set(sx * (HX + 0.03), 2.15, -62.3); plate.rotation.y = sx * Math.PI / 2; c.extra.push(plate);
+  // Enamel numbers sit on the access doors, proud of the hood.
+  for(const side of [-1,1]){
+    block(b,side*1.084,2.24,-62.3,.045,.408,1.59,'steel',0x523431);
+    plate(b,'loco',side*1.109,2.24,-62.3,1.53,.354,side*Math.PI/2);
   }
 }
 
@@ -283,37 +280,42 @@ function buildCabParts(c) {
   const m = mats(), F = CAB.floor, dTopY = F + 0.9;
   const door = new THREE.Group(); door.position.set(CAB.door1, F, CAB.z1 - 0.035);
   const db = new Builder(), w = CAB.door1 - CAB.door0, h = 3.95 - F;
-  db.boxC(-w / 2, h / 2, 0, w - 0.02, h, 0.05, 'paint', 0x56704f);
-  db.boxC(-w / 2, 1.45, 0.005, w - 0.2, 0.62, 0.055, 'glassT', 0);
-  db.boxC(-w / 2, 0.92, -0.02, w - 0.1, 0.03, 0.03, 'dark', 0x222222);
-  db.boxC(-w + 0.1, 1.0, 0.04, 0.03, 0.16, 0.04, 'steel', 0xb0b0b0); db.boxC(-w + 0.1, 1.0, -0.04, 0.03, 0.16, 0.04, 'steel', 0xb0b0b0);
-  db.boxC(-w / 2, 0.15, 0.03, w - 0.04, 0.3, 0.012, 'paint', 0x8f2a22);
-  db.build(m, door);
-  const lever = new THREE.Group(); lever.position.set(0.3, dTopY + 0.12, -55.7);
+  doorFrame(db,w,h);
+  for(const mesh of db.build(m,door))if(mesh.material===m.glassT)mesh.castShadow=false;
+  const lever = new THREE.Group(); lever.position.set(.34, dTopY + 0.12, -55.625);
   const lb = new Builder();
   lb.cyl(0, 0.19, 0, 0.016, 0.02, 0.38, 'steel', 0xb8b8b8, 0, 0, 0, 8);
   lb.sphere(0, 0.39, 0, 0.045, 'dark', 0x111111, 1, 1, 1, 10);
   lb.cyl(0, 0.0, 0, 0.04, 0.04, 0.06, 'dark', 0x1a1a1a, 0, 0, Math.PI / 2, 10);
   lb.build(m, lever);
-  const brake = new THREE.Group(); brake.position.set(1.2, dTopY + 0.15, -55.3);
+  const brake = new THREE.Group(); brake.position.set(1.2, dTopY + 0.15, -55.39);
   const bb = new Builder();
-  bb.boxC(-0.13, 0.02, 0, 0.26, 0.03, 0.04, 'steel', 0x9a9a9a); bb.cyl(-0.26, 0.04, 0, 0.03, 0.03, 0.06, 'dark', 0x111111, 0, 0, 0, 8);
+  bb.boxC(-.118, 0.02, 0, .236, 0.03, 0.04, 'steel', 0x9a9a9a); bb.cyl(-.236, 0.04, 0, .033, .034, .073, 'dark', 0x111111, 0, 0, 0, 8);
   bb.build(m, brake);
-  // gauges: one instanced backlit dial mesh
-  const dm = new THREE.MeshStandardMaterial({ map: dialTex(), emissive: 0xffffff, emissiveMap: dialTex(), emissiveIntensity: 0.45, roughness: 0.3 });
-  const spots = [[0.4, dTopY + 0.157, -55.868, 0.075], [0.66, dTopY + 0.157, -55.868, 0.075], [0.92, dTopY + 0.157, -55.868, 0.075], [1.18, dTopY + 0.157, -55.868, 0.075], [-1.15, 2.92, -55.95, 0.06], [-0.85, 2.92, -55.95, 0.06]];
-  const dials = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 24), dm, spots.length);
-  spots.forEach(([x, y, z, r], i) => dials.setMatrixAt(i, mat4(x, y, z, -0.6, 0, 0, r, r, r)));
-  dials.computeBoundingSphere();
+  const {pointers,sync}=instrumentCluster(m.cabin);
   const light = new THREE.PointLight(0xffd29a, 2.2, 4.5, 1.6); light.position.set(0, CAB.roof - 0.35, -54.1);
-  for (const o of [door, lever, brake, dials, light]) c.inner.add(o);
-  lever.rotation.x = 0.45; brake.rotation.y = 0;
+  for (const o of [door, lever, brake, pointers, light]) c.inner.add(o);
+  lever.rotation.x = .32; brake.rotation.y = 0;
   const doorBox = addBox(CAB.door0, F, CAB.z1 - 0.07, CAB.door1, 3.95, CAB.z1, 'metal'); doorBox.car = c.idx; c.boxes.push(doorBox);
-  T.cab = { door, lever, brake, light, doorBox, doorT: 0, doorOpen: false, leverK: 0, brakeK: 0,
-    knobL: new THREE.Vector3(0, 0.39, 0), knobB: new THREE.Vector3(-0.26, 0.04, 0) };
+  T.cab = { door, lever, brake, light, doorBox, sync, doorT: 0, doorOpen: false, leverK: 0, brakeK: 0,
+    knobL: new THREE.Vector3(0, 0.39, 0), knobB: new THREE.Vector3(-.236, 0.04, 0) };
 }
 export function cabDoor(open) { if (T.cab) { T.cab.doorOpen = open; T.cab.doorBox.enabled = !open && !T.cars[0].falling; } }
-export function cabKnob(which, out) { const k = T.cab; return (which === 'lever' ? k.lever : k.brake).localToWorld(out.copy(which === 'lever' ? k.knobL : k.knobB)); }
+// The fixed-prop IK path accepts a wrist, not the centre of the glove.
+// Convert the physical knobs to wrist targets over the sweep of each handle.
+export function cabKnob(which,out) {
+  const k=T.cab;
+  if(which==='lever'){
+    const u=k.leverK;
+    k.lever.localToWorld(out.copy(k.knobL));
+    out.x+=-.006+.003*u;out.y+=-.031+.026*u;out.z+=.059+.004*u;
+  }else{
+    const u=k.brakeK;
+    k.brake.localToWorld(out.copy(k.knobB));
+    out.x+=.052-.006*u;out.y+=.024+.019*u;out.z+=.029-.022*u;
+  }
+  return out;
+}
 
 function buildGondola(b, c) {
   const rust = 0x6e4a35, zc = (c.z0 + c.z1) / 2, L = c.z1 - c.z0;
@@ -321,10 +323,10 @@ function buildGondola(b, c) {
   b.boxC(0, DECK + 0.02, zc, 2.9, 0.04, L, 'paint', 0x4a3a30);
   for (const sx of [-1, 1]) {
     b.boxC(sx * 1.485, (DECK + WALL) / 2, zc, 0.12, WALL - DECK, L, 'paint', rust);
-    for (let z = c.z0 + 0.6; z < c.z1; z += 1.3) b.boxC(sx * 1.57, (DECK + WALL) / 2, z, 0.08, WALL - DECK, 0.14, 'paint', 0x5d3e2c);
+    for (let z = c.z0 + 0.6; z < c.z1; z += 1.3) gondolaRib(b,sx,z,DECK,WALL);
     b.boxC(sx * 1.5, WALL + 0.03, zc, 0.2, 0.06, L, 'paint', 0x5a3c2a);
     b.boxC(sx * 1.5, WALL + 0.08, zc, 0.18, 0.05, L * 0.97, 'snow', SNOW);
-    icicles(b, sx * 1.6, WALL, c.z0, c.z1);
+    icicles(b, sx * 1.6, WALL+.016, c.z0, c.z1);
     addBox(sx > 0 ? 1.42 : -1.56, DECK, c.z0, sx > 0 ? 1.56 : -1.42, WALL, c.z1, 'metal');
   }
   for (const ez of [c.z0 + 0.06, c.z1 - 0.06]) for (const sx of [-1, 1]) {
@@ -343,16 +345,10 @@ function buildGondola(b, c) {
 }
 
 function buildFlat(b, c, color = 0x3f4a3e) {
-  const zc = (c.z0 + c.z1) / 2, L = c.z1 - c.z0;
   carChassis(b, c, color);
-  b.boxC(0, DECK - 0.04, zc, 3.0, 0.08, L, 'wood', 0x8f7a5f);
+  timberDeck(b,c,DECK);
   for (let z = c.z0 + 0.8; z < c.z1; z += 1.6) for (const sx of [-1, 1]) {
-    b.boxC(sx * 1.5, DECK + 0.3, z, 0.1, 0.6, 0.1, 'dark', 0x3a3a3a);
-  }
-  // drifted snow along the stakes and in corners
-  for (let i = 0; i < 7; i++) {
-    const z = c.z0 + 0.9 + i * (L - 1.8) / 6, sx = i % 2 ? 1 : -1;
-    b.sphere(sx * 1.32, DECK - 0.02, z, 0.45, 'snow', SNOW, 0.5, 0.12, 1.6 + (i % 3) * 0.4, 10);
+    block(b, sx * 1.5, DECK + 0.3, z, 0.1, 0.6, 0.1, 'dark', 0x3a3a3a);
   }
   addBox(-1.55, 1.25, c.z0, 1.55, DECK, c.z1, 'wood');
   for (const sx of [-1, 1]) icicles(b, sx * 1.55, 1.13, c.z0, c.z1, 0.45);
@@ -362,8 +358,9 @@ function buildFlat(b, c, color = 0x3f4a3e) {
 function buildRear(b, c) {
   buildFlat(b, c, 0x3b4048);
   // rear brake platform, lamp
-  b.boxC(0, DECK + 0.5, c.z1 - 0.1, 2.9, 1.0, 0.1, 'dark', 0x2e3134);
-  b.cyl(0.9, DECK + 1.25, c.z1 - 0.2, 0.25, 0.25, 0.05, 'dark', 0x333333, Math.PI / 2, 0, 0, 10);
+  b.boxC(0, DECK + .5, c.z1 - .1, 2.9, 1, .1, 'pGrey', 0xffffff);
+  tailBeam(b,c.z1,DECK);
+  brakeWheel(b,c.z1,DECK);
   b.cyl(-1.2, DECK + 1.15, c.z1 + 0.02, 0.07, 0.07, 0.06, 'red', 0, Math.PI / 2, 0, 0, 8);
   b.boxC(-0.9, DECK + 0.35, 22.5, 1.1, 0.7, 1.4, 'paint', 0x4f5a44); // tool box
   b.boxC(-0.9, DECK + 0.72, 22.5, 1.0, 0.05, 1.3, 'snow', SNOW);
@@ -373,14 +370,7 @@ function buildRear(b, c) {
 
 function buildGunCar(b, c) {
   buildFlat(b, c, 0x445040);
-  const sand = 0xa39a78;
-  // sandbag horseshoe around the gun
-  for (let i = 0; i < 9; i++) {
-    if (i === 6 || i === 7) continue; // gap on the right: the walkway forward to the loco cab
-    const a = -Math.PI * 0.85 + (i / 8) * Math.PI * 1.7;
-    const x = Math.sin(a) * 1.25, z = GUN_PIVOT.z - Math.cos(a) * 1.15;
-    for (let k = 0; k < 2; k++) b.capsule(x, DECK + 0.14 + k * 0.24, z, 0.12, 0.42, 'cloth', sand, Math.PI / 2, a, 0, 1.1, 1.0);
-  }
+  barricade(b,DECK,GUN_PIVOT.z);
   for (const [x, z] of [[-1.05, -42.65], [-1.05, -43.35], [-1.05, -49.4]]) {
     b.boxC(x, DECK + 0.18, z, 0.5, 0.36, 0.3, 'paint', 0x4d5838);
     b.boxC(x, DECK + 0.37, z, 0.45, 0.03, 0.26, 'snow', SNOW);
@@ -388,11 +378,11 @@ function buildGunCar(b, c) {
   crate(b, -1.45, -0.5, -41.4, -40.2, 1.1, 1);
   // right-side step board (lean out past the loco cab to see the line ahead; the jump side)
   b.boxC(1.76, DECK - 0.09, -44.5, 0.42, 0.05, 11.5, 'wood', 0x7a6650);
-  for (let z = -49.5; z <= -39.5; z += 2.5) b.boxC(1.62, DECK - 0.2, z, 0.2, 0.06, 0.08, 'dark', 0x2a2a2a);
+  gunPosition(b,DECK,GUN_PIVOT.z);
   b.cyl(1.92, DECK + 0.55, -45.2, 0.02, 0.02, 1.2, 'steel', 0xb0b0b0, 0, 0, 0, 6);
   addBox(1.55, DECK - 0.12, -50.25, 1.97, DECK - 0.065, -38.75, 'wood');
   // pedestal
-  b.cyl(0, DECK + 0.4, GUN_PIVOT.z, 0.12, 0.25, 0.8, 'dark', 0x2d3129, 0, 0, 0, 10);
+  b.cyl(0, DECK + 0.41, GUN_PIVOT.z, 0.12, 0.25, 0.78, 'dark', 0x2d3129, 0, 0, 0, 10);
   b.cyl(0, DECK + 0.05, GUN_PIVOT.z, 0.5, 0.55, 0.1, 'dark', 0x2d3129, 0, 0, 0, 12);
   addBox(-0.25, DECK, GUN_PIVOT.z - 0.25, 0.25, DECK + 0.8, GUN_PIVOT.z + 0.25, 'metal');
 }
@@ -435,7 +425,7 @@ export function buildDShK() {
   // anti-aircraft ring sight with its web
   b.add(new THREE.TorusGeometry(0.075, 0.005, 6, 28), 'gun', 0, mat4(0, 0.17, -0.12));
   b.add(new THREE.TorusGeometry(0.038, 0.003, 6, 22), 'gun', 0, mat4(0, 0.17, -0.12));
-  b.boxC(0, 0.17, -0.12, 0.15, 0.003, 0.003, 'gun'); b.boxC(0, 0.17, -0.12, 0.003, 0.15, 0.003, 'gun');
+  b.boxC(0, 0.17, -0.12, 0.15, 0.003, 0.003, 'gun'); b.boxC(0, 0.17, -0.118, 0.003, 0.15, 0.003, 'gun');
   b.boxC(0, 0.12, -0.12, 0.012, 0.05, 0.012, 'gun', 0, 0, 0, 0, 0.003);
   // spade grips and the butterfly trigger the thumbs press
   for (const sx of [-0.09, 0.09]) {
@@ -449,11 +439,7 @@ export function buildDShK() {
   b.boxC(-0.2, -0.04, 0.06, 0.16, 0.22, 0.32, 'paint', olive, 0, 0, 0, 0.01);
   b.boxC(-0.2, 0.077, 0.06, 0.168, 0.016, 0.33, 'paint', 0x434b31, 0, 0, 0, 0.005);
   b.boxC(-0.283, 0.03, 0.06, 0.01, 0.04, 0.07, 'dark', 0x2c2f25);                                       // latch
-  for (let i = 0; i < 6; i++) {
-    const t = i / 5, x = -0.17 + t * 0.07, y = 0.09 + Math.sin(t * Math.PI) * 0.025, z = 0.06;
-    b.boxC(x, y, z, 0.012, 0.01, 0.2, 'dark', 0x3a3a30, 0, 0, -0.5 + t * 0.6);
-    b.cyl(x, y + 0.004, z - 0.045, 0.0075, 0.0075, 0.11, 'steel', 0xb08a3c, H, 0, 0, 8);
-  }
+  gunFeed(b);
   b.build(m, pitch);
   // the player's hands (shown when mounted): both fists on the spade grips, thumbs on the butterfly trigger
   const gm = { ...m, ...gloveMats() }, gb = new Builder();
@@ -486,7 +472,7 @@ export function buildPassingTrain() {
     const m=new THREE.Matrix4(),q=new THREE.Quaternion(),scale=new THREE.Vector3(1,1,1);
     const pos=new THREE.Vector3(),x=new THREE.Vector3(1,0,0);
     const roll=d=>{
-      q.setFromAxisAngle(x,-d/.44);let j=0;
+      q.setFromAxisAngle(x,-d/RADIUS);let j=0;
       for(const c of cars){
         c.group.updateMatrix();c.inner.updateMatrix();
         frames[c.idx].multiplyMatrices(c.group.matrix,c.inner.matrix);
@@ -523,6 +509,7 @@ export function buildTrain(scenery=false) {
     if(!scenery && c.type==='flat' && c.z0===5) attachRadio(c.inner,2,c);
     carDetails(b,c,DECK);
     c.shell=b.build(m, c.inner);
+    for (const mesh of c.shell) if(mesh.material===m.plates||mesh.material===m.glassT) mesh.castShadow=false;
     for (const o of c.extra) c.inner.add(o);
     c.boxes = G.boxes.slice(nBoxes);
     for (const bx of c.boxes) bx.car = c.idx;
@@ -536,7 +523,8 @@ export function buildTrain(scenery=false) {
     const bx = addBox(-1.4, 1.3, a.z1 - 0.1, 1.4, DECK, c.z0 + 0.1, 'metal');
     bx.car = c.idx; c.boxes.push(bx);
     const pb = new Builder();
-    pb.boxC(0, DECK - 0.05, (a.z1 + c.z0) / 2, 2.6, 0.06, c.z0 - a.z1 - 0.02, 'steel', 0x6a6d70, 0, 0, 0, 0.02);
+    walkwayJoint(pb,a,c,DECK);
+    pb.boxC(0, DECK - 0.05, (a.z1 + c.z0) / 2, 2.6, 0.06, c.z0 - a.z1 - 0.02, 'steel', 0x6a6d70, 0, 0, 0, 0.013);
     for (const sx of [-1, 1]) pb.boxC(sx * 1.3, DECK - 0.01, (a.z1 + c.z0) / 2, 0.08, 0.04, c.z0 - a.z1 - 0.02, 'pRust', 0x9a5a2a, 0, 0, 0, 0.01);
     c.shell.push(...pb.build(m, c.inner));
   }
@@ -552,10 +540,7 @@ export function buildTrain(scenery=false) {
   const rw = addBox(-1.9, DECK - 0.3, 32.0, 1.9, 6, 32.3, 'metal', 'inv'); rw.enabled = false; T.invWalls.push(rw);
   // wheels (instanced, spinning)
   const wb = new Builder();
-  wb.cyl(0, 0, 0, 0.44, 0.44, 0.12, 'dark', 0x2a2a2a, 0, 0, Math.PI / 2, 16);
-  wb.cyl(0, 0, 0, 0.47, 0.47, 0.03, 'dark', 0x3a3a3a, 0, 0, Math.PI / 2, 16);
-  wb.boxC(0.065, 0.22, 0, 0.02, 0.16, 0.24, 'dark', 0x55504a);
-  wb.cyl(0, 0, 0, 0.06, 0.06, 1.7, 'dark', 0x2f2f2f, 0, 0, Math.PI / 2, 6);
+  wheelRim(wb);
   const wg = wb.geometry('dark');
   if (T.wheels) {
     G.scene.remove(T.wheels);
@@ -628,7 +613,7 @@ export function updateTrain(dt) {
     }
   }
   // wheels
-  const ang = -(G.s / 0.44) % (Math.PI * 2);
+  const ang = -(G.s / RADIUS) % (Math.PI * 2);
   let i = 0;
   for (const w of T.wheelInfo) {
     const c = T.cars[w.car];
@@ -646,8 +631,9 @@ export function updateTrain(dt) {
   if (k) {
     k.doorT = clamp(k.doorT + (k.doorOpen ? dt : -dt) * 2.4, 0, 1);
     k.door.rotation.y = -(k.doorT * k.doorT * (3 - 2 * k.doorT)) * 1.75;
-    k.lever.rotation.x = 0.45 - k.leverK * 0.9;
-    k.brake.rotation.y = k.brakeK * 1.2;
+    k.lever.rotation.x = .32 - k.leverK * .64;
+    k.brake.rotation.y = k.brakeK * .74;
+    k.sync(k.leverK,k.brakeK);
     k.door.updateMatrixWorld(); k.lever.updateMatrixWorld(); k.brake.updateMatrixWorld();
   }
   // loco exhaust

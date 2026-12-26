@@ -161,7 +161,7 @@ class Charger {
     this.place();
     this.snd.setPos(this.pos); this.snd.setVol(this.k.snd[1] * 0.3); this.snd.setRate(this.k.snd[2] * 0.5);
     if (this.kind === 'truck') play('bolt', { pos: this.pos, vol: 0.8, ref: 6 });
-    for (const r of this.pax) if (r.h.alive) { G.bark?.('RU_06', this.pos, true); break; }
+    for (const r of this.pax) if (r.h.alive) { G.bark?.('RU_06', r.h.pos, true); break; }
   }
   // tailgate / doors after parking; the engine idles a few seconds, then dies
   parked() {

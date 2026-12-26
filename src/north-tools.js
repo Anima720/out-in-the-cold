@@ -7,6 +7,7 @@ import { forearm } from './sleeves.js';
 import { plate, screw } from './armory.js';
 import { input } from './input.js';
 import { face } from './industry.js';
+import { useReceiver, resetReceiver } from './north-receiver.js';
 
 let tools;
 const H=Math.PI*.5,steel=0x86847b,rubber=0x24211c,ochre=0xb25c22;
@@ -170,11 +171,13 @@ function assemble(W,m){
   const spot=new THREE.SpotLight(0xffd494,0,38,.46,.61,1.61);
   spot.name='hand-lamp';spot.castShadow=false;spot.visible=false;
   G.scene.add(spot,spot.target);
-  tools={root,lamp,wrench,spot,lens,aim:0,stroke:0,lift:0,reach:0,previous:0,duration:.36};
+  tools={root,lamp,wrench,spot,lens,mats,aim:0,stroke:0,lift:0,reach:0,previous:0,duration:.36};
+  resetReceiver(tools);
 }
 const focus=V3(),offset=V3();
 export function leaveWork(){
   if(!tools)return;
+  resetReceiver(tools);
   tools.root.visible=tools.spot.visible=false;tools.spot.intensity=0;
   tools.aim=tools.stroke=tools.lift=tools.reach=tools.previous=0;tools.duration=.36;
 }
@@ -187,7 +190,9 @@ export function updateWork(W,p,m,dt){
   W.flashLight.intensity=0;
   root.visible=!W.hidden&&!n.shot&&!n.panel&&!n.transition;
   spot.visible=true; // Preserve the same light count in the bridge interlude.
-  const hasLamp=!n.lampLeft, on=(n.light||n.flash)&&hasLamp;
+  const width=clamp(W.cam.aspect*9/16,.53,1.11),narrow=Math.max(0,.85-width);
+  const pocket=useReceiver(tools,n,p,dt,grasp,support,width);
+  const hasLamp=!n.lampLeft, on=(n.light||n.flash)&&hasLamp&&pocket<1;
   const aim=tools.aim=damp(tools.aim,input.rmb&&on?1:0,8,dt);
   const reach=tools.reach=damp(tools.reach,n.key||n.using?1:0,12,dt);
   const sprint=W.sprintT, stride=p.bobPhase*6.2832;
@@ -206,11 +211,11 @@ export function updateWork(W,p,m,dt){
   const delta=clamp(1/Math.max(dt*60,.2),.45,2.4);
   tools.stroke=damp(tools.stroke,clamp(p.lookDX*.00082*delta,-.04,.04),10,dt);
   tools.lift=damp(tools.lift,clamp(p.lookDY*.00054*delta,-.012,.012),9,dt);
-  const width=clamp(W.cam.aspect*9/16,.53,1.11),narrow=Math.max(0,.85-width);
-  lamp.visible=hasLamp;
+  lamp.visible=hasLamp&&pocket<1;
+  wrench.visible=pocket<1;
   lamp.rotation.set(.1-.085*aim-.09*sprint+.033*step+tools.lift,-.397+.224*aim+tools.stroke,-.03+.047*swing);
   lamp.position.set((-.177+.022*aim)*width+.009*swing-.24*tools.stroke,
-    -.225+bob-.024*sprint+.029*aim-.008*reach+tools.lift,-.608+.024*swing+.021*aim-.17*narrow);
+    -.225+bob-.024*sprint+.029*aim-.008*reach+tools.lift-.43*pocket,-.608+.024*swing+.021*aim-.17*narrow);
   support(lamp,-.184-.15*width,-.264+.017*aim,-.182);
 
   const carry=1-work;
@@ -223,6 +228,7 @@ export function updateWork(W,p,m,dt){
   // When turning a bolt, keep the jaw in one place and orbit the hand around it.
   const jaw=offset.set(-.004,.164,0).applyQuaternion(wrench.quaternion);
   wrench.position.lerp(focus.set(.034*width,.02,-.674-.17*narrow).sub(jaw),turn);
+  wrench.position.y-=.48*pocket;
   support(wrench,.17+.175*width+.023*work,-.268+.047*work-.018*sprint*carry,-.11);
   lens.color.set(on?0xffcf75:0x49382a).multiplyScalar(on?4.17:.37);
   // The beam originates close to the eye to avoid shining through walls when
@@ -232,5 +238,5 @@ export function updateWork(W,p,m,dt){
   focus.set(.04+swing*.02,-.12+aim*.119,-1).applyQuaternion(cam.quaternion);
   spot.target.position.copy(spot.position).addScaledVector(focus,14);
   spot.angle=lerp(.47,.21,aim);
-  spot.intensity=on&&!n.shot&&!n.transition?(n.flash?138:(n.zone==='pump'?31:36)*(1+.77*aim)):0;
+  spot.intensity=on&&!n.shot&&!n.transition?(1-pocket)*(n.flash?138:(n.zone==='pump'?31:36)*(1+.77*aim)):0;
 }

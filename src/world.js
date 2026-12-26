@@ -1,11 +1,15 @@
 import { fitDisplay } from './pacing.js';
+import { WorldScene } from './active-groups.js';
 import { makePost14, SPAN_DISTANCE, triples } from './track14.js';
 import { G, THREE, mulberry32, clamp, smooth, damp } from './core.js';
+import { alpineBackdrop } from './alpine.js';
 import { Builder, mat4, gable, labelTex } from './geom.js';
 import { M, TX, stdMat } from './mats.js';
 import { gorge } from './physics.js';
 import { IN, GLSL as IN_GLSL, indoorClip, indoorAt } from './indoor.js';
-import { polarSky } from './atmosphere.js';
+import { cloudLattice, polarSky } from './atmosphere.js';
+import { configureLights } from './sunlight.js';
+import { drawWires } from './wire-batch.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { initTrees, trackCell, trackForest } from './trees.js';
 
@@ -18,6 +22,7 @@ export const QUALITY = {
 };
 
 export function createRenderer(canvas, Q) {
+  configureLights();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
   fitDisplay(renderer,Q);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -44,7 +49,7 @@ export function hill(x, d) {
 export function initWorld(canvas, Q) {
   const renderer = G.renderer || createRenderer(canvas, Q);
 
-  const scene = new THREE.Scene();
+  const scene = new WorldScene();
   W.fogColor = new THREE.Color(0x91a5b9);
   scene.fog = new THREE.FogExp2(W.fogColor.clone(), W.fogDensity);
   scene.background = W.fogColor.clone();
@@ -58,7 +63,7 @@ export function initWorld(canvas, Q) {
   // sky dome
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(0x39516e) }, bot: { value: W.fogColor.clone() }, sunDir: { value: new THREE.Vector3(.63, .36, -.84).normalize() }, uT: { value: 0 }, uFog: { value: 1 }, uPolar: { value: .32 }, uNight:{value:0} },
+    uniforms: { lattice:{value:cloudLattice()}, top: { value: new THREE.Color(0x39516e) }, bot: { value: W.fogColor.clone() }, sunDir: { value: new THREE.Vector3(.63, .36, -.84).normalize() }, uT: { value: 0 }, uFog: { value: 1 }, uPolar: { value: .32 }, uNight:{value:0} },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
     fragmentShader: polarSky,
   });
@@ -74,6 +79,7 @@ export function initWorld(canvas, Q) {
   W.sun.castShadow = Q.shadows;
   W.sun.shadow.mapSize.set(Q.shadowSize, Q.shadowSize);
   const sc = W.sun.shadow.camera; sc.left = -26; sc.right = 26; sc.top = 26; sc.bottom = -26; sc.near = 1; sc.far = 160;
+  sc.updateProjectionMatrix();
   W.sun.shadow.bias = -0.00019; W.sun.shadow.normalBias = 0.025;
   scene.add(W.sun); scene.add(W.sun.target);
 
@@ -113,33 +119,53 @@ export function initWorld(canvas, Q) {
 
   // materials
   const snow = stdMat(TX.snow, { env: 0.55, ns: 0.9 });
+  W.crystals={value:1};
   // Snowfield: one albedo value reads as a white void, so the shader adds what real snow has at walking scale:
   // soft drifts (tens of metres), wind-stretched sastrugi bands, and their slopes tilting the normal so the overcast sun
   // and the blue sky fill split them into lit and shaded sides; plus view-dependent glitter up close.
   snow.onBeforeCompile = (sh) => {
+    sh.uniforms.crystals=W.crystals;
+    sh.uniforms.snowSun={value:W.sunDir};
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLP = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vLP;
-float h13(vec3 p){ p = fract(p*0.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+uniform float crystals;
+uniform vec3 snowSun;
 float h12(vec2 p){ vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }
-float vn2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
-  return mix(mix(h12(i), h12(i+vec2(1,0)), f.x), mix(h12(i+vec2(0,1)), h12(i+vec2(1,1)), f.x), f.y); }
-float snowMacro(vec2 p){
-  vec2 q = vec2(p.x*0.82 + p.y*0.57, -p.x*0.57 + p.y*0.82);             // wind frame
-  return vn2(p*0.035)*0.45 + vn2(p*0.11 + 3.1)*0.25 + vn2(q*vec2(0.42, 0.065) + 7.7)*0.3; }`)
+// Derive both slopes from the same four heights as the interpolation.
+vec3 snowField(vec2 p){
+  vec2 i=floor(p), f=fract(p), slope=6.*f*(1.-f);
+  vec2 s=f*f*(3.-2.*f);
+  vec2 a=vec2(h12(i), h12(i+vec2(0.,1.)));
+  vec2 b=vec2(h12(i+vec2(1.,0.)),h12(i+vec2(1.)));
+  vec2 q=mix(a,b,s.x);
+  return vec3(mix(q.x,q.y,s.y),slope.x*mix(b.x-a.x,b.y-a.y,s.y),slope.y*(q.y-q.x));
+}
+vec3 snowMacro(vec2 p){
+  const mat2 wind=mat2(.82,-.57,.57,.82);
+  vec3 a=snowField(p*.035)*.45, b=snowField(p*.11+3.1)*.25;
+  vec3 c=snowField((wind*p)*vec2(.42,.065)+7.7)*.30;
+  return vec3(a.x+b.x+c.x,a.yz*.035+b.yz*.11+(c.yz*vec2(.42,.065))*wind); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-float sM = snowMacro(vLP.xz);
+vec3 field=snowMacro(vLP.xz);
+float sM=field.x;
 diffuseColor.rgb *= 0.84 + (sM - 0.5)*0.24;
 diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), (1.0 - smoothstep(0.3, 0.55, sM)));`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{ const float e = 0.45; vec2 p = vLP.xz;
-  float fade = 1.0 - smoothstep(15.0, 90.0, length(vViewPosition));
-  if (fade > 0.0) { // forward differences against sM (3 evaluations per pixel in all), skipped where the tilt would not show
-    float gx = snowMacro(p + vec2(e, 0.0)) - sM, gz = snowMacro(p + vec2(0.0, e)) - sM;
-    normal = normalize(normal + mat3(viewMatrix) * vec3(-gx, 0.0, -gz) * (3.2 / e) * fade); } }`)
-      .replace('#include <tonemapping_fragment>', 'vec3 vd = normalize(vViewPosition); float g = h13(floor(vLP*38.0) + floor(vd*9.0)); gl_FragColor.rgb += vec3(0.9,0.95,1.0) * smoothstep(.9987,1.,g) * .62 * (1.0-smoothstep(4.0,39.0,length(vViewPosition)));\n#include <tonemapping_fragment>');
+{ float fade=1.-smoothstep(15.,90.,length(vViewPosition));
+  normal=normalize(normal+mat3(viewMatrix)*vec3(-field.y,0.,-field.z)*3.1*fade); }`)
+      .replace('#include <tonemapping_fragment>', `
+// A crystal belongs to the terrain, not to a quantized viewing direction.
+// Feather its response as it falls below one pixel or streaks past the eye.
+vec2 cells=vLP.xz*38.;
+float footprint=length(fwidth(cells));
+float sparkle=smoothstep(.9987,1.,h12(floor(cells)))*(1.-smoothstep(.35,1.35,footprint));
+vec3 look=normalize(vViewPosition)*mat3(viewMatrix);
+float flash=smoothstep(.13,.91,dot(look,snowSun*vec3(-1.,1.,-1.)));
+gl_FragColor.rgb+=vec3(.9,.95,1.)*sparkle*(.12+.50*flash)*crystals;
+#include <tonemapping_fragment>`);
   };
-  snow.customProgramCacheKey = () => 'snowfield2';
+  snow.customProgramCacheKey = () => 'snowfield3';
   W.mat = {
     snow,
     bed: M.gravel,
@@ -148,7 +174,6 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), (1.0 - smoothstep(0.3
     tree: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, envMapIntensity: 0.6 }),
     pole: M.wood,
     rock: M.rock,
-    wire: new THREE.LineBasicMaterial({ color: 0x2a2c2e, transparent: true, opacity: 0.8 }),
     ice: M.ice,
     cliff: M.rock,
   };
@@ -197,7 +222,7 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.96, 1.03), (1.0 - smoothstep(0.3
   // snow particles
   makeSnow(QUALITY.high.snow);
   W.snow.geometry.setDrawRange(0, Q.snow);
-  makeMountains();
+  W.mtn=alpineBackdrop(W); G.scene.add(W.mtn);
   makeDrift();
   return { renderer, scene, camera };
 }
@@ -215,19 +240,28 @@ function makeSnow(count) {
   geo.setAttribute('aRnd', new THREE.BufferAttribute(rnd, 1));
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false,
-    uniforms: { uOffset: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uBox: { value: box }, uSize: { value: 0.09 }, uPx: { value: G.renderer?.domElement?.height ?? innerHeight }, uAlpha: { value: 0.9 }, ...IN.u },
+    uniforms: { uOffset: { value: new THREE.Vector3() }, uSway: { value: 0 }, uCam: { value: new THREE.Vector3() }, uBox: { value: box }, uSize: { value: 0.09 }, uPx: { value: G.renderer?.domElement?.height ?? innerHeight }, uAlpha: { value: 0.9 }, ...IN.u },
     vertexShader: `
-      uniform vec3 uOffset; uniform vec3 uCam; uniform vec3 uBox; uniform float uSize; uniform float uPx;
+      uniform vec3 uOffset; uniform vec3 uCam; uniform vec3 uBox; uniform float uSize; uniform float uPx, uSway;
       attribute float aRnd; varying float vA;${IN_GLSL}
       void main(){
         vec3 p = position + uOffset;
-        p.x += sin(aRnd*61.0 + uOffset.y*0.21)*0.7;
-        p = mod(p - uCam + uBox*0.5, uBox) - uBox*0.5 + uCam;
+        p.x += sin(aRnd*61.0 + uSway)*0.7;
+        vec3 relative = mod(p - uCam + uBox*0.5, uBox) - uBox*0.5;
+        p = relative + uCam;
         vec4 mv = modelViewMatrix * vec4(p,1.0);
         gl_Position = projectionMatrix * mv;
         float dist = -mv.z;
-        gl_PointSize = clamp(uSize * uPx * (0.45 + aRnd) / max(dist, 0.3), 1.0, 26.0);
-        vA = (1.0 - smoothstep(uBox.z*0.28, uBox.z*0.5, length(p - uCam))) * smoothstep(0.15, 0.9, dist) * (uInN > 0 ? 1.0 - smoothstep(0.02, 0.3, indoorK(p)) : 1.0);
+        float size = uSize*uPx*(.45+aRnd)/max(dist,.3);
+        gl_PointSize = clamp(size,1.6,max(1.6,uPx*.024));
+        // Fade at all wrap planes, including the closer ceiling and sides.
+        // Spread subpixel flakes while preserving their integrated opacity.
+        vec2 edge=abs(relative.xy)/uBox.xy;
+        float coverage=min(1.,size/gl_PointSize);
+        vA=coverage*coverage*(1.-smoothstep(.43,.5,max(edge.x,edge.y)))
+          *(1.-smoothstep(uBox.z*.28,uBox.z*.5,length(relative)))*smoothstep(.15,.9,dist);
+        if(vA>0. && uInN>0)vA*=1.-smoothstep(.02,.3,indoorK(p));
+        if(vA<.001)gl_Position=vec4(2.,2.,2.,1.);
       }`,
     fragmentShader: `
       uniform float uAlpha; varying float vA;
@@ -238,59 +272,6 @@ function makeSnow(count) {
   W.snowOffset = new THREE.Vector3();
   W.snowWind = new THREE.Vector3(-2.2, -3.2, 0);
   G.scene.add(W.snow);
-}
-
-// Distant relief: two continuous, folded ranges with correlated ridgelines and gullies.
-// The outer ring is emitted first. Both fade into the changing horizon from below.
-function makeMountains() {
-  const rand = mulberry32(404), pos = [], idx = [];
-  const N = 896, layers = 15, stride = N + 1, tau = Math.PI * 2;
-  for (let ring = 1; ring >= 0; --ring) {
-    const start = pos.length / 3;
-    const bands = [7, 17, 37, 79, 157, 319, 647].map(n => Array.from({length:n}, () => rand()*2-1));
-    function noise(a, k) {
-      const b = bands[k], n = b.length, x = (a/tau+2)*n, i = Math.floor(x), u = smooth(x-i);
-      return b[i%n]*(1-u) + b[(i+1)%n]*u;
-    }
-    for (let j = 0; j <= layers; ++j) {
-      const v = j / layers;
-      for (let i = 0; i <= N; ++i) {
-        const a = i/N*tau, t = a + .07 * (1-v)*Math.sin(7*a+2.7*v);
-        const shoulder = 145 + 67*noise(t,0) + 51*noise(t,1) + 33*noise(t,2) + 24*noise(t,3);
-        const ridge = shoulder + 18*noise(t,4) + 9*noise(t,5) + 4*noise(t,6);
-        const h = (ridge*(ring ? 1.58 : .97)+48)*Math.pow(v,1.23)-54;
-        const radius = (ring ? 1520 : 1080) - 234*(1-v) - 60*noise(t,2) + 24*noise(t,3) + 12*noise(t,4);
-        pos.push(radius * Math.cos(a), h, radius * Math.sin(a));
-        if (i < N && j < layers) {
-          const k = start + j*stride + i;
-          idx.push(k,k+1,k+stride, k+1,k+stride+1,k+stride);
-        }
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
-  g.setIndex(idx); g.computeVertexNormals();
-  const m = new THREE.ShaderMaterial({
-    side:THREE.DoubleSide, transparent:true, forceSinglePass:true, depthWrite:false, fog:false,
-    uniforms:{ fogC:{value:W.fogColor}, vis:{value:.45}, key:{value:W.sunDir} },
-    vertexShader:`varying vec3 p,n;
-      void main() { p=position; n=normal; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader:`uniform vec3 fogC,key; uniform float vis; varying vec3 p,n;
-      void main(){
-        vec3 nor=normalize(n);
-        float farRange=smoothstep(1190.,1420.,length(p.xz));
-        float ice=smoothstep(.44,.78,nor.y+.22*smoothstep(54.,260.,p.y));
-        float sun=max(dot(nor,key),0.);
-        vec3 cliff=mix(vec3(.065,.099,.15),vec3(.37,.48,.61),ice);
-        cliff+=vec3(.92,.71,.49)*(.25+.7*ice)*sun;
-        float clear=vis*smoothstep(3.,164.+80.*farRange,p.y);
-        vec3 col=mix(fogC,cliff,clear*(.95-.28*farRange));
-        gl_FragColor=vec4(col,(.46+.4*vis)*smoothstep(-18.,80.,p.y));
-      }`,
-  });
-  W.mtn=new THREE.Mesh(g,m); W.mtn.renderOrder=-9; W.mtn.frustumCulled=false;
-  G.scene.add(W.mtn);
 }
 
 // Windblown spindrift. Short, discontinuous, bent wakes dissolve before the camera
@@ -389,7 +370,19 @@ function groundGeo(d0, d1) {
 }
 
 let TSM = null;
-function trackside(grp, d0, halt) {
+// A distant halt has over 150 separate building parts. Advance one short
+// section per frame behind the fog, and always finish it before rendering
+// the cell. Initial loads and checkpoint jumps still get complete scenery.
+const pendingBuildings=new WeakMap();
+function advanceBuilding(grp,complete){
+  const job=pendingBuildings.get(grp);
+  if(!job)return;
+  do{
+    if(job.next().done){pendingBuildings.delete(grp);return;}
+  }while(complete);
+}
+
+function* trackside(grp, d0, halt) {
   const b = new Builder(), H = (x, d) => hill(x, d);
   if (!TSM) TSM = { ...M, glass: new THREE.MeshStandardMaterial({ color: 0x1a2226, roughness: 0.08, metalness: 0.6, envMapIntensity: 1.5 }), lampOff: new THREE.MeshStandardMaterial({ color: 0xd8d2c0, emissive: 0xffd9a0, emissiveIntensity: 0.3, roughness: 0.4 }) };
   if (halt) {
@@ -399,6 +392,7 @@ function trackside(grp, d0, halt) {
     b.box(3.0, 0.5, -db + 0.2, 5.7, 0.56, -da - 0.2, 'snow', 0xffffff);
     for (let d = da + 4; d < db; d += 9) { b.cyl(5.3, 2.6, -d, 0.06, 0.08, 4.2, 'pGrey', 0x5a5e5a, 0, 0, 0, 8); b.boxC(4.9, 4.65, -d, 0.8, 0.08, 0.08, 'pGrey', 0x5a5e5a); b.boxC(4.5, 4.55, -d, 0.3, 0.14, 0.3, 'lampOff', 0); }
     for (const d of [da + 9, db - 13]) { b.boxC(5.2, 0.95, -d, 0.45, 0.06, 1.8, 'wood', 0x6e5a42); b.boxC(5.42, 1.25, -d, 0.06, 0.5, 1.8, 'wood', 0x6e5a42); for (const e of [-0.75, 0.75]) b.boxC(5.2, 0.72, -d + e, 0.4, 0.45, 0.06, 'steel', 0x333333); }
+    yield;
     // station house: plastered and painted, white trim, gabled iron roof along the line, chimney, two doors, windows
     const x0 = 8, x1 = 14.5, dc = d0 + 38, hl = 5.5, g = Math.min(H(x0, dc), H(x1, dc), H(x0, dc - hl), H(x1, dc + hl)) - 0.2, h = 3.6;
     b.box(x0, g, -dc - hl, x1, g + h, -dc + hl, 'pWhite', 0xd9bf86);                                                     // limewashed ochre
@@ -407,6 +401,7 @@ function trackside(grp, d0, halt) {
     for (const dz of [-hl, hl]) for (const xx of [x0, x1]) b.boxC(xx, g + h / 2, -dc + dz, 0.3, h, 0.3, 'pWhite', 0xe8e2d4); // corner pilasters
     gable(b, (x0 + x1) / 2, g + h, -dc, x1 - x0, hl * 2, 1.6, 'pWhite', 0xd9bf86, false);
     b.box(11.6, g + h + 0.8, -dc - 2.4, 12.2, g + h + 2.6, -dc - 1.8, 'concrete', 0x7a4a3a);
+    yield;
     for (const dz of [-4.0, -1.6, 1.6, 4.0]) { // windows on the platform side
       b.boxC(x0 - 0.08, g + 1.9, -dc + dz, 0.04, 1.3, 0.85, 'glass', 0); b.boxC(x0 - 0.035, g + 1.9, -dc + dz, 0.08, 1.5, 1.05, 'pWhite', 0xe8e2d4);
       b.boxC(x0 - 0.115, g + 1.9, -dc + dz, 0.04, 1.3, 0.05, 'pWhite', 0xe8e2d4); b.boxC(x0 - 0.12, g + 1.15, -dc + dz, 0.2, 0.06, 1.15, 'pWhite', 0xe8e2d4);
@@ -417,26 +412,36 @@ function trackside(grp, d0, halt) {
     const nm = ['ПЛАТФОРМА 112 КМ', 'РАЗЪЕЗД ТАЁЖНЫЙ', 'ОСТ. ПУНКТ 147 КМ', 'РАЗЪЕЗД КЕДРОВЫЙ'][Math.floor(d0 / 720) % 4];
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.62), new THREE.MeshStandardMaterial({ map: labelTex(nm, { bg: '#2a3f6a', fg: '#f0ece0', font: 'bold 64px Arial' }), roughness: 0.6 }));
     sign.position.set(x0 - 0.12, g + h + 0.35, -dc); sign.rotation.y = -Math.PI / 2; grp.add(sign);
+    sign.userData.stationLabel=true;
+    yield;
     // a picket fence along the back, a woodpile, a water barrel
-    for (let d = dc - 14; d < dc + 14; d += 0.35) b.boxC(17.5, H(17.5, d) + 0.55, -d, 0.06, 1.1, 0.1, 'wood', 0x5e4e3c);
+    for (let d = dc - 14,i=0; d < dc + 14; d += 0.35) {
+      b.boxC(17.5, H(17.5, d) + 0.55, -d, 0.06, 1.1, 0.1, 'wood', 0x5e4e3c);
+      if(++i%16===0)yield;
+    }
     for (const y of [0.35, 0.85]) b.box(17.45, H(17.5, dc) + y, -dc - 14, 17.55, H(17.5, dc) + y + 0.08, -dc + 14, 'wood', 0x5e4e3c);
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 7 - i; j++) b.cyl(15.6, H(15.6, dc + 6) + 0.12 + i * 0.19, -(dc + 6.2 - j * 0.22 - i * 0.11), 0.11, 0.11, 1.1, 'wood', 0x6a5238, 0, 0, Math.PI / 2, 8);
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 7 - i; j++) b.cyl(15.6, H(15.6, dc + 6) + 0.12 + i * 0.19, -(dc + 6.2 - j * 0.22 - i * 0.11), 0.11, 0.11, 1.1, 'wood', 0x6a5238, 0, 0, Math.PI / 2, 8);
+      yield;
+    }
     b.cyl(14.9, H(14.9, dc - 4) + 0.45, -dc + 4, 0.32, 0.32, 0.9, 'pRust', 0xffffff, 0, 0, 0, 12);
   } else {
     // linesman's hut: log walls, gabled roof across the line, a stovepipe, a door toward the track, a little porch
     const dc = d0 + 50, x0 = 6.5, x1 = 9.7, g = Math.min(H(x0, dc - 1.8), H(x1, dc + 1.8)) - 0.15, h = 2.5;
     b.box(x0, g, -dc - 1.8, x1, g + h, -dc + 1.8, 'wood', 0x5e4a36);
     for (let y = g + 0.12; y < g + h; y += 0.22) for (const xx of [x0 - 0.03, x1 + 0.03]) b.boxC(xx, y, -dc, 0.06, 0.05, 3.85, 'wood', 0x4e3c2c);
+    yield;
     gable(b, (x0 + x1) / 2, g + h, -dc, x1 - x0, 3.6, 1.1, 'wood', 0x5e4a36, true);
     b.boxC(x0 - 0.045, g + 1.0, -dc + 0.5, 0.12, 2.0, 0.85, 'wood', 0x3e3024); b.boxC(x0 - 0.10, g + 1.55, -dc - 0.9, 0.04, 0.6, 0.6, 'glass', 0);
     b.boxC(x0 - 0.045, g + 1.55, -dc - 0.9, 0.10, 0.72, 0.72, 'pWhite', 0xe0dcd0);
     b.cyl(9.0, g + h + 1.1, -dc - 1.0, 0.07, 0.07, 1.8, 'steel', 0x2e2e2c, 0, 0, 0, 8);
     b.boxC(5.9, g + 0.12, -dc + 0.5, 1.1, 0.12, 1.4, 'wood', 0x6a5640);
   }
+  yield;
   b.build(TSM, grp, { cast: true });
 }
 
-function buildChunk(k) {
+function buildChunk(k,defer=false) {
   const L = W.L, d0 = k * L, d1 = d0 + L;
   const grp = new THREE.Group();
   const r = mulberry32(1000 + k * 7919);
@@ -471,7 +476,10 @@ function buildChunk(k) {
   // linesman's hut; both on the right of the line (the telegraph poles run on the left). Trees and rocks keep clear.
   const halt = k % 9 === 4 && !inG(d0 + 40, 30), hut = !halt && k % 4 === 1 && !inG(d0 + 50, 10);
   const clear = (x, d) => (halt && x > 0 && x < 22 && d > d0 + 12 && d < d0 + 68) || (hut && x > 4 && x < 15 && d > d0 + 42 && d < d0 + 58);
-  if (halt || hut) trackside(grp, d0, halt);
+  if (halt || hut) {
+    pendingBuildings.set(grp,trackside(grp,d0,halt));
+    if(!defer)advanceBuilding(grp,true);
+  }
   // trees & rocks
   const trees = [[], []], rocks = [];
   const nT = 95;
@@ -527,11 +535,7 @@ function buildChunk(k) {
     }
   }
   const pm = pb.build({ p: W.mat.pole }, grp, { cast: false });
-  if (wires.length) {
-    const wg = new THREE.BufferGeometry();
-    wg.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
-    grp.add(new THREE.LineSegments(wg, W.mat.wire));
-  }
+  if(wires.length)drawWires(grp,wires,.018);
   // km posts & signal boxes occasionally
   if (k % 3 === 0 && !inG(d0 + 30, 5)) {
     const sb = new Builder();
@@ -548,7 +552,9 @@ function buildChunk(k) {
 function disposeGroup(g) {
   // Chunk instances own their matrix buffers but share the underlying spruce, sleeper and rock meshes.
   const shared = new Set(Object.values(W.geo));
+  pendingBuildings.delete(g);
   g.traverse(o => {
+    if(o.userData.stationLabel){o.material.map.dispose();o.material.dispose();}
     if (o.isInstancedMesh) o.dispose();
     else if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose();
   });
@@ -571,12 +577,13 @@ export function updateChunks(force = false) {
   for (let k = k0; k <= k1; k++) {
     if (W.chunks.has(k)) continue;
     if (!force && built >= 1) break; // spread work across frames
-    const c = buildChunk(k);
+    const c = buildChunk(k,!force);
     W.root.add(c); W.chunks.set(k, c); built++;
   }
   const eye = G.camera.position, z = eye.z-G.s;
   for (const [k,c] of W.chunks) {
     c.visible = Math.abs((k+.5)*L + z) < reach + L*.5 + 14;
+    advanceBuilding(c,force||c.visible);
     if (c.visible) c.userData.forest.refresh(eye.x,z);
   }
 }
@@ -699,21 +706,27 @@ export function updateWorld(dt) {
   const cam = G.camera;
   // A long swell and shorter gusts. Snow is integrated in the train frame.
   const gust = .85 + .34*Math.sin(G.t*.56) + .24*Math.sin(G.t*1.46);
+  W.crystals.value=1-.84*smooth(Math.abs(G.v)/13);
   W.snowOffset.x += W.snowWind.x * dt * (G.lvl === 3 ? 2.2 : 1.25) * gust;
   W.snow.material.uniforms.uAlpha.value = .42 + .27*gust;
   W.snowOffset.y += W.snowWind.y * dt;
   W.snowOffset.z += (G.v + W.snowWind.z) * dt;
   W.snowOffset.x %= 70; W.snowOffset.y %= 36; W.snowOffset.z %= 110;
   const u = W.snow.material.uniforms;
+  // The falling volume wraps every 36 m. Its lateral oscillation has a
+  // different period, so it must never jump when the volume wraps.
+  u.uSway.value=(u.uSway.value+W.snowWind.y*.21*dt)%(2*Math.PI);
   u.uOffset.value.copy(W.snowOffset);
-  u.uCam.value.copy(cam.position);
-  W.sky.position.copy(cam.position);
   W.sky.material.uniforms.uT.value += dt;
   const fogK = clamp((W.fogDensity - 0.003) / 0.009, 0, 1);
   W.sky.material.uniforms.uNight.value = G.north?.night ?? 0;
   W.sky.material.uniforms.uPolar.value = G.state === 'cine' || G.state === 'end' ? 0 : G.lvl === 3 ? .94 : G.lvl === 5 ? .55 : .32;
   W.sky.material.uniforms.uFog.value = 0.55 + fogK * 0.45;
-  if (W.mtn) { W.mtn.position.set(cam.position.x, 0, cam.position.z); W.mtn.material.uniforms.vis.value = 0.86 - fogK * 0.33; }
+  if(W.mtn) {
+    const range=W.mtn.material.uniforms;
+    range.vis.value=.86-fogK*.33;
+    range.night.value=Math.max(G.north?.night||0,1-smooth((W.fogColor.g-.055)/.19));
+  }
   if (W.drift) for (const d of W.drift) {
     const flow=d.userData.flow;
     flow.x+=dt*(W.snowWind.x*.6+1.6);flow.y+=dt*(G.v+1.7);
@@ -721,16 +734,6 @@ export function updateWorld(dt) {
     d.material.color.set(G.north?0x9caec3:0xdce7f3);
   }
   IN.cam = IN.boxes.length ? indoorAt(cam.position) : 0;
-  // shadow follows camera
-  const tgt = W.sun.target.position;
-  // Snap the shadow camera to its own light-space texels instead of metre jumps on the world axes.
-  const uAxis = W.shadowU ||= new THREE.Vector3(), vAxis = W.shadowV ||= new THREE.Vector3();
-  uAxis.set(W.sunDir.z,0,-W.sunDir.x).normalize(); vAxis.crossVectors(W.sunDir,uAxis);
-  const grid = 52 / W.sun.shadow.mapSize.x;
-  tgt.copy(cam.position); tgt.y -= 1;
-  const u0 = tgt.dot(uAxis), v0 = tgt.dot(vAxis);
-  tgt.addScaledVector(uAxis, Math.round(u0/grid)*grid-u0).addScaledVector(vAxis, Math.round(v0/grid)*grid-v0);
-  W.sun.position.copy(tgt).addScaledVector(W.sunDir, 70);
   // falling mid span
   const ms = W.midSpan;
   if (ms && ms.userData.falling && !ms.userData.done) {

@@ -1,4 +1,4 @@
-import { G, V3, angDiff, fwdYaw, smooth } from './core.js';
+import { G, V3, angDiff, fwdYaw, smooth, clamp } from './core.js';
 import { P } from './player.js';
 import { Human } from './humans.js';
 import { FX } from './fx.js';
@@ -36,8 +36,42 @@ function actorStep(a,dt) {
     }
   }
 }
+// Keep the operator's path up the steps completely open. The driver's
+// feet stay planted by the door while his shoulders and gaze track the
+// party. The gesture starts when his line reaches the front of the queue.
+function greet(n,dt) {
+  const a=n.driver, h=a.h, p=h.pos, t=G.t;
+  const arrival=n.detour?n.kolya.h:n.anya.h;
+  const approaching=n.phase==='escort'&&!n.arrived;
+  const distance=Math.hypot(arrival.pos.x-p.x,arrival.pos.z-p.z);
+  const wave=approaching?smooth((10-distance)/4)*smooth((distance-4)/2):0;
+  const time=a.speakingTime=(a.speakingTime??10)+dt;
+  const call=smooth(time/.32)*(1-smooth((time-(n.detour?1.35:2.17))/.62));
+  const welcome=n.detour?call:0, show=n.detour?0:call;
+  const glance=approaching?.63*smooth((13-distance)/7):.69*welcome;
+  const x=P.pos.x+(arrival.pos.x-P.pos.x)*glance;
+  const z=P.pos.z+(arrival.pos.z-P.pos.z)*glance;
+  // Keep the gaze on the approach as a player walks around or behind him.
+  const yaw=Math.PI+clamp(Math.atan2(x-p.x,Math.max(.66,z-p.z)),-1.29,.46);
+  h.yaw+=angDiff(h.yaw,yaw+.12*welcome-.15*show)*(1-Math.exp(-5.1*dt));
+  fwdYaw(h.yaw,h.aim);
+  const nod=.083*call*Math.sin(time*5.3);
+  h.aim.y=nod-.045-.07*show+.014*Math.sin(t*2.7);
+  h.aim.normalize();
+  h.crouchT=.05*welcome;
+  const f=h.aim, b=h.grips=a.grips;
+  const breathe=.012*Math.sin(t*2.32), pull=wave*Math.sin(6.1*t);
+  const hand=(v,d,s,y)=>v.set(p.x+f.x*d-f.z*s,p.y+y,p.z+f.z*d+f.x*s);
+  // Right glove points back through the open door to the radio. The
+  // other reaches towards Kolya or beckons once as the party approaches.
+  hand(b.R,.15+.16*show+.249*welcome,.249+.287*show+.052*welcome,
+    .953+breathe+.466*show+.326*welcome);
+  hand(b.L,.178+.045*welcome+.157*wave+.052*pull,-.183-.03*welcome-.138*wave,
+    1.042-breathe+.049*welcome+.56*wave+.061*pull);
+}
 export function poseCrew(n,dt) {
   actorStep(n.anya,dt);actorStep(n.kolya,dt);
+  greet(n,dt);
   const a=n.anya,k=n.kolya,h=a.h,c=k.h;
   for(const actor of [a,k]){
     const body=actor.h;

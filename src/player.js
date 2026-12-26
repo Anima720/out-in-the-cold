@@ -1,7 +1,7 @@
 import { prefs } from './preferences.js';
 import { G, THREE, clamp, damp, lerp, smooth, fwdYaw, rightYaw, dirFromYawPitch, rr } from './core.js';
 import { input, key, hit } from './input.js';
-import { clipLaunch } from './mobile-collision.js';
+import { rayProjectile } from './physics.js';
 import { moveChar, findLedge, GRAV, rayBoxes, supportAt, groundMat } from './physics.js';
 import { WP, fireWeapon, fireDShK, startReload, updateViewmodel, switchTo, startThrow, startThrowBack, startMelee, curDef, busy, resetWeapons, toggleUB, adsFov, WDEF } from './weapon.js';
 import { angDiff } from './core.js';
@@ -79,6 +79,21 @@ export function jumpOff() {
 
 const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _w = new THREE.Vector3();
 
+// Only pick up a grenade that is still reachable on the press frame.
+// The highlighted object may move behind a wall or a passing vehicle.
+function canReturn(){
+  return P.enabled&&!P.mounted&&!P.mantle&&!WP.hidden&&!WP.sw&&WP.meleeT<0&&WP.throwT<0&&G.state==='play';
+}
+const toFrag=new THREE.Vector3();
+function returnDistance(n,eye){
+  if(n.owner!=='enemy'||n.held||n.fuse<.35)return Infinity;
+  const dx=n.pos.x-P.pos.x,dz=n.pos.z-P.pos.z,dy=n.pos.y-P.pos.y,d=Math.hypot(dx,dz);
+  if(d>2.2||dy< -1.2||dy>1.7)return Infinity;
+  if(d>.7){const f=fwdYaw(P.yaw,_f);if(dx*f.x+dz*f.z<.2*d)return Infinity;}
+  const range=toFrag.subVectors(n.pos,eye).length();
+  return range>.04&&rayBoxes(eye,toFrag.normalize(),range-.04,true,true)?Infinity:d;
+}
+
 G.onMelee = () => {
   const e = P.meleeTarget; P.meleeTarget = null;
   if (e && e.h.alive && e.h.pos.distanceTo(P.pos) < 2.2) {
@@ -90,25 +105,36 @@ G.onMelee = () => {
   }
 };
 
-G.onThrow = () => {
-  const cam = G.camera, f = cam.getWorldDirection(new THREE.Vector3());
-  const r = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion), u = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
-  const pos = cam.position.clone().addScaledVector(f, 0.45).addScaledVector(r, -0.12).addScaledVector(u, -0.06);
-  const vel = f.clone().multiplyScalar(16.5).addScaledVector(u, 3.2);
-  vel.x += P.vel.x; vel.z += P.vel.z + P.carryZ;
-  clipLaunch(cam.position,pos);
-  throwNade(pos, vel, 'player');
-};
-
-// throw-back release: the snatched enemy grenade leaves the hand along the aim with whatever fuse it has left
-G.onThrowBack = (n) => {
-  const cam = G.camera, f = cam.getWorldDirection(new THREE.Vector3());
-  const r = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion), u = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
-  n.pos.copy(cam.position).addScaledVector(f, 0.45).addScaledVector(r, -0.12).addScaledVector(u, -0.06);
-  clipLaunch(cam.position,n.pos);
-  n.vel.copy(f).multiplyScalar(17).addScaledVector(u, 3.4); n.vel.x += P.vel.x; n.vel.z += P.vel.z + P.carryZ;
-  n.held = false; n.rest = false; n.onGround = false; n.warned = false; n.g.visible = true; n.owner = 'player';
-};
+// Match the screen point of the opening palm across the narrower
+// viewmodel FOV and the world camera. Sweep to it before spawning so a
+// release next to a wall, a window frame or a truck cannot cross it.
+function releaseFrag(power,arm,n) {
+  const cam=G.camera;
+  const q=cam.quaternion;
+  const ratio=Math.tan(cam.fov*Math.PI/360)/Math.tan(WP.cam.fov*Math.PI/360);
+  const {x,y,z}=arm.launch;
+  const d=new THREE.Vector3(x*ratio,y*ratio,z).applyQuaternion(q);
+  const len=d.length();d.normalize();
+  const hit=rayProjectile(cam.position,d,len,.039,null,.04);
+  const pos=cam.position.clone().addScaledVector(d,hit?Math.max(0,hit.t-.045):len);
+  const speed=n?17:10.2+11.6*power;
+  const vel=new THREE.Vector3(0,n?3.4:1.85+2.38*power,-speed).applyQuaternion(q);
+  vel.x+=P.vel.x;vel.z+=P.vel.z+P.carryZ;
+  if(n){
+    n.pos.copy(pos);n.vel.copy(vel);
+    n.held=false;n.rest=false;n.anchor=null;n.onGround=false;n.warned=false;
+    n.g.visible=true;n.owner='player';
+  }else{
+    n=throwNade(pos,vel,'player');
+    n.fresh=true;
+  }
+  // The hand only reached the release pose partway through this tick.
+  // A live return still burns for the whole tick, including time in hand.
+  n.flightStart=Math.max(0,WP.throwT-WP.cast.toss);
+  n.g.quaternion.multiplyQuaternions(q,arm.rotation);
+}
+G.onThrow=(power,arm)=>releaseFrag(power,arm,null);
+G.onThrowBack=(n,arm)=>releaseFrag(1,arm,n);
 
 // ---- melee (F when nothing to interact with, or V) with a short lunge toward a close enemy in front
 function doMelee() {
@@ -229,7 +255,10 @@ export function updatePlayer(dt) {
   if (!P.lockLook && G.state === 'play' && !G.paused) {
     const s = 0.0021 * input.sens * (ads ? (adsFov() < 40 ? 0.42 : 0.62) : 1) * (P.mounted ? 0.75 : 1);
     let mdx = input.mdx, mdy = input.mdy;
-    if (key('ArrowLeft')) mdx -= 900 * dt; if (key('ArrowRight')) mdx += 900 * dt;
+    if(!G.north?.tuning){
+      if (key('ArrowLeft')) mdx -= 900 * dt;
+      if (key('ArrowRight')) mdx += 900 * dt;
+    }
     if (key('ArrowUp')) mdy -= 500 * dt; if (key('ArrowDown')) mdy += 500 * dt;
     P.yaw -= mdx * s; P.pitch -= mdy * s; P.lookDX = mdx; P.lookDY = mdy;
   }
@@ -367,11 +396,14 @@ export function updatePlayer(dt) {
         const i = list.indexOf(WP.sw ? WP.sw.to : WP.cur);
         switchTo(list[(i + (input.wheel > 0 ? 1 : list.length - 1)) % list.length]);
       }
-      if (hit('KeyG')) { if (P.tbNade) startThrowBack(P.tbNade); else startThrow(); }
+      if(hit('KeyG')&&canReturn()){
+        if(!P.tbNade)startThrow();
+        else if(NADES.includes(P.tbNade)&&returnDistance(P.tbNade,cam.position)<=2.2)startThrowBack(P.tbNade);
+      }
       if (hit('KeyX') || (WP.ubOn && WP.cur === WP.prim && WP.ammo === 0 && WP.reserve === 0 && WP.cool <= 0 && !busy())) toggleUB(); // empty underbarrel: back to the rifle
       if ((hit(P.meleeKey) && !fInteract()) || hit('KeyV')) doMelee();
       if (WP.ammo === 0 && WP.reserve > 0 && !busy() && !input.lmb) startReload();
-      if (hit('KeyF') && P.canMount && (!G.groundFn || G.mg5) && P.pos.distanceTo(GUN_PIVOT) < 2.6) mount();
+      if (hit('KeyF') && WP.throwT<0 && P.canMount && (!G.groundFn || G.mg5) && P.pos.distanceTo(GUN_PIVOT) < 2.6) mount();
     }
     P.eye.copy(cam.position);
     P.chest.copy(P.pos).setY(P.pos.y + (P.crouched ? 0.8 : 1.25)); if (P.leanOff) P.chest.addScaledVector(rightYaw(P.yaw, _r), P.leanOff * 0.5);
@@ -379,13 +411,11 @@ export function updatePlayer(dt) {
   if (P.mounted || P.mantle) { P.lean = 0; P.leanOff = 0; }
   // enemy grenade close by and not about to go off: offer the throw-back
   P.tbNade = null;
-  if (P.enabled && !P.mounted && WP.throwT < 0 && G.state === 'play') {
-    const f = fwdYaw(P.yaw, _f); let bd = 2.2;
-    for (const n of NADES) {
-      if (n.owner !== 'enemy' || n.held || n.fuse < 0.35) continue;
-      const dx = n.pos.x - P.pos.x, dz = n.pos.z - P.pos.z, dy = n.pos.y - P.pos.y, d = Math.hypot(dx, dz);
-      if (d > bd || dy < -1.2 || dy > 1.7 || (d > 0.7 && (dx * f.x + dz * f.z) / d < 0.2)) continue;
-      bd = d; P.tbNade = n;
+  if(canReturn()){
+    let nearest=2.2;
+    for(const n of NADES){
+      const d=returnDistance(n,P.eye);
+      if(d<=nearest){nearest=d;P.tbNade=n;}
     }
   }
   // health regen

@@ -1,3 +1,4 @@
+import { clearCast } from './throw-clock.js';
 import { sendCoordinates } from './signals.js';
 // Part 4 finale: the 99% RPG, blackout, Grinch's drag, waking on the ops-room floor (checkpoint 7),
 // Krasin's breach, bullet time (after COD4's last scene), the crawl to the console, the manual send, the monologue.
@@ -172,7 +173,7 @@ function lunge(rdt, dist) {
 function forcePistol() {
   for (const [k, m] of Object.entries(WP.models)) m.g.visible = k === 'pistol';
   WP.cur = 'pistol'; WP.m = WP.models.pistol; WP.m.g.add(WP.flash); WP.flash.position.copy(WP.m.muzzle);
-  WP.sw = null; WP.reloadT = -1; WP.throwT = -1; WP.meleeT = -1;
+  WP.sw = null; WP.reloadT = -1; clearCast(WP); WP.meleeT = -1;
   WP.st.pistol.ammo = Math.max(WP.st.pistol.ammo, 12); WP.st.pistol.reserve = Math.max(WP.st.pistol.reserve, 17);
 }
 function heart(dt, period, vol = 0.75) {

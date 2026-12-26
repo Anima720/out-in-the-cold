@@ -35,6 +35,23 @@ def main():
         ev("__begin(1); __sim(.88)")
         assert ev("__A.field.space==='open' && __A.field.mode==='fight' && __A.field.pressure>0")
         record("mix_rail")
+        # A zero-length frame is normal while waiting for the mouse lock.
+        # A stagger must not poison the weapon pose or its next spatial shot.
+        recoil=ev("""()=>{
+          const e=__G.enemies.find(v=>v.h.alive && v.h.hp>2 && !v.h.downed && v.kind!=='gunner' && !v.h.sit);
+          const h=e.h;
+          h.hurt(1,new __THREE.Vector3(0,0,-1),'torso',2);
+          const initial=h.pos.clone(),hold=e.stagT;
+          for(let i=0;i<3;i++){e.update(0);h.update(0)}
+          const still=h.pos.equals(initial)&&e.stagT===hold;
+          const finite=()=>[h.pos,h.vel,...h.j].every(p=>Number.isFinite(p.lengthSq()));
+          const ok=finite();
+          for(let i=0;i<20;i++){e.update(1/60);h.update(1/60)}
+          const fire=__play('ak_far',{pos:h.j[16],vol:.2});
+          return [hold>0,still,ok,finite(),h.spd,h.j[16].toArray(),fire!=null]
+        }""")
+        assert recoil[:4]==[True]*4 and recoil[6],recoil
+        print('PASS a hit during a zero-time render, recovery and spatial shot',recoil)
         ev("__begin(5);__P.pos.set(-1,.15,-2); __sim(1.1)")
         assert ev("__A.field.space==='room'"),ev("[__A.space,__A.field.space,__P.pos.toArray()]")
         ev("__play('glass',{pos:__P.pos,vol:.4,rev:.16})")

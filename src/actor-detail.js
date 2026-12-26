@@ -1,0 +1,56 @@
+import { G,THREE } from './core.js';
+import { actorIndices } from './actor-indices.js';
+
+// Change triangle connectivity only. All levels retain the original skin,
+// joint pose, colours, UVs, material and bounds. Pick level by angular size
+// at the current optical zoom, regardless of dynamic resolution.
+const cache=new WeakMap(),actors=new WeakMap();
+const decode=src=>new Uint16Array(Uint8Array.from(atob(src),c=>c.charCodeAt(0)).buffer);
+function makeViews(g,data){
+  const full=g.index.array,far=decode(data.distant),caster=decode(data.shadow);
+  const packed=new Uint16Array(full.length+far.length+caster.length);
+  packed.set(full);packed.set(far,full.length);packed.set(caster,full.length+far.length);
+  const index=new THREE.BufferAttribute(packed,1);
+  function range(start,count){
+    const view=new THREE.BufferGeometry();
+    for(const [k,v] of Object.entries(g.attributes))view.setAttribute(k,v);
+    view.setIndex(index);view.setDrawRange(start,count);
+    return view;
+  }
+  const near=range(0,full.length),distant=range(full.length,far.length);
+  function shadow(r,o,c,l,geo){
+    if(geo===near||geo===distant)geo.setDrawRange(full.length+far.length,caster.length);
+  }
+  function restore(r,o,c,l,geo){
+    if(geo===near)near.setDrawRange(0,full.length);
+    if(geo===distant)distant.setDrawRange(full.length,far.length);
+  }
+  return {near,distant,shadow,restore};
+}
+function prepare(av){
+  const {model,mesh}=av,base=model.g,entry=actorIndices[model.name];
+  // Workers have a separate face mesh. Named heroes and alternate rigs
+  // always retain their own geometry, including all facial animation.
+  if(!entry||mesh.geometry!==base||av.crew||!base.index||
+      entry.count!==base.attributes.position.count||entry.full!==base.index.count)return null;
+  if(!cache.has(base))cache.set(base,makeViews(base,entry));
+  const views=cache.get(base);
+  mesh.onBeforeShadow=views.shadow;mesh.onAfterShadow=views.restore;
+  return views;
+}
+export function updateActorDetail(camera){
+  const full=G.quality==='high'||G.state!=='play';
+  const zoom=1.37638192/camera.projectionMatrix.elements[5];
+  for(const h of G.humans){
+    const av=h.av;
+    if(!av?.mesh.visible)continue;
+    if(!actors.has(av))actors.set(av,prepare(av));
+    const views=actors.get(av);
+    if(!views)continue;
+    const mesh=av.mesh;
+    if(full){mesh.geometry=av.model.g;continue;}
+    const threshold=mesh.geometry===views.distant?12:15;
+    mesh.geometry=mesh.position.distanceToSquared(camera.position)*zoom*zoom>threshold*threshold
+      ?views.distant:views.near;
+  }
+}

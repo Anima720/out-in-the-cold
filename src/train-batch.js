@@ -48,7 +48,10 @@ function shareCorners(g){
   for(const [name,a] of Object.entries(g.attributes)){
     g.setAttribute(name,new THREE.BufferAttribute(a.array.slice(0,next*a.itemSize),a.itemSize,a.normalized));
   }
-  g.setIndex(new THREE.BufferAttribute(ids,1));
+  // Index width depends on the welded vertex count, not on the much
+  // larger triangle soup. Preserve the 0xffff primitive restart sentinel.
+  const index=next<65535&&ids.BYTES_PER_ELEMENT>2?new Uint16Array(ids):ids;
+  g.setIndex(new THREE.BufferAttribute(index,1));
 }
 
 function combine(pieces){

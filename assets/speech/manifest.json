@@ -335,6 +335,16 @@
       "text": "584bedcb6064a824",
       "lang": "en"
     },
+    "N_L20": {
+      "seconds": 5.304,
+      "text": "551e441d298c97d7",
+      "lang": "en"
+    },
+    "N_L21": {
+      "seconds": 4.776,
+      "text": "6e3fe4ab7f91fdb2",
+      "lang": "en"
+    },
     "N_S01": {
       "seconds": 1.848,
       "text": "94f16da315bf7f77",
@@ -453,6 +463,11 @@
     "N_S24": {
       "seconds": 3.552,
       "text": "019ad3c41d29f62b",
+      "lang": "en"
+    },
+    "N_S25": {
+      "seconds": 3.84,
+      "text": "55fbf8ff15e87ff1",
       "lang": "en"
     },
     "N_Y01": {
@@ -594,6 +609,11 @@
       "seconds": 3.528,
       "text": "b540c3566383f3b6",
       "lang": "ru"
+    },
+    "N_Y29": {
+      "seconds": 4.68,
+      "text": "9814cc5a370edc11",
+      "lang": "en"
     },
     "P1_GRIN_01": {
       "seconds": 4.272,

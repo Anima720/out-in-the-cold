@@ -5,6 +5,7 @@ import { HUD } from './hud.js';
 import { input } from './input.js';
 import { CHECKPOINT, previous, save, prefs, sliders, formatted } from './preferences.js';
 import { setMix } from './audio.js';
+import { showTitleTheme, updateTitleVolume } from './title-theme.js';
 
 const CHAPTERS = [
   [10, '01', '坍塌', '地下 430 米。矿灯还亮着，有人比你们更急着离开。'],
@@ -20,7 +21,8 @@ const NOTES = {
 const KEYS = [
   ['W A S D', '移动'], ['Shift', '冲刺'], ['C', '蹲伏'], ['空格', '跳跃 / 攀爬'],
   ['Q / E', '左右探身'], ['左 / 右键', '射击 / 瞄准'], ['R', '换弹'], ['F', '互动 / 近战'],
-  ['1 / 2 / 3', '切换武器'], ['X', '下挂武器'], ['G', '投掷 / 掷回'], ['4', '阔剑地雷'],
+  ['1 / 2 / 3', '切换武器'], ['X', '下挂武器'], ['轻按 G', '快速投掷手雷'], ['按住 G', '蓄力，松开投掷'],
+  ['来雷时按 G', '捡起回投'], ['4', '阔剑地雷'],
   ['T', '指定 / 取消集火'], ['冲刺 + C', '滑铲'], ['B', '收录电报'], ['V', '近战'], ['I', '检视武器'], ['F3', '帧率和分辨率'], ['F11', '全屏'], ['Esc', '暂停 / 返回'],
 ];
 const group = (title, tag, values, active) => `<div class="option"><span>${title}</span><div class="seg">${values.map(([k, label]) =>
@@ -37,7 +39,7 @@ export function settings(q) {
 export function applyPrefs() {
   input.sens = prefs.sens;
   document.documentElement.style.setProperty('--caption-scale', prefs.captions / 100);
-  setMix();
+  setMix();updateTitleVolume();
 }
 export function bindSettings(setQuality) {
   for (const tag of ['q', 'd', 'rate']) {
@@ -121,6 +123,7 @@ export function showTitle(q, setQuality, begin) {
   HUD.menu.querySelector('.nav').focus({ preventScroll: true });
   snow = HUD.menu.querySelector('canvas').getContext('2d');
   flakeTime = 0;
+  showTitleTheme();
 }
 
 // Independent wind-borne snow and flare sparks on the title. No WebGL work behind the opaque cover.

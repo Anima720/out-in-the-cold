@@ -1,4 +1,15 @@
-# 交接文件（2026-12-04 更新，v8.7）
+# 弃于寒冬 · 2026-12-26 发布交接
+
+当前分支 `v6-sandman`，运行 `npm ci` 和 `npm run build` 后打开 `dist/index.html`。本地试玩及回归入口见 [README](README.md)。
+
+- 《留灯人》保留独立进度和两种救援方案，补齐维修班拒绝封桥的原因、实名放行记录、泵房对话与测向仪操作。最新录音及清单在 `assets/speech`，仍保留此前重制的全部 210 条，另有四句新增独白。
+- 投掷由 `throw-clock.js` 管理，拔环和前挥分别驱动手腕。受击、切章及暂停后的检查见 `tools/test_throw.py`。`tools/test_throw_clock.mjs` 扫描不同帧率下实际可见的手模。
+- `tools/test_north.py` 走通两种结局。`tools/test_north_keys.py`、`tools/test_north_receiver.py` 和 `tools/test_north_records.py` 分别检查对话按键、仪表及记录界面。`tools/test_voice_faces.py` 检查发声人和镜头。
+- `tools/test_title_theme.py` 检查封面配乐，`tools/test_field_models.py` 检查持枪与落地模型。帧率取决于机型、浏览器与画质，实测请使用 `tools/benchmark_play.py`。
+
+---
+
+## 历史交接（2026-12-04，v8.7）
 
 > 阅读顺序：本文件第 0 节 → `docs/v7/BACKLOG.md` → `docs/v6/COMMON.md` → `README.md`。下面「2026-11-17」以后的各节是更早的记录，仍可参考。
 > 在线试玩：https://anima720.github.io/out-in-the-cold/ （`.github/workflows/pages.yml`：`v6-sandman` 上任何游戏改动都会重建并强制更新 `gh-pages` 分支，那个分支只放构建产物）。

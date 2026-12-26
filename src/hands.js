@@ -241,7 +241,7 @@ function wrapThumb(H,P,m,mirror,targets) {
 // intermediate sample. All support grips end at one identical open pose so
 // the same visible mesh can change contact surface mid-reach without a cut.
 const WORK_GRIPS=new Set(['magHand','pkmCover','rocket','carry']);
-const LIVE_GRIPS=new Set([...WORK_GRIPS,'rifleL','rifleR','pistolL','pistolR','rpgL','rpgR','iglaL','iglaR','nade']);
+const LIVE_GRIPS=new Set([...WORK_GRIPS,'rifleL','rifleR','pistolL','pistolR','rpgL','rpgR','iglaL','iglaR','nade','loopPull']);
 function bakeRelease(b,key,o,m,H,P,mirror,prims){
   if(!LIVE_GRIPS.has(o.tag))return;
   const release=o.tag==='nade', trigger=!mirror, first=b.parts.get(key), shell=first.slice(-2);

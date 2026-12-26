@@ -150,13 +150,23 @@ function workingHand(r,cam,m,w,u){
   return stay(r,cam);
 }
 
+// A free hand carries its own grip. Preserve the wrist seam but let
+// the sleeve aim back towards the elbow while the prop rotates.
+export function freeWrist(node,cam,open,left) {
+  const r=rigs.get(node);
+  cameraSpace(home,node,cam);
+  inv.copy(home).invert();
+  home.multiply(r.rest).decompose(pivot,turn,scale);
+  place(r,r,open,left);
+}
+
 export function driveHands(w,m,u) {
   const cam=w.cam, a=rigs.get(m.lh?.userData.anim), b=rigs.get(m.rh?.userData.anim);
   if(a){
     cameraSpace(inv,a.node,cam).invert();
     if(u>=0)workingHand(a,cam,m,w,u);
     else stay(a,cam,null,Math.max(0,w.checkMix||0)*.085);
-    a.node.visible=!(w.throwArm.pivot.visible && w.throwT*(w.tbK||1)>.065);
+    a.node.visible=true;
   }
   if(b){
     cameraSpace(home,b.node,cam);

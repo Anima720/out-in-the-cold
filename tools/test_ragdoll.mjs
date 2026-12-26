@@ -22,16 +22,18 @@ const {G,THREE,reseed,mulberry32,Human,initHumans,J,clearHumans,Raider,TX,M,buil
 // Canvas stub: every drawing call is a no-op; getImageData hands back a blank pixel buffer (src/trees.js builds its needle
 // card alpha from it), so adding pixel-level texture code to the game does not break this CPU-only fixture.
 const draw=()=>{}, blank=(x,y,w,h)=>({data:new Uint8ClampedArray(Math.max(1,w*h)*4),width:w,height:h});
-const ctx=new Proxy({}, {get:(o,k)=>k==='getImageData'?blank:k==='createImageData'?(w,h)=>blank(0,0,w,h):(o[k]??draw),set:(o,k,v)=>(o[k]=v,true)});
+const gradient=()=>({addColorStop:draw});
+const ctx=new Proxy({createRadialGradient:gradient,createLinearGradient:gradient,measureText:()=>({width:12})}, {get:(o,k)=>k==='getImageData'?blank:k==='createImageData'?(w,h)=>blank(0,0,w,h):(o[k]??draw),set:(o,k,v)=>(o[k]=v,true)});
 globalThis.document={createElement(tag){assert.equal(tag,'canvas');return {getContext:()=>ctx};}};
 TX.camoRU=TX.camoUS=TX.bark=TX.wood={map:null,normalMap:null,orm:null}; // texture sets the station, humans and trees read
 G.scene=new THREE.Scene();G.groundFn=ground5;G.state='play';G.lvl=5;G.v=0;G.hud=null;
 G.fx={impact(){},decal(){},flash(){},tracer(){},muzzle(){}};D.cur={id:'ragdoll-fixture'};
 initHumans();
-M.steel=new THREE.MeshStandardMaterial();
+M.concrete=M.steel=new THREE.MeshStandardMaterial();
 W.mat={snow:M.steel,tree:M.steel,scrub:M.steel};
 W.geo={tree1:new THREE.BoxGeometry(1,1,1),tree2:new THREE.BoxGeometry(1,1,1),scrub:new THREE.BoxGeometry(1,1,1)};
 for(const key of Object.getOwnPropertyNames(Builder.prototype))if(key!=='constructor')Builder.prototype[key]=function(){return this;};
+Builder.prototype.build=()=>[]; // station iterates the list of material batches
 buildStation();stationColliders();
 console.log('Actual station collision boxes:',G.boxes.length);
 const originalRandom=Math.random, dt=1/60;

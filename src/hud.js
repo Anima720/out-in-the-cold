@@ -19,6 +19,23 @@ export function initHUD() {
   HUD.obj = $('div', 'obj', ui, '<div class="obj-k">目标</div><div class="obj-t"></div>');
   HUD.objT = HUD.obj.querySelector('.obj-t');
   HUD.cross = $('div', 'cross', ui, '<i></i><i></i><i></i><i></i>');
+  // The arc measures arm strength only. Keep it inside the nearest danger arrow.
+  HUD.charge = $('div', 'throw-charge', ui, `
+    <svg viewBox="0 0 100 100" aria-hidden="true" fill="none">
+      <defs><path id="throw-scale" d="M8 38 A44 44 0 0 1 92 38" pathLength="100"/></defs>
+      <use href="#throw-scale" stroke="#091016" stroke-width="6" stroke-opacity=".8"/>
+      <use href="#throw-scale" stroke="#b5c8d0" stroke-opacity=".55" stroke-width="3.4"/>
+      <use class="power" href="#throw-scale" stroke="currentColor" stroke-width="3.4" stroke-dasharray="100"/>
+      <use href="#throw-scale" stroke="#111b21" stroke-width="4" stroke-dasharray="1.8 8.2" stroke-dashoffset=".9"/>
+      <path class="caps" d="M3 36.5 l10 3 M87 39.5 l10 -3" stroke="currentColor" stroke-width="3"/>
+      <circle cx="50" cy="50" r="2.7" fill="#fff" stroke="#161a1b" stroke-width="1"/>
+    </svg><span>松开<kbd>G</kbd>投掷</span>`);
+  HUD.charge.hidden = true;
+  HUD.charge.setAttribute('role', 'meter');
+  HUD.charge.setAttribute('aria-label', '手雷蓄力，松开 G 投掷');
+  HUD.charge.setAttribute('aria-valuemin', '0');
+  HUD.charge.setAttribute('aria-valuemax', '100');
+  HUD.chargeFill = HUD.charge.querySelector('.power');
   HUD.hitm = $('div', 'hitm', ui, '<i></i><i></i><i></i><i></i>');
   HUD.dmg = $('div', 'dmgind', ui);
   HUD.ammo = $('div', 'ammo', ui, '<div class="am-n"><b>30</b><span>/ 270</span></div><div class="am-bar"></div><div class="am-w">AK-74M</div><div class="am-g"></div><div class="heat"><i></i></div>');
@@ -68,6 +85,7 @@ export function initHUD() {
 // A direct chapter handoff can skip the menu. Drop short-lived UI as well as the objective.
 HUD.clearScene = () => {
   resetSignal(); clearOrder();
+  showCharge(null);
   HUD.objective(null); HUD.setMarker(null); HUD.setThreat(null); HUD.setPrompt(null);
   HUD.setUpload(null); HUD.setHold(null); HUD.setLock(null); HUD.hideBig(); HUD.say(null);
   HUD._locT = HUD._toT = HUD._objT = HUD.hitT = 0; HUD._pT = undefined;
@@ -145,6 +163,23 @@ HUD.showMenu = (cls, html, handlers = {}) => {
 HUD.show = (on) => { HUD.root.classList.toggle('hud-on', on); };
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
+// Null also covers throw-back and the follow-through after release. Zero is visible.
+function showCharge(value, danger = false) {
+  const el = HUD.charge;
+  if (!Number.isFinite(value)) {
+    if (!el.hidden) el.hidden = true;
+    return;
+  }
+  if (el.hidden) el.hidden = false;
+  el.classList.toggle('danger', danger);
+  if (HUD._power === value) return;
+  HUD._power = value;
+  const percent = clamp(value, 0, 1) * 100;
+  HUD.chargeFill.style.strokeDashoffset = 100 - percent;
+  el.classList.toggle('full', percent === 100);
+  el.setAttribute('aria-valuenow', Math.floor(percent));
+}
+
 export function updateHUD(dt) {
   const P = G.player;
   // Use the game clock: pause preserves reading time, and __sim expires cards just like normal play.
@@ -154,7 +189,7 @@ export function updateHUD(dt) {
     if (HUD._bigT > 0 && (HUD._bigT -= dt) <= 0) HUD.big.classList.remove('on');
     if (HUD._toT > 0 && (HUD._toT -= dt) <= 0) HUD.toastEl.classList.remove('on');
   }
-  if (G.state==='cine') return;
+  if (G.state==='cine') { showCharge(null); return; }
   const aiming = G.state === 'play' && !P.mounted && WP.adsT > 0.6;
   if (HUD._ads !== aiming) { HUD._ads = aiming; HUD.root.classList.toggle('ads', aiming); }
   // ammo / heat
@@ -193,22 +228,27 @@ export function updateHUD(dt) {
   const gk = `${WP.nades}|${WP.clay || 0}`;
   if (HUD._gk !== gk) { HUD._gk = gk; HUD.amG.innerHTML = '手雷 ' + '<i class="g"></i>'.repeat(WP.nades) + '<i class="g e"></i>'.repeat(Math.max(0, 3 - WP.nades)) + (WP.clay ? `<span class="clay">阔剑 ×${WP.clay}</span>` : ''); }
   // grenade danger indicators (enemy grenades nearby)
-  let gi = 0;
+  const charge = G.state === 'play' && !G.paused && !G.north && P.alive && !P.downed && !P.mounted
+    ? WP.throwCharge : null;
+  let gi = 0, dangerAbove = false;
   for (const n of NADES) {
     if (n.owner === 'player' || gi >= 3) continue;
     const dx = n.pos.x - P.pos.x, dz = n.pos.z - P.pos.z, d = Math.hypot(dx, dz);
     if (d > 10) continue;
     const ang = Math.atan2(-dx, -dz) - P.yaw;
+    // Never let a release instruction obscure a nearby enemy grenade.
+    if (Number.isFinite(charge) && d < 9 && Math.cos(ang) > .36) dangerAbove = true;
     const el = HUD.nadeInd[gi++];
     el.style.opacity = '1';
     el.style.transform = `translate(-50%,-50%) rotate(${(-ang * 180) / Math.PI}deg) translateY(${-60 - d * 6}px)`;
     el.classList.toggle('close', d < 4);
   }
   for (; gi < 3; gi++) HUD.nadeInd[gi].style.opacity = '0';
+  showCharge(charge, dangerAbove);
   // crosshair spread
   const spr = P.mounted ? 10 : 8 + (1 - WP.adsT) * (14 + WP.bloom * 30 + (P.moving ? 10 : 0));
   HUD.cross.style.setProperty('--s', `${spr}px`);
-  HUD.cross.style.opacity = WP.checkT>=0 ? '0' : P.mounted ? 0.9 : String(clamp(1 - WP.adsT * 1.6 - WP.sprintT, 0, 1));
+  HUD.cross.style.opacity = !HUD.charge.hidden || WP.checkT>=0 ? '0' : P.mounted ? 0.9 : String(clamp(1 - WP.adsT * 1.6 - WP.sprintT, 0, 1));
   HUD.hitT -= dt;
   HUD.hitm.style.opacity = HUD.hitT > 0 ? '1' : '0';
   // health feedback

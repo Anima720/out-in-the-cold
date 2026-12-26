@@ -1,3 +1,4 @@
+import { speechPose } from './articulation.js';
 // Pressurised flight deck, transport cabin and tracked rescue crew.
 // A seated pilot has a separate eye/camera anchor, an articulated headset
 // hand, and a cyclic hand tied to the column. None enter the combat roster.
@@ -167,9 +168,9 @@ function seat(b,x,z,h){
 function crewFace(group,other) {
   const model=AV.models[other?'mm03':'mm01'];
   if(!model)return null;
-  const source=workLayer({g:model.g},false),a=source.attributes;
-  const remap=new Int32Array(a.position.count).fill(-1),pos=[],uv=[],color=[],normals=[],idx=[],blink=[],jaw=[];
-  const p=a.position,n=a.normal,[lips,talk]=source.morphAttributes.position;
+  const source=workLayer({g:model.g,name:model.name},false),a=source.attributes;
+  const remap=new Int32Array(a.position.count).fill(-1),pos=[],uv=[],color=[],normals=[],idx=[],blink=[],jaw=[],round=[],wide=[];
+  const p=a.position,n=a.normal,[lips,talk,,purse,spread]=source.morphAttributes.position;
   for(let i=0;i<p.count;i++) {
     if(a.region.getX(i)<2||p.getY(i)>1.725)continue;
     remap[i]=pos.length/3;
@@ -182,6 +183,8 @@ function crewFace(group,other) {
     const shade=.24+.76*smooth((y+.078)/.066)*smooth((.157-y)/.056)*smooth((z+.011)/.108);
     color.push(shade*(.28+warm*1.24+.24*cold),shade*(.3+warm*.68+1.13*cold),shade*(.32+warm*.5+1.25*cold));
     blink.push(0,lips.getY(i),-lips.getZ(i));jaw.push(0,talk.getY(i),-talk.getZ(i));
+    round.push(-purse.getX(i),purse.getY(i),-purse.getZ(i));
+    wide.push(-spread.getX(i),spread.getY(i),-spread.getZ(i));
   }
   const ii=source.index.array;
   for(let i=0;i<ii.length;i+=3){
@@ -194,7 +197,7 @@ function crewFace(group,other) {
   g.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
   g.setAttribute('color',new THREE.Float32BufferAttribute(color,3));g.setIndex(idx);
   g.morphTargetsRelative=true;
-  g.morphAttributes.position=[blink,jaw].map(a=>new THREE.Float32BufferAttribute(a,3));
+  g.morphAttributes.position=[blink,jaw,round,wide].map(a=>new THREE.Float32BufferAttribute(a,3));
   g.computeBoundingSphere();
   const face=new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:model.tex.map,vertexColors:true}));
   face.name='flight crew';group.add(face);return face;
@@ -479,10 +482,9 @@ export function crewMotion(H,t,look,signal) {
       watch+.074*Math.sin(1.2*t+s)+.113*r,.048*Math.sin(.95*t)+.067*r,'YXZ');
     if(face){
       const blink=Math.max(0,1-Math.abs((t+(pilot?.67:1.86))%3.46-1.672)/.112);
-      const talking=pilot?Math.max(0,Math.min(smooth((t-1.1)/.26),1-smooth((t-5.22)/.19)),
-        Math.min(smooth((t-6.55)/.16),1-smooth((t-10.52)/.2))):0;
-      face.morphTargetInfluences[0]=blink;
-      face.morphTargetInfluences[1]=talking*(.48+.25*Math.sin(24*t)+.22*Math.sin(39*t));
+      const speech=pilot?speechPose(H):null;
+      const a=face.morphTargetInfluences;
+      a[0]=blink;a[1]=speech?.open||0;a[2]=speech?.round||0;a[3]=speech?.wide||0;
     }
     // Two links, with a consistent outward elbow pole through the lift.
     toEar.set(-.185,.029,-.054).applyQuaternion(head.quaternion).add(head.position);

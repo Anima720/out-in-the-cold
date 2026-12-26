@@ -6,20 +6,29 @@ import { G, THREE } from './core.js';
 // Contiguous ranges can be dropped only when their full AABB is outside
 // the eye frustum. The index buffer changes only as a new range crosses it.
 export class RidgeView {
-  constructor(mesh){
+  constructor(mesh,stride=384){
     this.mesh=mesh;
     this.transform=new THREE.Matrix4();
     this.frustum=new THREE.Frustum();
     this.blocks=[];
     const {index,attributes}=mesh.geometry;
     this.source=index.array.slice();
+    this.range={...mesh.geometry.drawRange};
     index.setUsage(THREE.DynamicDrawUsage);
-    const p=new THREE.Vector3(),stride=384;
+    const p=new THREE.Vector3();
     for(let begin=0;begin<index.count;begin+=stride){
       const end=Math.min(begin+stride,index.count),box=new THREE.Box3();
       for(let i=begin;i<end;i++)box.expandByPoint(p.fromBufferAttribute(attributes.position,this.source[i]));
       this.blocks.push({box:box.expandByScalar(.04),indices:this.source.subarray(begin,end),visible:true});
     }
+  }
+  restore(){
+    // A replay can show this surface without another preflight pass.
+    if(!this.blocks.some(b=>!b.visible))return;
+    const g=this.mesh.geometry;
+    g.index.array.set(this.source);g.index.clearUpdateRanges();g.index.needsUpdate=true;
+    g.setDrawRange(this.range.start,this.range.count);
+    for(const b of this.blocks)b.visible=true;
   }
   update(camera){
     const {mesh,transform,frustum,blocks}=this;
@@ -48,9 +57,28 @@ export class RidgeView {
   }
 }
 
+// The cloud field is smooth value noise. Store its repeating lattice once
+// and do each octave's four-way interpolation in the texture unit.
+export function cloudLattice() {
+  const n=512, bytes=new Uint8Array(n*n), f=Math.fround;
+  const fract=x=>f(x-Math.floor(x));
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const x=i-n/2, y=j-n/2;
+    const a=fract(f(x*f(.1031))), b=fract(f(y*f(.103))), c=fract(f(x*f(.0973)));
+    const k=f(f(f(a*f(b+f(33.33)))+f(b*f(c+f(33.33))))+f(c*f(a+f(33.33))));
+    bytes[j*n+i]=Math.round(255*fract(f(f(f(a+k)+f(b+k))*f(c+k))));
+  }
+  const tex=new THREE.DataTexture(bytes,n,n,THREE.RedFormat);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  tex.minFilter=tex.magFilter=THREE.LinearFilter;
+  tex.needsUpdate=true;
+  return tex;
+}
+
 export const polarSky = `
 uniform vec3 top, bot, sunDir;
 uniform float uT, uFog, uPolar, uNight;
+uniform sampler2D lattice;
 varying vec3 vP;
 float hash(vec2 p) {
   vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
@@ -59,7 +87,7 @@ float hash(vec2 p) {
 }
 float noise(vec2 p) {
   vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y);
+  return texture2D(lattice,(i+f+256.5)/512.).r;
 }
 float fbm(vec2 p) {
   float a=.52,s=0.;
@@ -78,12 +106,16 @@ void main() {
   if(uNight>.5){
     vec3 pole=normalize(vec3(-.35,.32,-.9));
     float radius=length(d-pole);
-    float st=hash(floor(p*135.));
+    vec2 cell=p*135., fp=fwidth(cell);
+    float footprint=max(fp.x,fp.y);
+    float st=hash(floor(cell));
+    float star=(1.-smoothstep(.3,1.25,footprint))*
+      (1.-smoothstep(.29-.24*footprint,.51+.24*footprint,length(fract(cell)-.5)));
     float veilWind=p.x*.67+sin(p.y*1.54+uT*.055)*.38+uT*.047;
     float ribbons=pow(max(0.,1.-abs(d.y-.36-.1*sin(veilWind*3.6))*4.4),2.);
     float striations=noise(vec2(veilWind*23.,d.y*2.1));
     col=mix(bot,top,smoothstep(-.02,.32,h));
-    col+=smoothstep(.9988,1.,st)*.53*smoothstep(.12,.33,h);
+    col+=smoothstep(.9988,1.,st)*.79*star*smoothstep(.12,.33,h);
     col+=vec3(.035,.137,.117)*ribbons*(.59+.41*striations);
     col+=vec3(.34,.48,.73)*(.12*exp(-radius*6.)+.35*exp(-radius*20.));
     col+=vec3(1.87,2.12,2.22)*(.6+.48*noise(d.xz*140.))*(1.-smoothstep(.027,.029,radius));
@@ -141,6 +173,10 @@ export function airShader(rt) {
       uniform float refraction;
       varying vec2 vUv;
       void main(){
+        if(refraction<=0. && dust<=0.) {
+          gl_FragColor=texelFetch(t,ivec2(gl_FragCoord.xy),0);
+          return;
+        }
         vec2 screenUv=vUv;
         // A short-lived compression front refracts only the background.
         // Read depth for the affected annulus; foreground cover remains still.
