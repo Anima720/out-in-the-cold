@@ -4,6 +4,7 @@
 import { THREE, G, V3, clamp, smooth, lerp, mulberry32 } from './core.js';
 import { Builder, mat4, canvasTex, TEX } from './geom.js';
 import { M } from './mats.js';
+import { attachBody, detachBody } from './mobile-collision.js';
 import { rescueTruck as addRescueTruck } from './rescue-truck.js';
 import { beam, block, cable } from './industry.js';
 import { W } from './world.js';
@@ -811,9 +812,8 @@ function rescueTruck(){
     panel(b,x-.649,y,zz,1.09,.131,.31,slate);
     for(let j=0;j<4;j++)panel(b,x-.65,y+.076,zz-.114+.074*j,1.053,.027,.034,dark);
   }
-  collide(x,1.36,z-3.51,3.12,2.77,7.42);
   collide(x-1.82,1.46,z+.64,.81,2.37,1.14);
-  addRescueTruck(detail(b,1,87),x,z);
+  S.rescue={group:addRescueTruck(detail(b,1,87),x,z)};
 }
 function washout(b){
   const x=2.48,z=-1.34,y=floorRidge(x,z);
@@ -1558,10 +1558,12 @@ export function showRidge(){
     S.firstBox=addBox(...S.boxes[0]);
     for(let i=1;i<S.boxes.length;i++)addBox(...S.boxes[i]);
   }
+  attachBody(S.rescue,'rescue');
   animateRidge(0,{});
   return S;
 }
 export function hideRidge(){
+  if(S.rescue)detachBody(S.rescue);
   if(S.root)S.root.visible=false;
 }
 export function animateRidge(dt,n={}){

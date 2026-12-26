@@ -1,4 +1,5 @@
 import { G, THREE, clamp } from './core.js';
+import { traceBodies, supportBodies, slideBodies, bodyCeiling, insideBody } from './mobile-collision.js';
 import { hill } from './world.js';
 
 export const GRAV = 19;
@@ -69,7 +70,18 @@ export function rayBox(o, d, b, max, outN) {
 
 // bullet = true: projectiles / line of sight. They ignore invisible player-only walls and see-through
 // colliders (tag 'fence': chain-link that blocks walking and vehicles, but not bullets, LOS, grenades or rockets).
-export function rayBoxes(o, d, max, bullet = true, glass = false) {
+export function rayBoxes(o,d,max,bullet=true,glass=false,ignore=null) {
+  const wall=rayStatic(o,d,max,bullet,glass);
+  return traceBodies(o,d,wall ? wall.t : max,ignore) || wall;
+}
+// A grenade bounces a radius before the static wall. The vehicle test
+// already expands each piece by that radius, so use the actual travel here.
+export function rayProjectile(o,d,step,pad,ignore=null,wallPad=0) {
+  const wall=rayStatic(o,d,step+wallPad,true,false);
+  const max=wall ? Math.max(0,wall.t-wallPad) : step;
+  return traceBodies(o,d,max,ignore,{step,pad}) || wall;
+}
+function rayStatic(o, d, max, bullet, glass) {
   let best = max, hb = null; const n = new THREE.Vector3();
   for (const b of G.boxes) {
     if (!b.enabled || (bullet && (b.inv || b.tag === 'fence')) || (b.tag === 'glass' && !glass)) continue; // glass: seen through, only bullets stop on it
@@ -108,7 +120,7 @@ export function rayGround(o, d, max) {
 // full scene raycast for bullets: boxes, ground, entities (with rayTest)
 export function raycast(o, d, max, ignore = null, opts = {}) {
   let best = null;
-  const hb = rayBoxes(o, d, max, true, !opts.noGlass);
+  const hb = rayStatic(o, d, max, true, !opts.noGlass);
   if (hb && hb.box.tag === 'glass') { // the round breaks the pane (if nothing nearer stops it first) and flies on
     const near = raycast(o, d, hb.t, ignore, { ...opts, noGlass: true });
     if (near) return near;
@@ -122,26 +134,26 @@ export function raycast(o, d, max, ignore = null, opts = {}) {
   if (hb) { best = hb; max = hb.t; }
   const hg = rayGround(o, d, max);
   if (hg) { best = hg; max = hg.t; }
-  const lists = [G.humans, G.sleds];
-  if (G.hind) lists.push([G.hind]);
-  if (G.helos && G.helos.length) lists.push(G.helos);
-  for (const list of lists) for (const e of list) {
+  // Resolve crew first. The cab window callback uses that distance to let
+  // an exposed occupant win over glass, while the bonnet remains solid.
+  for (const e of G.humans) {
     if (e === ignore || !e.rayTest) continue;
     if (opts.noCorpse && e.alive === false) continue;
     if (opts.factionSkip && e.faction === opts.factionSkip) continue;
     const r = e.rayTest(o, d, max);
     if (r && r.t < max) { best = r; best.ent = e; max = r.t; }
   }
+  const mobile=traceBodies(o,d,max,ignore,{bullet:true,occupant:best?.ent || null});
+  if (mobile && (!best || mobile.t<max)) best=mobile;
   if (best && !best.point) best.point = new THREE.Vector3().copy(o).addScaledVector(d, best.t);
-  if (best) best.t = best.t;
   return best;
 }
 
 const _d = new THREE.Vector3();
-export function los(a, b) {
+export function los(a, b, ignore=null) {
   _d.subVectors(b, a); const L = _d.length(); if (L < 1e-4) return true;
   _d.multiplyScalar(1 / L);
-  return !rayBoxes(a, _d, L - 0.05, true);
+  return !rayBoxes(a, _d, L - 0.05, true, false, ignore);
 }
 
 // ---- character support / movement (AABB feet, vertical cylinder approx)
@@ -153,7 +165,7 @@ export function supportAt(x, z, r, feet, maxUp) {
     const top = b.max.y;
     if (top <= feet + maxUp && top > y) { y = top; train = true; box = b; }
   }
-  return { y, train, box };
+  return supportBodies({ y, train, box },x,z,r,feet+maxUp);
 }
 
 function blocks(b, feet, h, step) {
@@ -203,6 +215,17 @@ export function moveChar(e, dt, isPlayer = true) {
       e.vel.z = 0;
     }
   }
+  const contact=slideBodies(e,nx,nz,step);
+  // A diagonal slide can point back into a wall already resolved above.
+  if (contact.x!==nx || contact.z!==nz) {
+    nx=contact.x; nz=contact.z;
+    for (const b of G.boxes) {
+      if ((!isPlayer && b.inv) || !blocks(b,feet,e.h,step)) continue;
+      if (nx+r<=b.min.x || nx-r>=b.max.x || nz+r<=b.min.z || nz-r>=b.max.z) continue;
+      if (e.pos.x+r<=b.min.x || e.pos.x-r>=b.max.x) nx=e.pos.x;
+      if (e.pos.z+r<=b.min.z || e.pos.z-r>=b.max.z) nz=e.pos.z;
+    }
+  }
   // Y
   e.vel.y -= GRAV * dt;
   let ny = e.pos.y + e.vel.y * dt;
@@ -220,6 +243,8 @@ export function moveChar(e, dt, isPlayer = true) {
       if (nx + r <= b.min.x || nx - r >= b.max.x || nz + r <= b.min.z || nz - r >= b.max.z) continue;
       if (b.min.y > feet + e.h - 0.05 && b.min.y < ny + e.h) { ny = b.min.y - e.h; e.vel.y = 0; }
     }
+    const cap=bodyCeiling(nx,nz,r,feet+e.h-.05,ny+e.h);
+    if (cap<ny+e.h) { ny=cap-e.h; e.vel.y=0; }
   }
   e.pos.set(nx, ny, nz);
 }
@@ -243,7 +268,7 @@ export function findLedge(pos, fwd, maxH = 1.8) {
       if (px + 0.25 < b.min.x || px - 0.25 > b.max.x || pz + 0.25 < b.min.z || pz - 0.25 > b.max.z) continue;
       if (b.min.y < best.y + 1.5 && b.max.y > best.y + 0.04) { clear = false; break; }
     }
-    if (clear) return best;
+    if (clear && !insideBody(px,pz,.25,best.y+.04,best.y+1.5)) return best;
   }
   return null;
 }

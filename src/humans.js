@@ -2,6 +2,7 @@ import { G, THREE, clamp, damp, lerp, smooth, fwdYaw, rightYaw, yawOf, angDiff, 
 import { triUV, mat4, rbox } from './geom.js';
 import { TX } from './mats.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { nearParts, resolveJoint } from './mobile-collision.js';
 import { raySegment, raySphere, groundY } from './physics.js';
 import { initAvatars, makeAvatar, avMotion } from './avatars.js';
 import { armMaterial, carriedArms } from './carried-arms.js';
@@ -827,6 +828,8 @@ export class Ragdoll {
       if (pc.x > b.max.x + 2.2 || pc.x < b.min.x - 2.2 || pc.y > b.max.y + 2.2 || pc.y < b.min.y - 2.2 || pc.z > b.max.z + 2.2 || pc.z < b.min.z - 2.2) continue;
       cand.push(b);
     }
+    const parts=this._mobile || (this._mobile=[]);
+    nearParts(pc,parts);
     let grounded = false;
     for (let it = 0; it < 7; it++) {
       for (const c of this.cons) {
@@ -857,6 +860,9 @@ export class Ragdoll {
           else if (k === 2) p.y = b.min.y - r; else if (k === 3) { p.y = b.max.y + r; grounded = true; }
           else if (k === 4) p.z = b.min.z - r; else p.z = b.max.z + r;
           if (it === 6) this.friction(i, k >> 1, 0);
+        }
+        for (const part of parts) if (resolveJoint(part,p,r)) {
+          grounded=true; if (it===6) this.friction(i,1,0);
         }
         const gy = groundY(p.x, p.z) + r;
         if (p.y < gy) {

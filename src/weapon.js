@@ -1,3 +1,4 @@
+import { alignPrism, focusEyepiece, SEAL } from './eye-relief.js';
 import { updateWork } from './north-tools.js';
 import { G, THREE, rr, clamp, damp, lerp, smooth } from './core.js';
 import { fireRocket } from './vehicles.js';
@@ -15,6 +16,7 @@ import { driveHands, rigArm, loosen } from './hand-motion.js';
 import { hand, gloveMats } from './hands.js';
 import { IN } from './indoor.js';
 import { W as WLD } from './world.js';
+import { clipLaunch } from './mobile-collision.js';
 import { raycast } from './physics.js';
 import { play, gunShot, impactSnd, A } from './audio.js';
 import { fireGL, GL, throwNade } from './grenade.js';
@@ -424,6 +426,7 @@ export function adsFov() { const m = WP.m; return m && m.adsFov && WP.cur === WP
 function equip(id, instant) {
   for (const [k, m] of Object.entries(WP.models)) m.g.visible = k === id;
   WP.cur = id; WP.m = WP.models[id];
+  if(WP.attm)WP.attm.scope.visible=false;
   if (WP.attm && WP.m.mount !== undefined) fitAttachments(WP.attm, WP.m, attOf(id));
   WP.m.g.add(WP.flash); WP.flash.position.copy(WP.m.muzzle);
   if (!instant) play('magin', { vol: 0.35, rev: 0 });
@@ -499,7 +502,7 @@ export function fireWeapon(player) {
   if (D.launcher || D.gl) {
     W.ammo--; W.cool = D.rate; W.kick = D.gl ? 1.2 : 1.6;
     const cam = G.camera; cam.getWorldDirection(_d);
-    muzzleWorld(_mz);
+    muzzleWorld(_mz); clipLaunch(cam.position,_mz);
     if (D.gl) { // 40 mm grenade: slow round on a ballistic arc, explodes on impact once armed
       _d.addScaledVector(_u, 0.035).normalize();
       fireGL(_mz.clone(), _d.clone().multiplyScalar(44).add(_o.set(player.vel.x, 0, player.vel.z + (player.carryZ || 0))));
@@ -620,7 +623,7 @@ export function updateViewmodel(dt, p) {
     W.scene.environmentIntensity = Math.max(.58,(G.scene.environmentIntensity ?? 1) * lerp(1,.65,ind));
     W.fill.intensity=.68+(1-Math.min(1,sk))*.21+ind*.04;
   }
-  if(G.north){updateWork(W,p,VM,dt);return;}
+  if(G.north){W.attm.scope.visible=false;updateWork(W,p,VM,dt);return;}
   // Cant the complete gun/optic around the eye's view axis, not the weapon's grip origin.
   W.root.rotation.z = W.inspect ? 0 : -(p.leanOff || 0) * 0.3 * (1 - W.adsT);   // hip: gun cants with the lean; ADS: rigid with the eye so sight/reticle stay on the crosshair
   W.cool = Math.max(0, W.cool - dt); W.dCool = Math.max(0, W.dCool - dt);
@@ -941,10 +944,14 @@ export function updateViewmodel(dt, p) {
     mdl.slide.position.z = lock ? 0.026 : cyc * 0.028;
   }
   x += (p.leanOff || 0) * 0.02 * (1 - ads);
-  // 2x scope at full ADS: hide the gun, show the eyepiece view (it sways with the gun)
-  const sv = mdl.optic === 'x2' && W.cur === W.prim && W.adsT > 0.86 && !busy() && !W.hidden;
-  mdl.g.visible = !sv; W.attm.scope.visible = sv;
-  if (sv) W.attm.scope.position.set(W.swayX * 0.5 + bx * 0.3, W.swayY * 0.5 + by * 0.3 + breathe, W.kick * 0.01);
+  // Centre the physical tube before the eye reaches its exit pupil.
+  // Touching the trigger moves the world camera and the rifle independently.
+  // A second kick here would move the reticle away from the shot's axis.
+  const prism=mdl.optic==='x2' && W.cur===W.prim && !W.hidden && !W.inspect &&
+    !p.mantle && !p.mounted && !p.downed && !busy();
+  const sv=prism && ads>=SEAL;
+  mdl.g.visible=!sv;W.attm.scope.visible=sv;
+  if(sv)focusEyepiece(W.attm.scope,ads);
   // Inspection has no gameplay lock. Both grips stay attached to the moving
   // receiver. A turn of the supporting wrist brings the upper rail into view.
   if (W.hidden||p.mantle||p.downed||busy()||G.north) W.checkT=-1;
@@ -972,6 +979,13 @@ export function updateViewmodel(dt, p) {
   const kz = W.cur === 'pistol' ? 0.045 : 0.035, kr = W.cur === 'pistol' ? 0.09 : 0.045;
   mdl.g.position.set(x + W.swayX + bx, y + W.swayY + by + breathe, z + W.kick * kz);
   mdl.g.rotation.set(rx + W.kick * kr + W.swayY * 0.6, ry + W.swayX * 0.8, rz + W.swayX * 0.5);
+  if(prism && ads>.21){
+    const k=alignPrism(ads);
+    const pos=mdl.g.position,rot=mdl.g.rotation;
+    pos.set(pos.x*(1-k),lerp(pos.y,-mdl.sightY,k),lerp(pos.z,mdl.adsZ-mdl.rearZ,k));
+    rot.set(rot.x*(1-k),rot.y*(1-k),rot.z*(1-k));
+    W.root.rotation.z*=1-k;
+  }
   driveHands(W,mdl,reloadPhase);
   W.root.visible = !W.hidden;
   updateDischarge(W,dt);

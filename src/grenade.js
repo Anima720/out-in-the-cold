@@ -1,7 +1,7 @@
 import { G, THREE, rr, clamp } from './core.js';
 import { Builder } from './geom.js';
 import { M } from './mats.js';
-import { rayBoxes, groundY, inGorge, rayGround } from './physics.js';
+import { rayProjectile, groundY, inGorge, rayGround } from './physics.js';
 import { play } from './audio.js';
 import { explodeAt } from './vehicles.js';
 import { J } from './humans.js';
@@ -36,6 +36,10 @@ export function updateNades(dt) {
   for (let i = NADES.length - 1; i >= 0; i--) {
     const n = NADES[i];
     n.fuse -= dt;
+    if (n.anchor) {
+      if (n.held || !n.rest || !n.anchor.owner.collider) { n.anchor=null; n.rest=false; }
+      else n.pos.copy(n.anchor.local).applyMatrix4(n.anchor.node.matrixWorld);
+    }
     if (n.held) { // in the player's hand (throw-back): rides along at the left hand, still burning
       const cam = G.camera; cam.getWorldDirection(_d);
       n.pos.copy(cam.position).addScaledVector(_d, 0.4); n.pos.y -= 0.1;
@@ -52,14 +56,24 @@ export function updateNades(dt) {
       const step = n.vel.length() * dt;
       if (step > 1e-5) {
         _d.copy(n.vel).normalize();
-        const hit = rayBoxes(n.pos, _d, step + 0.035, true);
+        const hit = rayProjectile(n.pos, _d, step, .035, null, .035);
         if (hit) {
-          n.pos.addScaledVector(_d, Math.max(0, hit.t - 0.035));
+          n.pos.addScaledVector(_d, Math.max(0, hit.t - (hit.mobile ? .0002 : .035)));
+          const body=hit.mobile?.collider;
+          _n.setScalar(0);
+          if (body && body.frame===G.frame && dt>0) _n.copy(body.motion).divideScalar(dt);
+          n.vel.sub(_n);
           const vn = n.vel.dot(hit.normal);
           n.vel.addScaledVector(hit.normal, -vn * 1.38); // restitution ~0.38
           n.vel.multiplyScalar(0.72);
           if (Math.abs(vn) > 1.5) play('clink', { pos: n.pos, vol: Math.min(0.8, Math.abs(vn) / 8), ref: 4 });
-          if (hit.normal.y > 0.7 && n.vel.length() < 0.6) { n.rest = true; n.vel.set(0, 0, 0); }
+          if (hit.normal.y > .7 && n.vel.length() < .6) {
+            n.rest=true; n.vel.setScalar(0);
+            if (body) {
+              const node=hit.surface?.node || body.group;
+              n.anchor={owner:hit.mobile,node,local:node.worldToLocal(n.pos.clone())};
+            }
+          } else n.vel.add(_n);
         } else n.pos.addScaledVector(n.vel, dt);
       }
       const gy = groundY(n.pos.x, n.pos.z) + 0.035;
@@ -73,7 +87,7 @@ export function updateNades(dt) {
       n.spin.multiplyScalar(1 - dt * 1.5);
     }
     if (n.onGround && !n.rest) n.vel.z += (G.v - n.vel.z) * Math.min(1, dt * 3);
-    if (n.rest && n.pos.y < 0.5) n.pos.z += G.v * dt; // resting on the moving ground
+    if (n.rest && !n.anchor && n.pos.y < 0.5) n.pos.z += G.v * dt; // resting on the moving ground
     // enemies shout and scatter when a player grenade lands near them
     if (n.owner === 'player' && !n.warned && n.vel.length() < 4) {
       for (const e of G.enemies) {
@@ -106,16 +120,18 @@ function updateGL(dt) {
     const r = GL[i]; r.life += dt;
     r.vel.y -= 9.8 * dt;
     const step = r.vel.length() * dt; _gd.copy(r.vel).normalize();
-    let hit = rayBoxes(r.pos, _gd, step, true), t = hit ? hit.t : step + 1;
+    let hit = rayProjectile(r.pos, _gd, step, .02), t = hit ? hit.t : step + 1;
     const hg = rayGround(r.pos, _gd, Math.min(step, t)); if (hg && hg.t < t) { hit = hg; t = hg.t; }
-    if (!hit) for (const h of G.humans) { // direct hit on a person
+    let person=null;
+    for (const h of G.humans) { // direct hit on a person
       if (!h.alive || h.faction === 'us' || h.hidden) continue;
       _gp.copy(h.j[J.P]); _gp.y += 0.2;
       const ox = _gp.x - r.pos.x, oy = _gp.y - r.pos.y, oz = _gp.z - r.pos.z, along = ox * _gd.x + oy * _gd.y + oz * _gd.z;
-      if (along < -0.3 || along > step + 0.3) continue;
+      if (along < -.3 || along > step || along>=t) continue;
       const px = ox - _gd.x * along, py = oy - _gd.y * along, pz = oz - _gd.z * along;
-      if (px * px + py * py * 0.35 + pz * pz < 0.45 * 0.45) { hit = { t: Math.max(0, along) }; t = hit.t; if (r.dist > 1) h.hurt(160, _gd, 'torso', J.P, { force: 10 }); break; }
+      if (px * px + py * py * 0.35 + pz * pz < 0.45 * 0.45) { hit = { t: Math.max(0, along) }; t = hit.t; person=h; }
     }
+    if (person && r.dist>1) person.hurt(160, _gd, 'torso', J.P, {force:10});
     if (hit || r.life > 8) {
       if (hit) r.pos.addScaledVector(_gd, Math.max(0, t - 0.05));
       if (hit && r.dist + t > 6) explodeAt(r.pos.clone(), 1.05, 7, 105);

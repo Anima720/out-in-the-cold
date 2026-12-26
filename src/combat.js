@@ -5,7 +5,8 @@ import { G, THREE, rr, ri, clamp, yawOf, angDiff, fwdYaw, rightYaw, pick } from 
 import { J, MS } from './humans.js';
 import { raycast, rayBoxes, los, supportAt, moveChar } from './physics.js';
 import { play, impactSnd } from './audio.js';
-import { NADES } from './grenade.js';
+import { NADES, lobAt, throwNade } from './grenade.js';
+import { clearContact, friendlyInLine, knownContact } from './contact.js';
 import { say, LINES, D } from './director.js';
 import { WDEF } from './weapon.js';
 
@@ -18,7 +19,10 @@ export const AI = {
 if (typeof window !== 'undefined') window.__ai = AI;
 
 G.resetCombat = () => {
-  AI.anchor.copy(G.player?.pos || AI.anchor); AI.stillT = AI.cT = AI.n = 0; AI.lastFireT = AI.callT = -99; AI.flankT = 6; AI.suppT = AI.rushT = 0; AI.quietT = 99; AI.callIds = {}; AI.seen = {};
+  for (const e of G.enemies) { clearContact(e); e.hasTok = false; }
+  for (const v of G.sleds) { clearContact(v); v.hasTok = false; }
+  if (G.hind) clearContact(G.hind);
+  AI.anchor.set(0, 0, 0); AI.stillT = AI.cT = AI.n = 0; AI.lastFireT = AI.callT = -99; AI.flankT = 6; AI.suppT = AI.rushT = 0; AI.quietT = 99; AI.callIds = {}; AI.seen = {};
   TOK.n = 0; TOK.last = -9; G.lastEnemyNade = -99;
 };
 // ---------- attack tokens: limits how many enemies shoot at the player at once
@@ -37,22 +41,27 @@ const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3
 export function shootAtPlayer(muzzle, o = {}) {
   muzzle = _smz.copy(muzzle);
   const P = G.player;
+  // A cached sighting can never authorize a live shot. Check from the real muzzle first.
+  // null means no round left the barrel. false still means a genuine miss.
+  if (!P?.alive) return null;
+  const visHead = los(muzzle, P.eye, o.ignore), visChest = los(muzzle, P.chest, o.ignore);
+  if (!visHead && !visChest) return null;
+  if (friendlyInLine(o.shooter, muzzle, visChest ? P.chest : P.eye)) return null;
   const dist = muzzle.distanceTo(P.eye);
   let p = (o.pBase ?? clamp(0.4 - dist * 0.01, 0.06, 0.34)) * (o.acc || 1) * (G.diff?.acc ?? 1);
   if (P.moving) p *= 0.75; if (P.crouched) p *= 0.75; if (P.sprinting) p *= 0.6;
-  const visHead = los(muzzle, P.eye), visChest = los(muzzle, P.chest);
-  if (!visHead && !visChest) p = 0; else if (!visChest) p *= 0.5;
+  if (!visChest) p *= 0.5;
   p = Math.min(p, 0.8);
   const hitP = Math.random() < p;
   if (hitP) _st.copy(visChest ? P.chest : P.eye).add(_se.set(rr(-0.15, 0.15), rr(-0.2, 0.2), rr(-0.15, 0.15)));
-  else _st.copy(P.eye).add(_se.set(rr(-1, 1), rr(-0.8, 1.0), rr(-1, 1)).normalize().multiplyScalar(rr(0.5, 1.6)));
+  else _st.copy(visHead ? P.eye : P.chest).add(_se.set(rr(-1, 1), rr(-0.8, 1.0), rr(-1, 1)).normalize().multiplyScalar(rr(0.5, 1.6)));
   _sd.subVectors(_st, muzzle).normalize();
   let end;
   if (hitP) {
     end = _st.clone();
     P.damage(o.dmg || 11, muzzle);
   } else {
-    const h = raycast(muzzle, _sd, 300, null, { noCorpse: true });
+    const h = raycast(muzzle, _sd, 300, o.ignore ?? o.shooter ?? null, { noCorpse: true });
     end = h ? h.point.clone() : _so.copy(muzzle).addScaledVector(_sd, 300).clone();
     if (h) { G.fx.impact(h.point, h.normal, h.mat); if (h.box && h.mat !== 'soft' && h.point.distanceTo(P.eye) < 12) G.fx.decal(h.point, h.normal, 0.07, h.mat); if (h.point.distanceTo(P.eye) < 6) impactSnd(h.mat, h.point, 0.6, 3); }
     // near miss whiz
@@ -64,7 +73,7 @@ export function shootAtPlayer(muzzle, o = {}) {
   }
   for (let k = 1; k < (o.pellets || 0); k++) { // buckshot: the rest of the pellets pepper the surroundings
     _sq.copy(_sd).add(_se.set(rr(-0.06, 0.06), rr(-0.05, 0.05), rr(-0.06, 0.06))).normalize();
-    const h = rayBoxes(muzzle, _sq, Math.min(60, dist + 6), true);
+    const h = rayBoxes(muzzle, _sq, Math.min(60, dist + 6), true, false, o.ignore);
     if (h) G.fx.impact(_sm.copy(muzzle).addScaledVector(_sq, h.t), h.normal, h.mat);
   }
   if (Math.random() < (o.tracer ?? 0.45)) G.fx.tracer(muzzle, end, { start: 1, width: o.width || 0.025, speed: 300 });
@@ -78,6 +87,7 @@ export function shootAtPlayer(muzzle, o = {}) {
 // NPC shot at an arbitrary target point (teammates -> enemies, enemies -> teammates). o.by: the Mate (kill credit)
 export function shootAt(shooter, muzzle, target, o = {}) {
   muzzle = _smz.copy(muzzle);
+  if (shooter && shooter.faction !== 'us' && friendlyInLine(shooter, muzzle, target)) return false;
   _sd.subVectors(target, muzzle).normalize();
   const sp = o.spread ?? 0.03;
   _sd.x += rr(-sp, sp); _sd.y += rr(-sp, sp); _sd.z += rr(-sp, sp); _sd.normalize();
@@ -163,9 +173,9 @@ function dmgAt(w, d) { if (w.gk === 'shotgun') return d < 5 ? w.dmg : d < 10 ? w
 // one shot of the enemy's weapon at the player
 export function enemyFire(e, mz, dist, o = {}) {
   const w = e.w || WPN.ak;
-  if (w.gk === 'dmr') return shootAtPlayer(mz, { dmg: w.dmg + rr(-1, 2), pBase: clamp(0.5 - dist * 0.003, 0.3, 0.5) * (o.acc ?? 1), snd: WDEF[e.wk]?.far ?? w.snd, rate: w.sr, vol: w.vol, tracer: 1, width: 0.034, flash: 1.3 });
+  if (w.gk === 'dmr') return shootAtPlayer(mz, { shooter: e.h, dmg: w.dmg + rr(-1, 2), pBase: clamp(0.5 - dist * 0.003, 0.3, 0.5) * (o.acc ?? 1), snd: WDEF[e.wk]?.far ?? w.snd, rate: w.sr, vol: w.vol, tracer: 1, width: 0.034, flash: 1.3 });
   if (w === WPN.pkm) e.firedMG = true;
-  return shootAtPlayer(mz, { dmg: dmgAt(w, dist), acc: accAt(w, dist) * (o.acc ?? 1), snd: WDEF[e.wk]?.far ?? w.snd, rate: w.sr, vol: w.vol, tracer: w.tr, pellets: w.pellets, flash: w.gk === 'shotgun' ? 1.5 : w.gk === 'smg' ? 0.8 : 1 });
+  return shootAtPlayer(mz, { shooter: e.h, dmg: dmgAt(w, dist), acc: accAt(w, dist) * (o.acc ?? 1), snd: WDEF[e.wk]?.far ?? w.snd, rate: w.sr, vol: w.vol, tracer: w.tr, pellets: w.pellets, flash: w.gk === 'shotgun' ? 1.5 : w.gk === 'smg' ? 0.8 : 1 });
 }
 // enemy shot at a teammate (mates are invulnerable story characters: visual only)
 export function enemyFireAt(e, mz, tgt) {
@@ -177,37 +187,106 @@ export function glint(e, dist) {
   const h = e.h; e.glT = (e.glT || 0) - G.dt;
   if (e.glT > 0) return; e.glT = 0.07;
   _o.subVectors(h.j[J.W1], h.j[J.W0]).normalize();
-  _t.copy(h.j[J.W0]).addScaledVector(_o, 0.48).addScaledVector(h.weaponUp, 0.09).addScaledVector(_o.set(G.player.eye.x - h.j[J.W0].x, G.player.eye.y - h.j[J.W0].y, G.player.eye.z - h.j[J.W0].z).normalize(), 0.06);
+  _t.copy(h.j[J.W0]).addScaledVector(_o, 0.54).addScaledVector(h.weaponUp, 0.09);
   G.fx.add.spawn(_t.x, _t.y, _t.z, 0, 0, 0, { life: 0.11, size: clamp(dist * 0.011, 0.14, 0.7), c: [1.4, 1.3, 1.05], alpha: 1, drag: 0, rv: 0 });
 }
 
 // ---------- squad awareness
 export function updateCombat(dt) {
   const P = G.player; if (!P) return;
-  if (P.pos.distanceToSquared(AI.anchor) > 6.25) { AI.anchor.copy(P.pos); AI.stillT = 0; } else AI.stillT += dt;
   AI.flankT -= dt; AI.suppT -= dt; AI.rushT -= dt;
   if ((AI.cT -= dt) <= 0) {
-    AI.cT = 0.5; let n = 0, x = 0, z = 0;
-    for (const e of G.enemies) { const h = e.h; if (!h.alive || e.downed || e.active === false || e.kind === 'gunner') continue; if (Math.abs(h.pos.x - P.pos.x) + Math.abs(h.pos.z - P.pos.z) > 90) continue; n++; x += h.pos.x; z += h.pos.z; }
+    AI.cT = 0.5; let n = 0, x = 0, z = 0, latest = null;
+    for (const e of G.enemies) {
+      const h = e.h;
+      if (!h.alive || h.hidden || h.sit || e.downed || e.active === false || e.kind === 'gunner') continue;
+      n++; x += h.pos.x; z += h.pos.z;
+      const c = knownContact(e);
+      if (c && !c.shared && (!latest || c.at > latest.at)) latest = c;
+    }
     AI.n = n; if (n) { AI.cx = x / n; AI.cz = z / n; }
+    // For diagnostics only. Each decision below requires the actor's own local contact.
+    if (latest) AI.anchor.copy(latest.foot);
+    AI.stillT = latest?.still ?? 0;
   }
   AI.quietT = AI.n ? 0 : AI.quietT + dt;
   for (const n of NADES) if (n.owner === 'enemy' && !n._called && n.pos.distanceTo(P.pos) < 6 && n.fuse < 2.4) { n._called = true; const m = nearestMate(P.pos, 30); if (m) callout(m, 'MC_NADE', true); }
 }
 // the player has stayed put under fire for a while: time to flank him
-export const pinned = () => AI.stillT > 4 && G.t - AI.lastFireT < 3;
+export function pinned(e) {
+  const c = knownContact(e);
+  return !!c && c.still > 4 && G.t - c.at < 1.5 && G.t - AI.lastFireT < 3;
+}
 export function nearestMate(pos, maxD = 40) {
   let best = null, bd = maxD;
   for (const m of G.mates) { const h = m.h; if (!h.alive || h.hidden || h.sit) continue; const d = h.pos.distanceTo(pos); if (d < bd) { bd = d; best = m; } }
   return best;
 }
-// may this enemy lob a grenade at the player now? (hidden + stationary player, not too close, no friendlies near the impact)
-export function nadeOk(e, dist) {
-  const P = G.player;
-  if (e.hiddenT < 3 || dist < 9 || dist > 28 || AI.stillT < 2.5) return false;
-  if (G.t - (G.lastEnemyNade ?? -99) < 11 || NADES.some((n) => n.owner === 'enemy')) return false;
-  for (const o of G.enemies) if (o !== e && o.h.alive && o.h.pos.distanceToSquared(P.pos) < 30) return false;
+// Suppression is visual only. Both the cooldown and the frozen point bound the burst.
+export function suppress(e, coordinated = false) {
+  const c = knownContact(e), kind = e.w.gk;
+  if (e.seen || !c || G.t - c.at > 3.5 || e.h.pos.distanceToSquared(c.point) > 2500 ||
+      (kind !== 'pkm' && kind !== 'rifle') || AI.suppT > 0) return false;
+  if (!coordinated && Math.random() >= 0.5) return false;
+  if (friendlyInLine(e.h, e.h.j[J.W1], c.point)) return false;
+  releaseToken(e);
+  AI.suppT = rr(3, 6); AI.stats.supp++;
+  e.suppPoint = (e.suppPoint || new THREE.Vector3()).copy(c.point);
+  e.suppUntil = c.at + (c.shared ? 2.4 : 3.5);
+  e.state = 'supp'; e.burst = kind === 'pkm' ? ri(10, 16) : ri(4, 7); e.t = rr(0.2, 0.4);
   return true;
+}
+
+function safeLob(e, target) {
+  if (G.t - (G.lastEnemyNade ?? -99) < 11 || NADES.some((n) => n.owner === 'enemy')) return false;
+  for (const o of G.enemies) if (o.h.alive && !o.h.hidden && o.h.pos.distanceToSquared(target) < 30) return false;
+  return true;
+}
+export function nadeOk(e, dist) {
+  const c = knownContact(e);
+  return !!c && !c.shared && !e.seen && e.hiddenT >= 3 && c.still >= 2.5 &&
+    dist >= 9 && dist <= 28 && G.t - c.at <= 5.5 && safeLob(e, c.foot);
+}
+
+export function prepareLob(e, dist, chance) {
+  if (!nadeOk(e, dist) || Math.random() >= chance) return false;
+  const c = knownContact(e), a = rr(0, Math.PI * 2), r = rr(1.25, 2.5);
+  const target = c.foot.clone().add(_q.set(Math.sin(a) * r, 0.1, Math.cos(a) * r));
+  if (!safeLob(e, target)) return false;
+  e.lob = { target, at: c.at }; e.state = 'throw'; e.t = 0.45;
+  releaseToken(e);
+  return true;
+}
+
+export function releaseLob(e) {
+  const plan = e.lob, c = knownContact(e);
+  e.lob = null; e.state = 'cover'; e.t = rr(1.5, 2.5);
+  if (!plan || !c || c.shared || c.at !== plan.at || !safeLob(e, plan.target)) return false;
+  const from = _o.copy(e.h.j[J.HR]); from.y += 0.35;
+  const time = clamp(from.distanceTo(plan.target) / 13, 0.9, e.kind ? 1.6 : 1.7);
+  const vel = lobAt(from, plan.target, time);
+  // Sample the same ballistic arc as grenade.js, including low mine ceilings.
+  _e.copy(from);
+  for (let i = 1; i <= 8; i++) {
+    const t = time * i / 8;
+    _t.copy(from).addScaledVector(vel, t); _t.y -= 9.5 * t * t;
+    const length = _d.subVectors(_t, _e).length();
+    if (rayBoxes(_e, _d.normalize(), length, true) || friendlyInLine(e.h, _e, _t)) return false;
+    _e.copy(_t);
+  }
+  throwNade(from, vel, 'enemy'); G.lastEnemyNade = G.t; AI.stats.nades++;
+  return true;
+}
+
+export function nearbyGrenade(e) {
+  let best = null, d2 = e.kind ? 36 : 25;
+  for (const n of NADES) {
+    if (n.held || n.fuse <= 0 || (n.owner === 'enemy' && !n.rest && n.fuse > 1.25)) continue;
+    if (!n.rest && !n.warned && n.vel?.lengthSq() > 36 && n.fuse > 1.1) continue;
+    const d = n.pos.distanceToSquared(e.h.pos);
+    if (d < d2) { best = n; d2 = d; }
+  }
+  return best;
 }
 
 // ---------- downed ("last stand") ----------
@@ -226,7 +305,7 @@ export function tryDown(e, dir, part, o) {
   for (const y of cands) { if (lieRoom(h, y, 0.85, 1.05)) { ok = y; break; } }
   if (ok === null) return false;
   h.downYaw = ok;
-  e.downed = true; e.state = 'downed'; releaseToken(e); e.freeSpot?.(); e.mel = null;
+  clearContact(e); e.downed = true; e.state = 'downed'; releaseToken(e); e.freeSpot?.(); e.mel = null;
   e.bleedT = rr(10, 15); e.dfT = rr(1.0, 1.6); e.dlT = 0; e.dtg = null; e.pooled = false;
   e.crawlLeft = rr(0.5, 1.3); e.dph = 'aim'; e.dphT = rr(0.6, 1.2);
   h.downed = true; AI.stats.downs++;
@@ -250,12 +329,13 @@ export function downedUpdate(e, dt) {
   if (d.t < 0.8) return;
   const f = fwdYaw(d.yaw, _q);
   // pick a target in front of him every 0.4 s: the player, else a mate
-  if ((e.dlT -= dt) <= 0) {
+  if ((e.dlT -= dt) <= 0 || (e.dfT <= dt && h.aimT > 0.75 && e.dph === 'aim' && e.dtg)) {
     e.dlT = 0.4; e.dtg = null;
     const eye = _o.copy(h.j[J.Hc]); eye.y += 0.05;
     const front = (p) => { const dx = p.x - h.pos.x, dz = p.z - h.pos.z, L = Math.hypot(dx, dz) || 1; return (dx * f.x + dz * f.z) / L > 0.2 && L < 32; };
     if (P.alive && front(P.pos) && los(eye, P.eye)) e.dtg = P;
     else for (const m of G.mates) { if (!m.h.alive || m.h.hidden) continue; if (front(m.h.pos) && los(eye, m.h.j[J.Ne])) { e.dtg = m; break; } }
+    if (e.dtg) e.downPoint = (e.downPoint || new THREE.Vector3()).copy(e.dtg === P ? P.eye : e.dtg.h.j[J.Ne]);
   }
   // alternate: crawl back a little (pistol on the chest), then aim and fire
   e.dphT -= dt;
@@ -266,15 +346,15 @@ export function downedUpdate(e, dt) {
     if (e.dphT <= 0 || e.crawlLeft <= 0) { e.dph = 'aim'; e.dphT = rr(3, 5); }
     return;
   }
-  if (e.dphT <= 0 && e.crawlLeft > 0 && P.pos.distanceTo(h.pos) < 16) { e.dph = 'crawl'; e.dphT = rr(1.2, 2.2); return; }
+  if (e.dphT <= 0 && e.crawlLeft > 0 && e.dtg && e.downPoint.distanceToSquared(h.pos) < 256) { e.dph = 'crawl'; e.dphT = rr(1.2, 2.2); return; }
   const tg = e.dtg;
   if (!tg) { h.aimTarget = 0.15; return; }
-  const tp = tg === P ? P.eye : tg.h.j[J.Ne];
+  const tp = e.downPoint;
   h.aim.subVectors(tp, h.j[J.SR]).normalize(); h.aimTarget = 1;
   if ((e.dfT -= dt) <= 0 && h.aimT > 0.75) {
     e.dfT = rr(1.3, 2.3); h.recoil = 1;
     const mz = _t.copy(h.j[J.W1]);
-    if (tg === P) shootAtPlayer(mz, { dmg: 5, acc: 0.45, snd: WDEF.pistol?.far ?? 'pistol', rate: 1.12, vol: 0.55, tracer: 0.25, flash: 0.35, light: 0.8, lightRange: 2.2, lightTime: 0.03 });
+    if (tg === P) shootAtPlayer(mz, { shooter: h, dmg: 5, acc: 0.45, snd: WDEF.pistol?.far ?? 'pistol', rate: 1.12, vol: 0.55, tracer: 0.25, flash: 0.35, light: 0.8, lightRange: 2.2, lightTime: 0.03 });
     else shootAt(h, mz, _e.copy(tp).add(_m.set(rr(-0.5, 0.5), rr(-0.3, 0.5), rr(-0.5, 0.5))), { dmg: 0, skip: h.faction, spread: 0.05, snd: WDEF.pistol?.far ?? 'pistol', rate: 1.12, vol: 0.5, tracer: 0.25, flash: 0.35 });
   }
 }
@@ -306,7 +386,9 @@ export function enemyMelee(e, dt) {
   const h = e.h, P = G.player;
   if (e.mel) {
     const m = e.mel, isP = m.tgt === P;
-    const d = meleeFace(h, isP ? P.pos : m.tgt.h.pos, dt, isP ? P.chest.y : m.tgt.h.j[J.Ne].y - 0.18);
+    const target = isP ? P : m.tgt.h;
+    const canReach = target.alive && !target.hidden && target.pos.distanceToSquared(h.pos) < 9 && meleeClear(h, target);
+    const d = canReach ? meleeFace(h, target.pos, dt, isP ? P.chest.y : target.j[J.Ne].y - 0.18) : Infinity;
     h.crouchT = 0; h.aimTarget = 0.4; h.vel.x = h.vel.z = 0;
     if (!m.hit && h.meleeT >= MS) {
       m.hit = true;

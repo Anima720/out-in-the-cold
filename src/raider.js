@@ -4,8 +4,8 @@
 import { G, THREE, rr, ri, clamp, pick, yawOf, angDiff } from './core.js';
 import { Human, J } from './humans.js';
 import { moveChar, los } from './physics.js';
-import { requestToken, releaseToken, shootAtPlayer, shootAt, AI, WPN, setLoadout, rollLoadout, enemyFire, enemyFireAt, aimTime, burstOf, tryDown, downedUpdate, enemyMelee, mateMelee, mateYield, nadeOk, pinned, nearestMate, callout, glint } from './combat.js';
-import { throwNade, lobAt, NADES } from './grenade.js';
+import { requestToken, releaseToken, shootAtPlayer, shootAt, AI, WPN, setLoadout, rollLoadout, enemyFire, enemyFireAt, aimTime, burstOf, tryDown, downedUpdate, enemyMelee, mateMelee, mateYield, nearbyGrenade, prepareLob, releaseLob, suppress, pinned, nearestMate, callout, glint } from './combat.js';
+import { available, blockedAgain, claimedByOther, chooseCover, escapePoint, friendlyInLine, knownContact, scanContact } from './contact.js';
 import { P } from './player.js';
 import { play } from './audio.js';
 import { S, ground5 } from './station.js';
@@ -85,65 +85,84 @@ export class Raider {
     G.enemies.push(this);
     if (!this.jugg) this.pickNext(); else this.state = 'pause';
   }
-  freeSpot() { if (this.spot) { this.spot.used = null; this.spot = null; } }
-  takeSpot(c) {
-    this.freeSpot(); this.spot = c; c.used = this; this.tier = c.tier;
-    this.path = this.noRoute ? [{ x: c.x, z: c.z }] : route(this.h.pos, c); this.state = 'advance'; releaseToken(this);
+  freeSpot() {
+    if (this.spot?.used === this) this.spot.used = null;
+    this.spot = null;
   }
-  // next cover spot: one tier closer (or the same tier when relocating); the loadout decides near/far preference
+  takeSpot(c) {
+    if (claimedByOther(this, c)) return false;
+    this.freeSpot(); this.spot = c; c.used = this; this.tier = c.tier;
+    this.path = this.noRoute ? [{ x: c.x, z: c.z }] : route(this.h.pos, c);
+    this.chk = 1; this.lastD = Infinity; this.detour = this.stkN = 0; this.stkT = 2;
+    this.state = 'advance'; releaseToken(this); return true;
+  }
+  // Advance by tier. Without a sighting, choose by walking distance and spacing alone.
   pickNext(same) {
-    const h = this.h, w = this.w;
-    let opts = [];
-    const CL = this.cover || S.cover;
-    for (let t = same ? this.tier : Math.min(this.maxTier, this.tier + 1); t >= Math.max(0, this.tier) && !opts.length; t--) opts = CL.filter((c) => c.tier === t && !c.used);
-    if (!opts.length) { if (!this.spot) { this.state = 'cover'; this.coverT = 99; } else this.coverT = rr(6, 10); return; }
-    let best = null, bs = 1e9;
-    for (const c of opts) {
-      let s = Math.hypot(c.x - h.pos.x, c.z - h.pos.z) + rr(0, 12) + w.pref * Math.hypot(c.x - P.pos.x, c.z - P.pos.z);
-      for (const o of G.enemies) if (o !== this && o.h.alive && Math.abs(o.h.pos.x - c.x) + Math.abs(o.h.pos.z - c.z) < 2.5) { s += 6; break; }
-      if (s < bs) { bs = s; best = c; }
+    const p = this.h.pos, target = knownContact(this);
+    const opts = [], CL = this.cover || S.cover;
+    for (let t = same ? this.tier : Math.min(this.maxTier, this.tier + 1); t >= Math.max(0, this.tier) && !opts.length; t--) {
+      for (const c of CL) {
+        if (c.tier !== t || c === this.spot || !available(this, c)) continue;
+        let score = Math.hypot(c.x - p.x, c.z - p.z) + rr(0, 3);
+        if (target) score += this.w.pref * Math.hypot(c.x - target.foot.x, c.z - target.foot.z);
+        opts.push({ spot: c, score });
+      }
     }
-    this.takeSpot(best);
+    const best = chooseCover(this, opts, target);
+    if (best) this.takeSpot(best);
+    else { this.state = 'cover'; this.coverT = this.spot ? rr(6, 10) : rr(2.5, 4); }
   }
   arrive() { this.state = 'cover'; this.coverT = (this.retreat ? rr(12, 18) : rr(8, 15)) * this.w.hold; this.t = rr(0.3, 0.9); this.flank = this.retreat = false; }
   // the player is pinned down: one man at a time works around to a spot well off the main line of fire
   tryFlank(dist) {
-    if (AI.flankT > 0 || !pinned() || this.rpg || this.flankDone || this.w.gk === 'pkm' || this.w.gk === 'dmr' || AI.n < 3 || dist > 45) return false;
-    const CL = this.cover || S.cover, h = this.h;
-    let cx = AI.cx - P.pos.x, cz = AI.cz - P.pos.z; const cl = Math.hypot(cx, cz) || 1; cx /= cl; cz /= cl;
-    let best = null, bs = 1e9;
-    for (const c of CL) {
-      if (c.used || c.tier > this.maxTier) continue;
-      const dx = c.x - P.pos.x, dz = c.z - P.pos.z, d = Math.hypot(dx, dz);
+    if (AI.flankT > 0 || !pinned(this) || this.rpg || this.flankDone || this.w.gk === 'pkm' || this.w.gk === 'dmr' || dist > 45) return false;
+    const target = knownContact(this), pos = target.foot, h = this.h;
+    // Use the local firing line. A lone runner can't recruit an absent or remote squad.
+    let cx = 0, cz = 0, count = 0, support = null;
+    for (const o of G.enemies) {
+      if (o === this || !o.h.alive || o.h.hidden || o.h.sit || o.downed || !o.active || o.h.pos.distanceToSquared(h.pos) > 36 * 36) continue;
+      const c = knownContact(o);
+      if (!c || c.point.distanceToSquared(target.point) > 36) continue;
+      count++; cx += o.h.pos.x - pos.x; cz += o.h.pos.z - pos.z;
+      if (!o.seen && o.state === 'cover' && !o.mel && !(o.stagT > 0) && (o.w?.gk === 'pkm' || o.w?.gk === 'rifle')) support = o;
+    }
+    if (count < 2) return false;
+    const cl = Math.hypot(cx, cz) || 1; cx /= cl; cz /= cl;
+    const opts = [];
+    for (const c of this.cover || S.cover) {
+      if (c === this.spot || c.tier > this.maxTier || !available(this, c)) continue;
+      const dx = c.x - pos.x, dz = c.z - pos.z, d = Math.hypot(dx, dz);
       if (d < 6 || d > 28) continue;
       const ca = (dx * cx + dz * cz) / d; if (ca > 0.5) continue;
       const dm = Math.hypot(c.x - h.pos.x, c.z - h.pos.z); if (dm < 4 || dm > 40) continue;
-      const s = ca * 8 + dm * 0.2 + d * 0.1 + rr(0, 3);
-      if (s < bs) { bs = s; best = c; }
+      opts.push({ spot: c, score: ca * 8 + dm * 0.2 + d * 0.1 + rr(0, 2) });
     }
+    const best = chooseCover(this, opts, target);
     if (!best) { AI.flankT = 2; return false; }
     this.takeSpot(best); this.flank = this.flankDone = true; AI.flankT = rr(12, 18); AI.stats.flanks++;
-    const m = nearestMate(P.pos, 40); if (m) callout(m, 'MC_FLANK');
+    if (support) suppress(support, true);
+    const m = nearestMate(h.pos, 40); if (m) callout(m, 'MC_FLANK');
     return true;
   }
   // wounded and alone with two guns on him: fall back to a spot further from the player
   tryRetreat(dist) {
-    if (this.retreatDone || this.rpg || dist > 24 || (this.retCk = (this.retCk ?? 0) - 1) > 0) return false;
+    const target = knownContact(this);
+    if (!target || this.retreatDone || this.rpg || dist > 24 || (this.retCk = (this.retCk ?? 0) - 1) > 0) return false;
     this.retCk = 3;
     const h = this.h;
     let nf = 0; for (const o of G.enemies) if (o !== this && o.h.alive && !o.downed && o.h.pos.distanceToSquared(h.pos) < 196) nf++;
-    let foes = 1; for (const m of G.mates) if (m.h.alive && !m.h.hidden && m.h.pos.distanceToSquared(h.pos) < 400) foes++;
+    let foes = 1; for (const m of G.mates) if (m.h.alive && !m.h.hidden && m.h.pos.distanceToSquared(h.pos) < 400 && los(h.j[J.Hc], m.h.j[J.Ne])) foes++;
     if (!((h.hp < 50 && nf <= 1) || (nf === 0 && foes >= 2))) return false;
     this.retreatDone = true;
     if (Math.random() < 0.45) return false; // some stand and fight
-    const CL = this.cover || S.cover;
-    let best = null, bs = 1e9;
+    const CL = this.cover || S.cover, opts = [];
     for (const c of CL) {
-      if (c.used || c.tier > this.tier) continue;
+      if (c === this.spot || c.tier > this.tier || !available(this, c)) continue;
       const dm = Math.hypot(c.x - h.pos.x, c.z - h.pos.z); if (dm < 3 || dm > 26) continue;
-      if (Math.hypot(c.x - P.pos.x, c.z - P.pos.z) < dist + 5) continue;
-      if (dm < bs) { bs = dm; best = c; }
+      if (Math.hypot(c.x - target.foot.x, c.z - target.foot.z) < dist + 5) continue;
+      opts.push({ spot: c, score: dm });
     }
+    const best = chooseCover(this, opts, target);
     if (!best) return false;
     this.takeSpot(best); this.retreat = true; AI.stats.retreats++;
     const m = nearestMate(h.pos, 40); if (m) callout(m, 'MC_RETREAT');
@@ -151,48 +170,70 @@ export class Raider {
   }
   decide(dist, eye) {
     const w = this.w;
-    if (this.rpg) { // rocket men only fire rockets (G.p5Rpg: dish / player, global cooldown)
-      if (G.p5Rpg && G.p5Rpg(this)) { this.t = rr(3, 5); this.h.crouchT = 0; this.h.aimTarget = 1; } else this.t = rr(0.8, 1.6);
+    const target = knownContact(this);
+    if (this.rpg) {
+      // The scripted dish strike must remain available even without a player contact.
+      // The other branch in p5Rpg requires a current clear shot to the chest.
+      const mz = this.h.j[J.W1];
+      this.seen = this.seen && !!target && los(mz, P.chest) && !friendlyInLine(this.h, mz, target.point);
+      if (G.p5Rpg?.(this)) { this.t = rr(3, 5); this.h.crouchT = 0; this.h.aimTarget = 1; } else this.t = rr(0.8, 1.6);
       return;
     }
-    if (this.tryFlank(dist) || this.tryRetreat(dist)) return;
-    if (nadeOk(this, dist) && Math.random() < 0.45) { this.state = 'throw'; this.t = 0.45; this.hiddenT = 0; return; }
-    // close-quarters guns rush a visible player across open ground
-    const sameSide = G.lvl !== 5 || (INSIDE(this.h.pos.x, this.h.pos.z) === INSIDE(P.pos.x, P.pos.z) && !IN_BLDG(P.pos.x, P.pos.z) && P.pos.y < 2);
-    if (w.gk === 'shotgun' && sameSide && this.seen && dist > 6 && dist < 17 && AI.rushT <= 0 && los(_e.copy(this.h.pos).setY(this.h.pos.y + 0.6), _d.copy(P.pos).setY(P.pos.y + 0.6))) {
-      AI.rushT = rr(7, 11); this.state = 'rush'; this.t = 3; releaseToken(this); return;
+    if (target && (this.tryFlank(dist) || this.tryRetreat(dist) || prepareLob(this, dist, 0.45))) return;
+    if (this.seen && target) {
+      const pos = target.foot, h = this.h;
+      const sameSide = G.lvl !== 5 || (INSIDE(h.pos.x, h.pos.z) === INSIDE(pos.x, pos.z) && !IN_BLDG(pos.x, pos.z) && pos.y < 2);
+      if (w.gk === 'shotgun' && sameSide && dist > 6 && dist < 17 && AI.rushT <= 0 && los(_e.copy(h.pos).setY(h.pos.y + 0.6), _d.copy(pos).setY(pos.y + 0.6))) {
+        AI.rushT = rr(7, 11); this.freeSpot(); this.state = 'rush'; this.t = 3; releaseToken(this); return;
+      }
+      const close = dist < 6;
+      if (friendlyInLine(h, eye, target.point)) {
+        this.t = rr(0.4, 0.7);
+        if (blockedAgain(this)) this.pickNext(this.tier >= this.maxTier);
+        return;
+      }
+      if (close || requestToken(this)) {
+        this.state = 'aim'; this.t = close ? rr(0.12, 0.25) : aimTime(this);
+        this.lowFire = los(_e.set(h.pos.x, h.pos.y + 1.02, h.pos.z), target.point);
+        return;
+      }
     }
-    const close = dist < 6;
-    if (this.seen && (close || requestToken(this))) { this.state = 'aim'; this.t = close ? rr(0.12, 0.25) : aimTime(this); this.lowFire = !this.spot || this.seenLow; return; }
-    if (!this.seen && G.t - this.lastSeenT < 3.5 && (w.gk === 'pkm' || w.gk === 'rifle') && AI.suppT <= 0 && dist < 50 && Math.random() < 0.5) {
-      AI.suppT = rr(3, 6); AI.stats.supp++; this.state = 'supp'; this.burst = w.gk === 'pkm' ? ri(10, 16) : ri(4, 7); this.t = rr(0.2, 0.4); return;
+    if (suppress(this)) return;
+    if (!this.seen && Math.random() < 0.55 && (this.mt = visibleMate(eye))) {
+      this.matePoint = (this.matePoint || new THREE.Vector3()).copy(this.mt.h.j[J.Ne]);
+      this.state = 'aimM'; this.t = 0.35; return;
     }
-    if (!this.seen && Math.random() < 0.55 && (this.mt = visibleMate(eye))) { this.state = 'aimM'; this.t = 0.35; return; }
-    this.t = rr(0.4, 0.9);
+    this.t = rr(0.55, 1.05);
   }
   update(dt) {
     const h = this.h; if (!h.alive) return;
     if (this.downed) return downedUpdate(this, dt);
     const eye = _o.copy(h.j[J.Hc]);
-    const toP = _t.subVectors(P.eye, eye); const dist = toP.length();
-    this.losT -= dt;
-    if (this.losT <= 0) {
-      this.losT = 0.3;
-      this.seen = P.alive && los(_e.copy(eye).setY(eye.y + 0.35), P.eye);
-      this.seenLow = this.seen && los(_e.set(h.pos.x, h.pos.y + 1.05, h.pos.z), P.eye);
-      if (this.seen) { this.lastSeenT = G.t; this.lastSeen.copy(P.chest); }
-    }
-    this.hiddenT = this.seen ? 0 : this.hiddenT + dt;
     this.t -= dt;
-    if (this.jugg) return this.juggUpdate(dt, dist, toP);
+    const force = this.t <= 0 && (this.state === 'fire' || this.state === 'peek' || this.state === 'cover');
+    const target = scanContact(this, dt, eye, Infinity, null, force);
+    const toP = target ? _t.subVectors(target.point, eye) : _t.set(-Math.sin(h.yaw), 0, -Math.cos(h.yaw));
+    const dist = target ? toP.length() : Infinity;
+    if (this.jugg) return this.juggUpdate(dt, dist, toP, target);
     if (enemyMelee(this, dt)) { moveChar(h, dt, false); return; }
-    // scatter from the player's grenades
-    const nd = NADES.find((n) => n.owner !== 'enemy' && n.pos.distanceTo(h.pos) < 4.5);
+    const nd = nearbyGrenade(this);
     if (nd) {
-      _e.subVectors(h.pos, nd.pos).setY(0).normalize();
-      walk(this, h, h.pos.x + _e.x * 3, h.pos.z + _e.z * 3, 4.5, dt);
-      h.crouchT = 0; h.aimTarget = 0.2; if (this.state === 'aim' || this.state === 'fire' || this.state === 'supp') { this.state = 'cover'; releaseToken(this); }
+      if (this.dodge !== nd) {
+        releaseToken(this); this.freeSpot(); this.path.length = 0;
+        this.state = 'cover'; this.lob = null; this.flank = this.retreat = false;
+        this.detour = 0; this.lastD = Infinity; this.chk = 1;
+      }
+      const dest = escapePoint(this, nd);
+      this.t = 0.4; this.coverT = 0.5;
+      walk(this, h, dest.x, dest.z, 4.5, dt);
+      h.crouchT = 0; h.aimTarget = 0.2;
+      if (h.vel.x || h.vel.z) faceTarget(h, _d.set(h.vel.x, 0, h.vel.z), dt);
       return;
+    }
+    this.dodge = null;
+    if (!this.seen && (this.state === 'fire' || this.state === 'aim' || this.state === 'rush')) {
+      releaseToken(this); this.state = 'cover'; this.t = 0.35; h.vel.x = h.vel.z = 0;
+      if (!this.spot) this.coverT = Math.min(this.coverT, 1.5);
     }
     // hit: flinch and stagger back along the shot before doing anything else
     if (this.stagT > 0) {
@@ -221,7 +262,7 @@ export class Raider {
       case 'rush': { // shotgunner closing in on the player, weapon up
         h.crouchT = 0.1; h.aimTarget = 0.8; faceTarget(h, toP, dt);
         if (dist < 5.5 || this.t <= 0 || !this.seen) { this.state = 'aim'; this.t = 0.15; this.lowFire = false; this.coverT = Math.min(this.coverT, rr(3, 5)); h.vel.x = h.vel.z = 0; moveChar(h, dt, false); break; }
-        walk(this, h, P.pos.x, P.pos.z, 4.6, dt);
+        walk(this, h, target.foot.x, target.foot.z, 4.6, dt);
         break;
       }
       case 'cover':
@@ -234,7 +275,15 @@ export class Raider {
           if (hurt && Math.random() < 0.6) { this.pickNext(true); break; }  // relocate after taking a hit
           this.coverT = rr(6, 12) * w.hold;
         }
-        if (this.t <= 0) this.decide(dist, eye);
+        if (this.t <= 0) {
+          if (this.seen) this.decide(dist, eye);
+          else { this.state = 'peek'; this.t = rr(0.28, 0.39); }
+        }
+        break;
+      case 'peek': // rise before testing actual visibility above a crate or a parapet
+        h.vel.x = h.vel.z = 0; moveChar(h, dt, false);
+        h.crouchT = 0; h.aimTarget = 0.65; faceTarget(h, toP, dt);
+        if (this.t <= 0) { this.state = 'cover'; this.decide(dist, eye); }
         break;
       case 'aim':
         h.vel.x = h.vel.z = 0; moveChar(h, dt, false);
@@ -245,29 +294,36 @@ export class Raider {
       case 'fire':
         h.crouchT = this.lowFire ? 0.85 : 0; h.aimTarget = 1; faceTarget(h, toP, dt);
         if (this.t <= 0) {
+          if (enemyFire(this, _e.copy(h.j[J.W1]), dist) === null) {
+            this.state = 'cover'; releaseToken(this); this.t = rr(0.4, 0.8);
+            if (blockedAgain(this)) this.pickNext(this.tier >= this.maxTier);
+            break;
+          }
+          this.blockedAt = -Infinity;
           this.t = w.rate * rr(0.9, 1.15); this.burst--; h.recoil = 1;
-          enemyFire(this, _e.copy(h.j[J.W1]), dist);
           if (this.burst <= 0) { this.state = 'cover'; this.t = rr(1.2, 2.6) * w.pause; releaseToken(this); if (G.bark && Math.random() < 0.15) G.bark(pick(['RU_02', 'RU_06']), h.pos); }
         }
         break;
       case 'supp': // suppressive fire at the player's last position (stands up to clear the cover)
         h.vel.x = h.vel.z = 0; moveChar(h, dt, false);
-        h.crouchT = this.seenLow ? 0.85 : 0; h.aimTarget = 1; h.aim.subVectors(this.lastSeen, eye).normalize(); h.yaw += clamp(angDiff(h.yaw, yawOf(h.aim)), -5 * dt, 5 * dt);
+        if (G.t > this.suppUntil || !this.suppPoint) { this.state = 'cover'; this.t = 0.5; break; }
+        h.crouchT = 0; h.aimTarget = 1; h.aim.subVectors(this.suppPoint, eye).normalize(); h.yaw += clamp(angDiff(h.yaw, yawOf(h.aim)), -5 * dt, 5 * dt);
         if (this.t <= 0) {
           this.t = w.rate * rr(0.95, 1.2); this.burst--; h.recoil = 1;
-          enemyFireAt(this, _e.copy(h.j[J.W1]), this.lastSeen);
+          enemyFireAt(this, _e.copy(h.j[J.W1]), this.suppPoint);
           if (this.burst <= 0) { this.state = 'cover'; this.t = rr(1.4, 2.8); }
         }
         break;
       case 'aimM': case 'fireM': {
         const m = this.mt;
-        if (!m || !m.h.alive || m.h.hidden) { this.state = 'cover'; this.t = 0.5; break; }
+        if (!m || !m.h.alive || m.h.hidden || (this.t <= 0 && !los(eye, m.h.j[J.Ne]))) { this.state = 'cover'; this.t = 0.5; break; }
+        if (this.t <= 0) this.matePoint.copy(m.h.j[J.Ne]);
         h.crouchT = 0; h.aimTarget = 1;
-        h.aim.subVectors(m.h.j[J.Ne], eye).normalize(); h.yaw += clamp(angDiff(h.yaw, yawOf(h.aim)), -5 * dt, 5 * dt);
+        h.aim.subVectors(this.matePoint, eye).normalize(); h.yaw += clamp(angDiff(h.yaw, yawOf(h.aim)), -5 * dt, 5 * dt);
         if (this.state === 'aimM') { if (this.t <= 0) { this.state = 'fireM'; this.burst = burstOf(this); this.t = 0; } break; }
         if (this.t <= 0) {
           this.t = w.rate * rr(0.9, 1.15); this.burst--; h.recoil = 1;
-          enemyFireAt(this, _e.copy(h.j[J.W1]), _d.copy(m.h.j[J.Ne]).add(_o.set(rr(-0.6, 0.6), rr(-0.3, 0.6), rr(-0.6, 0.6))));
+          enemyFireAt(this, _e.copy(h.j[J.W1]), _d.copy(this.matePoint).add(_o.set(rr(-0.6, 0.6), rr(-0.3, 0.6), rr(-0.6, 0.6))));
           if (this.burst <= 0) { this.state = 'cover'; this.t = rr(1.2, 2.4); }
         }
         break;
@@ -275,39 +331,38 @@ export class Raider {
       case 'throw':
         h.vel.x = h.vel.z = 0; moveChar(h, dt, false);
         h.crouchT = 0; h.aimTarget = 0; faceTarget(h, toP, dt);
-        if (this.t <= 0) {
-          const from = _e.copy(h.j[J.HR]).setY(h.j[J.HR].y + 0.35);
-          const tgt = _d.copy(P.pos).add(_o.set(rr(-1.5, 1.5), 0.1, rr(-1.5, 1.5)));
-          throwNade(from, lobAt(from, tgt, clamp(dist / 13, 0.9, 1.7)), 'enemy');
-          G.lastEnemyNade = G.t; AI.stats.nades++; this.state = 'cover'; this.t = rr(1.5, 2.5);
-          if (G.bark) G.bark('RU_03', h.pos);
-        }
+        if (this.t <= 0 && releaseLob(this) && G.bark) G.bark('RU_09', h.pos);
         break;
       default: this.state = 'cover'; this.t = 0.3;
     }
   }
-  juggUpdate(dt, dist, toP) {
+  juggUpdate(dt, dist, toP, target) {
     const h = this.h;
     if (enemyMelee(this, dt)) { moveChar(h, dt, false); return; }
     h.crouchT = 0; h.aimTarget = 1;
     h.aim.copy(toP).normalize();
     h.yaw += clamp(angDiff(h.yaw, yawOf(h.aim)), -2.2 * dt, 2.2 * dt);
     this.repathT = (this.repathT ?? 0) - dt;
-    if (this.repathT <= 0) {
-      this.repathT = 2;
-      const tgt = IN_BLDG(P.pos.x, P.pos.z) || P.pos.y > 3 ? { x: clamp(P.pos.x, -5, 5), z: -9 } : { x: P.pos.x, z: P.pos.z };
+    if (this.repathT <= 0 || this.tracking !== !!target) {
+      this.repathT = 2; this.tracking = !!target;
+      // With no sighting, close on the fixed station approach, never the unseen player.
+      const pos = target?.foot;
+      const tgt = !pos ? { x: 0, z: -9 } : IN_BLDG(pos.x, pos.z) || pos.y > 3 ? { x: clamp(pos.x, -5, 5), z: -9 } : pos;
       this.path = route(h.pos, tgt);
     }
     const wp = this.path[0];
     if (dist > 3.5 && wp && h.meleeT < 0) { if (walk(this, h, wp.x, wp.z, 1.7, dt)) this.path.shift(); }
     else { h.vel.x = h.vel.z = 0; moveChar(h, dt, false); }
+    if (!target && (h.vel.x || h.vel.z)) faceTarget(h, _d.set(h.vel.x, 0, h.vel.z), dt);
     this.stepT = (this.stepT ?? 0) - dt * Math.hypot(h.vel.x, h.vel.z);
     if (this.stepT <= 0) { this.stepT = 0.9; play('thud', { pos: h.pos, vol: 0.35, ref: 6, rate: 0.7 }); }
     if (this.state === 'fire') {
+      if (!this.seen) { this.state = 'pause'; this.t = 0.55; return; }
       if (this.t <= 0) {
-        this.t = 0.085; this.burst--; h.recoil = 1;
-        shootAtPlayer(_e.copy(h.j[J.W1]), { dmg: 7, acc: 0.55, snd: G.weaponDef?.('pkm')?.far ?? 'ak_far', vol: 1.0, tracer: 0.7, flash: 1.6, rate: 0.84 });
-        if (this.burst <= 0 || !this.seen) { this.state = 'pause'; this.t = rr(0.8, 1.4); }
+        this.t = 0.085; this.burst--;
+        const fired = shootAtPlayer(_e.copy(h.j[J.W1]), { shooter: h, dmg: 7, acc: 0.55, snd: G.weaponDef?.('pkm')?.far ?? 'ak_far', vol: 1.0, tracer: 0.7, flash: 1.6, rate: 0.84 });
+        if (fired !== null) h.recoil = 1;
+        if (this.burst <= 0 || fired === null) { this.state = 'pause'; this.t = rr(0.8, 1.4); }
       }
     } else if (this.t <= 0) {
       if (this.seen) { this.state = 'fire'; this.burst = 10 + ri(0, 8); this.t = 0; }
@@ -317,7 +372,7 @@ export class Raider {
     }
     if (this.jmBurst > 0 && (this.jmT -= dt) <= 0) { // short burst at a mate the player can't see
       this.jmBurst--; this.jmT = 0.09;
-      if (this.mt && this.mt.h.alive) { h.recoil = 1; shootAt(h, _e.copy(h.j[J.W1]), _d.copy(this.mt.h.j[J.Ne]).add(_o.set(rr(-0.7, 0.7), rr(-0.3, 0.6), rr(-0.7, 0.7))), { dmg: 0, skip: 'jg', spread: 0.04, tracer: 0.6, snd: G.weaponDef?.('pkm')?.far ?? 'ak_far', rate: 0.84 }); }
+      if (this.mt && this.mt.h.alive && !this.mt.h.hidden && los(h.j[J.Hc], this.mt.h.j[J.Ne])) { h.recoil = 1; shootAt(h, _e.copy(h.j[J.W1]), _d.copy(this.mt.h.j[J.Ne]).add(_o.set(rr(-0.7, 0.7), rr(-0.3, 0.6), rr(-0.7, 0.7))), { dmg: 0, skip: 'jg', spread: 0.04, tracer: 0.6, snd: G.weaponDef?.('pkm')?.far ?? 'ak_far', rate: 0.84 }); }
     }
 
   }

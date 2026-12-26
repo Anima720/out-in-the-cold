@@ -94,11 +94,10 @@ export function turnInSeat(v,h,d,m,t) {
 }
 
 // Physics raycasts against humans first. Return true only for a nearer
-// driver hit that the visible glazing should not mask. A rocket step ends
+// crew hit that the visible glazing should not mask. A rocket step ends
 // at the metal body, so it still delivers the normal vehicle impact.
-export function throughGlass(v,o,d,lo,ld,entry,max) {
-  const h=v.cabDriver;
-  if(!h?.alive||!h.sit||v.dead||v.arrived)return false;
+export function throughGlass(v,o,d,lo,ld,entry,max,occupant) {
+  if(v.dead)return false;
   const truck=v.kind==='truck',slope=truck ? .208 : .575;
   const winY=truck?2.329:1.494,winZ=truck?-3.074:-.862,w=truck?1.12:.932;
   const clear=t=>t>=entry-.082&&t<=max+.001&&Math.abs(lo.y+ld.y*t-winY)<.279;
@@ -110,7 +109,25 @@ export function throughGlass(v,o,d,lo,ld,entry,max) {
   }
   if(!ok&&Math.abs(ld.x)>1e-8){
     const t=(-Math.sign(ld.x)*w-lo.x)/ld.x,z=lo.z+ld.z*t;
-    ok=clear(t)&&z>(truck?-2.991:-.739)&&z<(truck?-1.759:.289);
+    ok=clear(t)&&(truck ? z>-2.991&&z<-1.759 :
+      (z>-.739&&z<.289)||(z>.466&&z<1.157)||(z>1.31&&z<2.072));
   }
-  return ok&&!!h.rayTest(o,d,max+.003);
+  if(!ok&&!truck&&ld.z<0) {
+    const t=(2.159-lo.z)/ld.z;
+    ok=clear(t)&&Math.abs(lo.x+ld.x*t)<.835;
+  }
+  if(!ok)return false;
+  for(const {h,ride} of v.pax) {
+    if((truck&&!ride.drv)||!h.alive||!h.sit)continue;
+    if(occupant!==undefined) {
+      if(occupant===h)return true;
+    }else{
+      // A direct vehicle query can end at the exact human surface. Human
+      // ray tests use a strict upper bound and first project onto the capsule
+      // axis. Include its radius while probing, then enforce the original end.
+      const hit=h.rayTest(o,d,max+.21);
+      if(hit && hit.t<=max+1e-5)return true;
+    }
+  }
+  return false;
 }

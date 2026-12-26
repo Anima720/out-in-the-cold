@@ -161,18 +161,20 @@ async def main():
 
             # Actual truck script reaches the unseated walking phase. Put both test bodies on the same
             # clear floor before hitting them, so geometry cannot conceal a missing dismount-state guard.
-            # The second man must complete the real handover first.
+            # The driver exits via the cab. Both subjects must be on the rear bench.
             await ev("__begin(4); __sim(0.2); __testClear(); __testPlayer(12,0,42)")
-            r = await ev("""(()=>{const v=__assault().send('truckW',2),a=v.pax[0],b=v.pax[1],dir=new __THREE.Vector3(0,0,-1);let n=0;
+            r = await ev("""(()=>{const v=__assault().send('truckW',3),driver=v.pax.find(e=>e.ride.drv),
+              [a,b]=v.pax.filter(e=>!e.ride.drv),dir=new __THREE.Vector3(0,0,-1);let n=0;
               const step=()=>{__G.dt=1/60;__G.t+=1/60;v.update(1/60);for(const e of v.pax){e.update(1/60);e.h.update(1/60);}};
               try{while(a.ride.st!=='walk'&&n++<3600)step();const state=a.ride.st,unseated=!a.h.sit;a.h.pos.set(-3,__G.groundFn(-3,38),38);a.h.firstPose=true;a.h.update(0.1);__ai.forceDown=1;a.h.hurt(a.h.hp+1,dir,'torso',2,{bullet:true});
                 const transitDead=!a.h.alive,transitDown=!!a.downed;while(b.ride.st!=='done'&&n++<4200)step();
                 const handed=b.ride.st==='done'&&!Object.hasOwn(b,'update')&&!b.h.sit&&!b.h.noCrowd;
                 b.h.pos.set(-3,__G.groundFn(-3,38),38);b.h.firstPose=true;b.h.update(0.1);b.h.hurt(b.h.hp+1,dir,'torso',2,{bullet:true});
-                return {state,unseated,transitDead,transitDown,handed,downAfterHandover:!!b.downed&&b.h.downed&&b.h.alive};
+                const driverOff=driver.ride.st==='done'&&!driver.h.sit&&!driver.h.noCrowd&&!Object.hasOwn(driver,'update');
+                return {state,unseated,transitDead,transitDown,handed,driverOff,downAfterHandover:!!b.downed&&b.h.downed&&b.h.alive};
               }finally{__ai.forceDown=undefined;v.remove();}})()""")
             show("dismount downed exclusion", r)
-            assert r['state']=='walk' and r['unseated'] and r['transitDead'] and not r['transitDown'] and r['handed'] and r['downAfterHandover'], r
+            assert r['state']=='walk' and r['unseated'] and r['transitDead'] and not r['transitDown'] and r['handed'] and r['driverOff'] and r['downAfterHandover'], r
 
             await ev("__begin(1); __sim(0.2)")
             r = await ev("""(()=>{const e=__G.enemies.find(x=>x.kind==='c'),rnd=Math.random,muzzle=__G.fx.muzzle;let shots=0,maxError=0,minNorm=1e9;

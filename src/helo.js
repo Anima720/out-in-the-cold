@@ -5,7 +5,7 @@
 import { G, THREE, rr, clamp, damp, lerp, smooth, angDiff, fwdYaw, yawOf } from './core.js';
 import { buildTransportHeli as mi8Mesh } from './rotorcraft.js';
 import { explodeAt, hindMesh } from './vehicles.js';
-import { raySphere } from './physics.js';
+import { attachBody, syncBody, rayBody, detachBody, travelBlocked, landingLift } from './mobile-collision.js';
 import { play, loop } from './audio.js';
 import { HUD } from './hud.js';
 import { ground5 } from './station.js';
@@ -42,21 +42,11 @@ class TroopHelo {
     this.group = mi8Mesh(); this.group.visible = false; G.scene.add(this.group);
     this.ropes = ANCH.map(() => { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 6).translate(0, -0.5, 0), ROPE_MAT); r.visible = false; G.scene.add(r); return r; });
     this.snd = null;
+    this.group.position.copy(this.pos); attachBody(this,'mi8');
     HE.list.push(this);
   }
   anchor(i, out) { return out.copy(ANCH[i]).applyMatrix4(this.group.matrixWorld); }
-  rayTest(o, d, max) {
-    if (!this.group.visible || this.removed) return null;
-    if (raySphere(o, d, this.pos, 12, max) < 0) return null;
-    let best = null;
-    for (const [x, y, z, r] of PTS) {
-      _e.set(x, y, z).applyMatrix4(this.group.matrixWorld);
-      const t = raySphere(o, d, _e, r, best ? best.t : max);
-      if (t >= 0 && (!best || t < best.t)) best = { t, part: 'body' };
-    }
-    if (best) { best.point = V().copy(o).addScaledVector(d, best.t); best.normal = V().copy(d).negate(); best.mat = 'metal'; }
-    return best;
-  }
+  rayTest(o, d, max) { return rayBody(this,o,d,max); }
   hurt(dmg, dir, part, joint, opt = {}) {
     if (this.dead || !this.group.visible) return false;
     if (!opt.heavy) { // armour: rounds spark off; tell the player what does work (not more than every 6 s)
@@ -113,6 +103,10 @@ class TroopHelo {
     this.pitch = damp(this.pitch, clamp(-fa * 0.0075 + flare, -0.3, 0.32), 1.8, dt);
     this.roll = damp(this.roll, clamp(-sa * 0.01, -0.35, 0.35), 1.8, dt);
     this.pose(dt);
+    if (dt && travelBlocked(this)) {
+      this.pos.sub(this.collider.motion);
+      this.vel.set(0,Math.max(4,this.vel.y),0); this.pose(0);
+    }
     this.ropeUpdate(dt);
     this.damageFx(dt);
   }
@@ -120,6 +114,7 @@ class TroopHelo {
     this.group.position.copy(this.pos);
     this.group.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
     this.group.updateMatrixWorld(true);
+    syncBody(this,dt===0);
     this.group.userData.rotor.rotation.y += dt * 22;
     this.group.userData.tail.rotation.x += dt * 60;
     if (this.snd) this.snd.setPos(this.pos);
@@ -204,13 +199,12 @@ class TroopHelo {
       G.fx.smoke(_e, { size: 1.3, grow: 5, life: 4, color: 0x121110, alpha: 0.7, vy: 0, wind: 1 });
       G.fx.add.spawn(_e.x, _e.y, _e.z, rr(-1, 1), rr(0, 2), rr(-1, 1), { life: 0.35, size: 1.4, c: [1, 0.5, 0.15], alpha: 1, wind: 1 });
     }
-    const gy = ground5(this.pos.x, this.pos.z);
-    if (this.pos.y < gy + 1.9) {
-      this.pos.y = gy + 1.9; this.vel.set(0, 0, 0);
-      this.roll = 0.42; this.pitch = 0.12; this.pose(0);
+    const lift=landingLift(this,ground5);
+    if (lift>=0) {
+      this.pos.y+=lift; this.vel.set(0,0,0); this.pose(0);
       this.group.userData.rotor.visible = false; // blades shed on impact
       explodeAt(this.pos.clone(), 3.4, 14, 95);
-      for (let i = 0; i < 3; i++) setTimeout(() => G.fx?.explosion?.(this.pos.clone().add(V(rr(-4, 4), rr(0, 3), rr(-4, 4))), 1.6, {}), 250 + i * 320);
+      for (let i = 0; i < 3; i++) setTimeout(() => !this.removed && G.fx?.explosion?.(this.pos.clone().add(V(rr(-4, 4), rr(0, 3), rr(-4, 4))), 1.6, {}), 250 + i * 320);
       play('crash_big', { pos: this.pos, vol: 1.8, ref: 50, roll: 0.5, rev: 0.6 });
       this.group.traverse((o) => { if (o.isMesh && o.material && o.material.color && !o.material.userData.charred) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.35); o.material.userData.charred = true; } });
       this.wreckT = 0; this.smokeT = 0;
@@ -218,15 +212,12 @@ class TroopHelo {
   }
   remove() {
     if (this.removed) return;
-    this.removed = true; G.scene.remove(this.group); for (const r of this.ropes) G.scene.remove(r);
+    this.removed = true; detachBody(this); G.scene.remove(this.group); for (const r of this.ropes) G.scene.remove(r);
     if (this.snd) { this.snd.stop(); this.snd = null; }
     for (const r of this.onRope) if (r.rope && r.rope.st !== 'done' && r.h.alive) { r.h.remove(); const k = G.enemies.indexOf(r); if (k >= 0) G.enemies.splice(k, 1); }
     const i = HE.list.indexOf(this); if (i >= 0) HE.list.splice(i, 1);
   }
 }
-// hit spheres along the fuselage (local)
-const PTS = [[0, 0, -4.6, 1.2], [0, 0.1, -2.3, 1.45], [0, 0.1, 0, 1.45], [0, 0.1, 2.3, 1.45], [0, 1.5, -0.6, 1.0], [0, 0.6, 5.5, 0.7], [0, 0.65, 8.5, 0.5], [0, 1.8, 11.4, 0.8], [1.58, -0.62, -0.5, 0.6], [-1.58, -0.62, -0.5, 0.6]];
-
 // One man on the rope: slides hands-over-head (gloves on the rope, legs together), brakes near the ground, lands in a crouch,
 // then becomes a normal raider. If the helicopter is shot down while he is still high, he lets go.
 function ropeStep(r, dt) {

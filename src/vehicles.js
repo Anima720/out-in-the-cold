@@ -3,10 +3,12 @@ import { G, THREE, rr, clamp, damp, lerp, yawOf, angDiff, fwdYaw, smooth } from 
 import { Builder, TEX, mat4 } from './geom.js';
 import { M } from './mats.js';
 import { Human, J } from './humans.js';
-import { groundY, rayBoxes, rayGround, raySphere, gorge } from './physics.js';
+import { groundY, rayProjectile, rayGround, gorge } from './physics.js';
+import { attachBody, syncBody, detachBody, clearBodies, rayBody, travelBlocked, bumpPlayer } from './mobile-collision.js';
 import { play, loop } from './audio.js';
 import { requestToken, releaseToken, shootAtPlayer } from './ai.js';
 import { DECK } from './train.js';
+import { knownContact, scanContact } from './contact.js';
 
 let MATS = null;
 export function vehMats() { return mats(); }
@@ -21,7 +23,7 @@ function mats() {
   return MATS;
 }
 
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _o = new THREE.Vector3(), _d = new THREE.Vector3();
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _d = new THREE.Vector3();
 
 // ---------- explosions & damage ----------
 export function explodeAt(pos, size = 1, radius = 7, maxDmg = 70, o = {}) {
@@ -45,7 +47,7 @@ export function explodeAt(pos, size = 1, radius = 7, maxDmg = 70, o = {}) {
 
 // ---------- rockets ----------
 export function fireRocket(from, dir, o = {}) {
-  const r = { pos: from.clone(), vel: dir.clone().multiplyScalar(o.speed || 80), life: 0, home: o.home || null, smokeT: 0, wind: o.wind ?? 0, owner: o.owner || null, hitR: o.hitR || 0, lastT: null };
+  const r = { pos: from.clone(), vel: dir.clone().multiplyScalar(o.speed || 80), life: 0, home: o.home || null, smokeT: 0, wind: o.wind ?? 0, owner: o.owner || null, source:o.source || null, hitR: o.hitR || 0, lastT: null };
   G.rockets.push(r);
   play('rocket', { pos: from, vol: 1, ref: 20, roll: 0.7, rev: 0.4 });
   G.fx.flash(from, 0xffb070, 30, 15, 0.08);
@@ -68,11 +70,13 @@ export function updateRockets(dt) {
     const step = r.vel.length() * dt; _d.copy(r.vel).normalize();
     let hit = null, vehicle = null, impact = 0;
     if (!r.home) {
-      const hb = rayBoxes(r.pos, _d, step, true), hg = rayGround(r.pos, _d, step);
+      const hb = rayProjectile(r.pos, _d, step, .034, r.source), hg = rayGround(r.pos, _d, step);
       hit = hb && (!hg || hb.t < hg.t) ? hb : hg;
       if (!hit && r.owner !== 'player' && r.pos.distanceTo(P.eye) < 1.4) hit = { t: 0 };
-      if (r.owner === 'player') for (const s of G.sleds) { if (s.dead || !s.rayTest) continue; const h = s.rayTest(r.pos, _d, step); if (h && (!hit || h.t < hit.t)) { hit = h; vehicle = s; impact = 1500; } }
-      if (r.owner === 'player' && G.helos) for (const s of G.helos) { if (s.dead) continue; const h = s.rayTest(r.pos, _d, step); if (h && (!hit || h.t < hit.t)) { hit = h; vehicle = s; impact = 1700; } }
+      if (r.owner==='player' && hit?.ent) {
+        vehicle=hit.ent;
+        impact=vehicle.isHelo || vehicle.isHind ? 1700 : 1500;
+      }
       if (r.owner === 'player' && !hit && G.humans) for (const h of G.humans) { if (!h.alive || h.faction === 'us') continue; if (h.j[J.P].distanceTo(r.pos) < 1.0) { hit = { t: 0 }; break; } }
     }
     if (hit || r.life > (r.home ? 12 : 6)) {
@@ -80,7 +84,7 @@ export function updateRockets(dt) {
         // Resolve only the nearest surface. A vehicle can be behind another
         // one within a single step, and hurt() may itself trigger a blast.
         r.pos.addScaledVector(_d,hit.t);
-        vehicle?.hurt(impact,_d,'body',0,{heavy:true,projectile:r,point:r.pos});
+        vehicle?.hurt(impact,_d,hit.part,0,{heavy:true,projectile:r,point:r.pos,zone:hit.zone});
         explodeAt(r.pos,1.3,7.5,r.owner==='player'?60:75);
       }
       G.rockets.splice(i, 1); continue;
@@ -119,6 +123,7 @@ export class Sled {
     this.group.position.copy(this.pos);
     this.group.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
     this.syncRiders(0);
+    attachBody(this,'sled');
     G.sleds.push(this);
   }
   local(x, y, z, out) { return out.set(x, y, z).applyMatrix4(this.group.matrixWorld); }
@@ -133,27 +138,14 @@ export class Sled {
     if (g && g.alive) {
       this.local(0, 1.08, 0.75, g.sit.seat); sledSeat(this.group, g);
       g.pos.copy(g.sit.seat).setY(g.sit.seat.y - 0.9); g.vel.copy(this.vel);
-      _v.subVectors(G.player.chest, g.sit.seat).normalize();
-      g.aim.copy(_v); g.aimTarget = 1;
+      const target = knownContact(this);
+      if (target) _v.subVectors(target.point, g.sit.seat).normalize();
+      else fwdYaw(this.yaw, _v);
+      g.aim.copy(_v); g.aimTarget = this.seen ? 1 : 0.4;
       g.yaw = this.yaw + clamp(angDiff(this.yaw, yawOf(_v)), -1.3, 1.3);
     }
   }
-  rayTest(o, d, max) {
-    if (this.removed) return null;
-    _v.copy(this.pos).setY(this.pos.y + 0.6);
-    if (raySphere(o, d, _v, 1.9, max) < 0) return null;
-    _inv.copy(this.group.matrixWorld).invert();
-    const lo = _o.copy(o).applyMatrix4(_inv), ld = _w.copy(d).transformDirection(_inv);
-    const box = { min: { x: -0.55, y: 0.12, z: -1.6 }, max: { x: 0.55, y: 0.95, z: 1.4 } };
-    let tmin = 0, tmax = max;
-    for (const a of ['x', 'y', 'z']) {
-      if (Math.abs(ld[a]) < 1e-9) { if (lo[a] < box.min[a] || lo[a] > box.max[a]) return null; continue; }
-      let t1 = (box.min[a] - lo[a]) / ld[a], t2 = (box.max[a] - lo[a]) / ld[a];
-      if (t1 > t2) [t1, t2] = [t2, t1];
-      tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if (tmin > tmax) return null;
-    }
-    return { t: tmin, part: 'body', point: new THREE.Vector3().copy(o).addScaledVector(d, tmin), normal: new THREE.Vector3().copy(d).negate() };
-  }
+  rayTest(o, d, max) { return rayBody(this,o,d,max); }
   hurt(dmg, dir) {
     if (this.dead && this.exploded) return false;
     this.hp -= dmg;
@@ -192,16 +184,20 @@ export class Sled {
       rideSled(this, dt, Math.hypot(gx, gz));
       // gunner
       const g = this.gunner;
-      if (g && g.alive && Math.abs(this.pos.z - P.pos.z) < 30) {
+      const track = g?.alive && !g.firstPose && scanContact(this, dt, g.j[J.Hc], 55, this, this.burst > 0 && this.fireT <= dt);
+      if (track && this.seen && Math.abs(this.pos.z - track.foot.z) < 30) {
         this.fireT -= dt;
         if (this.fireT <= 0) {
           if (this.burst > 0) {
-            this.burst--; this.fireT = 0.13; g.recoil = 1;
-            shootAtPlayer(_w.copy(g.j[J.W1]), { dmg: 7, acc: 0.55 });
+            const fired = shootAtPlayer(g.j[J.W1], { ignore: this, shooter: g, dmg: 7, acc: 0.55 });
+            if (fired === null) this.burst = 0;
+            else { this.burst--; this.fireT = 0.13; g.recoil = 1; }
             if (this.burst === 0) { releaseToken(this); this.fireT = rr(1.4, 2.8); }
           } else if (requestToken(this)) { this.burst = 4 + (Math.random() * 4 | 0); this.fireT = 0.4; if (!this.called && G.bark) { this.called = true; G.bark(Math.random() < 0.6 ? 'RU_01' : 'RU_04', this.pos); } }
           else this.fireT = 0.5;
         }
+      } else if (this.burst > 0 || this.hasTok) {
+        this.burst = 0; this.fireT = 0.5; releaseToken(this);
       }
     } else {
       this.deadT += dt;
@@ -216,6 +212,13 @@ export class Sled {
     }
     this.group.position.copy(this.pos);
     this.group.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+    syncBody(this);
+    if (!this.dead) {
+      if (travelBlocked(this)) {
+        this.pos.sub(this.collider.motion); this.group.position.copy(this.pos);
+        syncBody(this,true); this.crash(false);
+      } else bumpPlayer(this,Math.hypot(this.vel.x,this.vel.z-G.v),45);
+    }
     this.syncRiders(dt);
     sledSpray(this, dt, Math.hypot(this.vel.x, this.vel.z - G.v), 1);
     this.snd.setPos(this.pos);
@@ -224,7 +227,7 @@ export class Sled {
   }
   remove() {
     if (this.removed) return;
-    this.removed = true; G.scene.remove(this.group); this.snd.stop(); releaseToken(this);
+    this.removed = true; detachBody(this); G.scene.remove(this.group); this.snd.stop(); releaseToken(this);
     const i = G.sleds.indexOf(this); if (i >= 0) G.sleds.splice(i, 1);
   }
 }
@@ -242,21 +245,10 @@ export class Hind {
     this.group = hindMesh(); G.scene.add(this.group);
     this.snd = loop('heli', { pos: this.pos, vol: 1.6, ref: 30, roll: 0.6, rev: 0.25 });
     this.strafeZ = 60;
+    this.group.position.copy(this.pos); attachBody(this,'hind');
     G.hind = this;
   }
-  rayTest(o, d, max) {
-    if (!this.visible) return null;
-    if (raySphere(o, d, this.pos, 9, max) < 0) return null;
-    const pts = this._pts || (this._pts = [[0, 0, -4.5, 1.3], [0, 0.1, -1.6, 1.8], [0, 0.4, 1.5, 1.5], [0, 0.6, 5.5, 0.75], [0, 0.6, 8.0, 0.7], [2.2, -0.3, -0.3, 0.8], [-2.2, -0.3, -0.3, 0.8]]);
-    let best = null;
-    for (const [x, y, z, r] of pts) {
-      _v.set(x, y, z).applyMatrix4(this.group.matrixWorld);
-      const t = raySphere(o, d, _v, r, best ? best.t : max);
-      if (t >= 0 && (!best || t < best.t)) best = { t, part: 'body' };
-    }
-    if (best) { best.point = new THREE.Vector3().copy(o).addScaledVector(d, best.t); best.normal = new THREE.Vector3().copy(d).negate(); }
-    return best;
-  }
+  rayTest(o, d, max) { return rayBody(this,o,d,max); }
   hurt(dmg) {
     this.hp = Math.max(this.maxHp * 0.12, this.hp - dmg);
     if (G.onHindHurt) G.onHindHurt(this.hp / this.maxHp);
@@ -270,6 +262,10 @@ export class Hind {
     if (!this.visible) return;
     this.t += dt; this.stT += dt;
     const P = G.player;
+    const engaging = this.state === 'side' || this.state === 'rockets' || this.state === 'gun';
+    const target = engaging && scanContact(this, dt, this.nose(_v), 160, this, this.state === 'gun' && this.gunT <= dt);
+    if (engaging && target) this.faceTarget.copy(target.point);
+    else if (engaging) this.faceTarget.set(0, 3, G.lvl === 5 ? -8 : -24);
     let maxSp = 34;
     switch (this.state) {
       case 'enter': // appears ahead ("twelve o'clock high") and dives at the train
@@ -298,10 +294,9 @@ export class Hind {
       case 'side': {
         const k = Math.sin(this.t * 0.25);
         this.wp.set(this.side * 46, 26 + Math.sin(this.t * 0.7) * 3, -38 + k * 18);
-        this.faceTarget.set(0, 3, P.pos.z);
         maxSp = 26;
         this.atkT -= dt;
-        if (this.atkT <= 0 && this.pos.distanceTo(this.wp) < 30) {
+        if (this.seen && this.atkT <= 0 && this.pos.distanceTo(this.wp) < 30) {
           if (Math.random() < 0.55) { this.state = 'rockets'; this.stT = 0; this.rk = 0; }
           else { this.state = 'gun'; this.stT = 0; this.gunN = 18; }
         }
@@ -313,22 +308,23 @@ export class Hind {
         if (this.pos.distanceTo(this.wp) < 20) this.goTo('side');
         break;
       case 'rockets':
-        this.faceTarget.set(0, 3, P.pos.z);
         if (this.stT > 0.9 && this.rk < 2 && this.stT > 0.9 + this.rk * 0.35) {
           this.pod(this.rk, _v);
-          const tgt = _w.copy(P.chest).add(_d.set(rr(-5, 5), rr(-1, 2), rr(-6, 6)));
-          fireRocket(_v, _d.subVectors(tgt, _v).normalize(), { speed: 75 });
+          const lock = scanContact(this, 0, _v, 160, this, true);
+          if (this.seen && lock) {
+            const tgt = _w.copy(lock.point).add(_d.set(rr(-5, 5), rr(-1, 2), rr(-6, 6)));
+            fireRocket(_v, _d.subVectors(tgt, _v).normalize(), { speed: 75, source:this });
+          }
           this.rk++;
         }
         if (this.stT > 2.2) { this.state = 'side'; this.atkT = rr(4, 6.5); }
         break;
       case 'gun':
-        this.faceTarget.set(0, 3, P.pos.z);
         this.gunT -= dt;
         if (this.gunT <= 0 && this.gunN > 0) {
           this.gunT = 0.08; this.gunN--;
           this.nose(_v);
-          shootAtPlayer(_v, { dmg: 10, acc: 0.35, snd: 'dshk_far', vol: 1.1, flash: 2.5, width: 0.05, tracer: 0.7 });
+          if (this.seen) shootAtPlayer(_v, { ignore: this, dmg: 10, acc: 0.35, snd: 'dshk_far', vol: 1.1, flash: 2.5, width: 0.05, tracer: 0.7 });
         }
         if (this.gunN <= 0) { this.state = 'side'; this.atkT = rr(4, 6.5); }
         break;
@@ -364,6 +360,12 @@ export class Hind {
     this.group.position.copy(this.pos);
     this.group.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
     this.group.updateMatrixWorld(true);
+    syncBody(this);
+    if (dt && travelBlocked(this)) {
+      this.pos.sub(this.collider.motion);
+      this.vel.set(0,Math.max(this.vel.y,4),0);
+      this.group.position.copy(this.pos); syncBody(this,true);
+    }
     this.group.userData.rotor.rotation.y += dt * 26;
     this.group.userData.tail.rotation.x += dt * 70;
     this.snd.setPos(this.pos);
@@ -379,7 +381,7 @@ export class Hind {
       }
     }
   }
-  remove() { this.visible = false; G.scene.remove(this.group); this.snd.stop(); if (G.hind === this) G.hind = null; }
+  remove() { this.visible = false; detachBody(this); G.scene.remove(this.group); this.snd.stop(); if (G.hind === this) G.hind = null; }
 }
 
 export function updateVehicles(dt) {
@@ -392,5 +394,6 @@ export function clearVehicles() {
   for (const s of [...G.sleds]) s.remove();
   G.sleds.length = 0;
   if (G.hind) G.hind.remove();
+  clearBodies();
   G.rockets.length = 0;
 }

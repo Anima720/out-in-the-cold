@@ -1,11 +1,11 @@
-import { G, THREE, rr, clamp, damp, lerp, yawOf, angDiff, fwdYaw, pick } from './core.js';
+import { G, THREE, rr, clamp, damp, yawOf, angDiff, fwdYaw, pick } from './core.js';
 import { Human, J } from './humans.js';
-import { raycast, los, supportAt, groundY, rayBoxes } from './physics.js';
+import { los, supportAt, groundY } from './physics.js';
 import { play } from './audio.js';
-import { T, GUN_PIVOT, DECK, ORE, carAt, COVER, deckY } from './train.js';
-import { throwNade, lobAt, NADES } from './grenade.js';
+import { T, CARS, GUN_PIVOT, DECK, carAt, COVER, deckY } from './train.js';
+import { available, blockedAgain, chooseCover, friendlyInLine, scanContact } from './contact.js';
 
-import { TOK, requestToken, releaseToken, shootAtPlayer, shootAt, updateCombat, setLoadout, rollLoadout, enemyFire, enemyFireAt, aimTime, burstOf, tryDown, downedUpdate, enemyMelee, mateMelee, nadeOk, callout, glint, AI } from './combat.js';
+import { TOK, requestToken, releaseToken, shootAtPlayer, shootAt, updateCombat, setLoadout, rollLoadout, enemyFire, enemyFireAt, aimTime, burstOf, tryDown, downedUpdate, enemyMelee, mateMelee, nearbyGrenade, prepareLob, releaseLob, suppress, callout, glint, AI } from './combat.js';
 export { TOK, requestToken, releaseToken, shootAtPlayer, shootAt };
 
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3(), _e = new THREE.Vector3();
@@ -26,8 +26,8 @@ export class Enemy {
     this.h.hp = kind === 'gunner' ? 70 : 100;
     this.kind = kind; this.home = new THREE.Vector3(x, 0, z);
     this.state = 'idle'; this.t = rr(0.5, 2); this.active = false; this.hasTok = false; this.burst = 0;
-    this.h.yaw = 0; // faces -z by default; player comes from +z
     this.h.yaw = Math.PI; // face +z (toward the rear)
+    fwdYaw(this.h.yaw, this.h.aim); // keep the lowered weapon aligned before the first visual contact
     const sup = supportAt(x, z, 0.2, 3, 3);
     this.h.pos.set(x, sup.y, z);
     if (kind !== 'gunner') setLoadout(this, kind === 'rusher' ? pick(['saiga', 'smg']) : rollLoadout(2));
@@ -66,28 +66,30 @@ export class Enemy {
     h.vel.set(0, 0, 0); h.onGround = false;
     if (this.downed) return downedUpdate(this, dt);
     const eye = _o.copy(h.j[J.Hc]);
-    const toP = _t.subVectors(P.eye, eye); const dist = toP.length();
     if (!this.active) {
       h.crouchT = 0; h.aimTarget = 0.2;
-      if (dist < 34 && (los(eye, P.eye) || dist < 14)) this.wake();
-      if (G.lastShotT && G.t - G.lastShotT < 0.1 && dist < 22) this.wake();
+      // Proximity and gunfire can wake a guard without giving him an aiming point.
+      const d2 = h.pos.distanceToSquared(P.pos);
+      if (d2 < 14 ** 2 || (G.t - G.lastShotT < 0.1 && d2 < 22 ** 2)) this.wake();
+      else if (d2 < 34 ** 2 && scanContact(this, dt, eye, 34)) this.wake();
       return;
     }
-    // aim at player
-    h.aim.copy(toP).normalize();
-    const wantYaw = yawOf(h.aim);
     if (this.kind === 'gunner') { // v7: heavy MG with its own fire cadence (no attack token: he was starved and never fired)
       const D = T.dshk;
       D.pitch.updateMatrixWorld(true);
       const mz = D.pitch.localToWorld((this.mzV || (this.mzV = new THREE.Vector3())).copy(D.muzzleLocal)); // own vector: shootAtPlayer reuses _e
-      this.losT = (this.losT || 0) - dt;
-      if (this.losT <= 0) { // who can he hit: the player (also keeps hammering his cover for 3 s after losing him), else a teammate
-        this.losT = 0.3;
-        if (dist < 80 && (los(mz, P.eye) || los(mz, P.chest))) { this.seenT = G.t; this.mt = null; }
-        else if (G.t - (this.seenT ?? -99) > 3) { this.mt = null; for (const m of G.mates) if (m.h.alive && !m.h.hidden && m.h.pos.distanceTo(GUN_PIVOT) < 70 && los(mz, m.h.j[J.Ne])) { this.mt = m; break; } }
+      const due = this.t <= dt && this.state === 'fire';
+      const scan = (this.losT || 0) <= dt || due;
+      const contact = scanContact(this, dt, mz, 80, null, due);
+      const onP = contact && !contact.shared && G.t - contact.at < 3;
+      if (scan && !onP) {
+        this.mt = trainMate(mz, 70);
+        if (this.mt) this.matePoint = (this.matePoint || new THREE.Vector3()).copy(this.mt.h.j[J.Ne]);
       }
-      const onP = G.t - (this.seenT ?? -99) < 3, tgt = onP ? P.chest : this.mt ? this.mt.h.j[J.Ne] : null;
+      const tgt = onP ? contact.point : this.mt?.h.alive && !this.mt.h.hidden ? this.matePoint : null;
       if (tgt) h.aim.subVectors(tgt, GUN_PIVOT).normalize();
+      else if (contact) h.aim.subVectors(contact.point, GUN_PIVOT).normalize();
+      else fwdYaw(D.yaw.rotation.y, h.aim);
       const wy = yawOf(h.aim), wp = Math.asin(clamp(h.aim.y, -0.5, 0.6));
       D.yaw.rotation.y += clamp(angDiff(D.yaw.rotation.y, wy), -1.8 * dt, 1.8 * dt);
       D.pitch.rotation.x = damp(D.pitch.rotation.x, wp, 5, dt);
@@ -96,9 +98,10 @@ export class Enemy {
       if (this.state === 'fire') {
         if (!tgt) { this.state = 'cover'; this.t = 0.8; }
         else if (this.t <= 0) {
+          if (friendlyInLine(h, mz, tgt)) { this.state = 'cover'; this.t = 0.45; return; }
           this.t = 0.11; this.burst--; h.recoil = 1; D.pitch.rotation.x += 0.012;
-          const near = mz.distanceTo(P.eye) < 30;
-          if (onP) shootAtPlayer(mz, { dmg: 13, acc: 0.65, snd: near ? 'dshk' : 'dshk_far', vol: near ? 0.8 : 1.1, flash: 2.2, width: 0.05, tracer: 0.75 });
+          const near = mz.distanceToSquared(tgt) < 900;
+          if (onP && this.seen) shootAtPlayer(mz, { shooter: h, dmg: 13, acc: 0.65, snd: near ? 'dshk' : 'dshk_far', vol: near ? 0.8 : 1.1, flash: 2.2, width: 0.05, tracer: 0.75 });
           else shootAt(h, mz, _t.copy(tgt).add(_o.set(rr(-0.7, 0.7), rr(-0.4, 0.5), rr(-0.7, 0.7))), { dmg: 0, skip: 'ru', spread: 0.03, tracer: 0.7, snd: near ? 'dshk' : 'dshk_far', vol: 0.9 });
           if (this.burst <= 0) { this.state = 'cover'; this.t = rr(1.5, 2.7); if (G.bark && Math.random() < 0.2) G.bark('RU_02', h.pos); }
         }
@@ -108,27 +111,35 @@ export class Enemy {
       }
       return;
     }
-    h.yaw += clamp(angDiff(h.yaw, wantYaw), -4 * dt, 4 * dt);
     this.t -= dt;
+    const force = this.t <= 0 && (this.state === 'fire' || this.state === 'peek' || this.state === 'cover');
+    const target = scanContact(this, dt, eye, Infinity, null, force);
+    const dist = target ? target.point.distanceTo(eye) : Infinity;
     const close = dist < 5, w = this.w;
-    // visibility memory (for grenade decisions)
-    this.losT = (this.losT || 0) - dt;
-    if (this.losT <= 0) { this.losT = 0.25; this.seen = los(_e.copy(eye).setY(eye.y + 0.4), P.eye); }
-    this.hiddenT = this.seen ? 0 : (this.hiddenT || 0) + dt;
+    if (this.state !== 'aimM' && this.state !== 'fireM' && this.state !== 'move') {
+      if (target) h.aim.subVectors(target.point, eye).normalize();
+      else fwdYaw(h.yaw, h.aim);
+      h.yaw += clamp(angDiff(h.yaw, yawOf(h.aim)), -4 * dt, 4 * dt);
+    }
     if (enemyMelee(this, dt)) return;
-    // scatter away from a player grenade
-    if (this.flee && this.flee.t > 0) {
-      this.flee.t -= dt;
-      const car = carAt(h.pos.z);
-      const dir = Math.sign(h.pos.z - this.flee.from.z) || 1;
-      let nz = h.pos.z + dir * 3.8 * dt;
-      if (car) nz = clamp(nz, car.z0 + 0.6, car.z1 - 0.6);
-      h.vel.z = dt > 0 ? (nz - h.pos.z) / dt : 0; h.pos.z = nz;
-      h.pos.y = supportAt(h.pos.x, h.pos.z, 0.2, h.pos.y, 0.6).y;
+    const nd = nearbyGrenade(this);
+    if (nd) {
+      if (this.dodge !== nd) {
+        this.dodge = nd; this.dest = this.lob = null;
+        const car = carAt(h.pos.z);
+        const dir = Math.sign(h.pos.z - nd.pos.z) || 1;
+        this.escapeZ = car ? (dir > 0 ? car.z1 - 0.6 : car.z0 + 0.6) : h.pos.z;
+        this.state = 'cover'; releaseToken(this);
+      }
+      // Walk around the crates via the centre lane and stay on the current car.
+      laneMove(h, 0, this.escapeZ, 3.8, dt);
       h.crouchT = 0; h.aimTarget = 0.2;
-      if (this.state !== 'cover') { this.state = 'cover'; releaseToken(this); }
-      this.t = Math.max(this.t, 0.4);
+      this.t = 0.4; this.relT = 0.6;
       return;
+    }
+    this.dodge = null;
+    if (!this.seen && (this.state === 'aim' || this.state === 'fire')) {
+      this.state = 'cover'; this.t = 0.35; releaseToken(this);
     }
     // hit: flinch and stagger half a step back along the shot (same car, centre-lane rules)
     if (this.stagT > 0) {
@@ -141,42 +152,58 @@ export class Enemy {
     }
     if (this.state === 'throw') {
       h.crouchT = 0; h.aimTarget = 0;
-      if (this.t <= 0) {
-        const from = _e.copy(h.j[J.HR]).setY(h.j[J.HR].y + 0.35);
-        const tgt = _t.copy(P.pos).add(_o.set(rr(-1.2, 1.2), 0.1, rr(-1.2, 1.2)));
-        const T2 = clamp(dist / 13, 0.9, 1.6);
-        throwNade(from, lobAt(from, tgt, T2), 'enemy');
-        G.lastEnemyNade = G.t; AI.stats.nades++;
-        this.state = 'cover'; this.t = rr(1.5, 2.5);
-      }
+      if (this.t <= 0) releaseLob(this);
       return;
     }
-    // occasionally relocate to another cover spot on the same car (close-quarters guns pick the spot nearest the player)
+    // Runtime cars are copies of the definitions referenced by COVER. Match by index.
     this.relT = (this.relT ?? rr(7, 13)) - dt;
     if (this.kind === 'c' && this.state === 'cover' && (this.relT <= 0 || this.wantMove)) {
       this.relT = rr(8, 14) * w.hold; this.wantMove = false;
-      const car = carAt(h.pos.z);
-      const opts = COVER.enemy.filter((c) => c.car === car && Math.hypot(c.x - h.pos.x, c.z - h.pos.z) > 1 && !G.enemies.some((o) => o !== this && o.h.alive && Math.hypot(o.h.pos.x - c.x, o.h.pos.z - c.z) < 1));
-      if (opts.length) { this.dest = w.pref > 0.5 ? opts.reduce((a, c) => (Math.abs(c.z - P.pos.z) < Math.abs(a.z - P.pos.z) ? c : a)) : pick(opts); this.state = 'move'; releaseToken(this); }
+      const car = carAt(h.pos.z), opts = [];
+      if (car && !car.falling) for (const c of COVER.enemy) {
+        if (c.car !== (CARS[car.idx] || car) || Math.hypot(c.x - h.pos.x, c.z - h.pos.z) <= 1 || !available(this, c)) continue;
+        const score = Math.abs(c.z - h.pos.z) * 0.35 + (target ? w.pref * Math.abs(c.z - target.foot.z) : 0) + rr(0, 1.5);
+        opts.push({ spot: c, score });
+      }
+      this.dest = chooseCover(this, opts, target, h.pos.y);
+      if (this.dest) { this.state = 'move'; releaseToken(this); }
     }
     switch (this.state) {
       case 'move':
         h.crouchT = 0.35; h.aimTarget = 0.3;
-        if (laneMove(h, this.dest.x, this.dest.z, 3.4 * w.spd, dt)) { this.state = 'cover'; this.t = rr(0.4, 1.0); }
+        if (laneMove(h, this.dest.x, this.dest.z, 3.4 * w.spd, dt)) { this.dest = null; this.state = 'cover'; this.t = rr(0.4, 1.0); }
         break;
+      case 'peek':
       case 'cover':
-        h.crouchT = this.kind === 'rusher' ? 0 : 1; h.aimTarget = 0.3;
-        if (this.kind === 'rusher' && P.pos.z < -20) { // charge toward the player along the center lane
-          const tz = P.pos.z + (close ? 1.2 : 4);
+        h.crouchT = this.kind === 'rusher' || this.state === 'peek' ? 0 : 1; h.aimTarget = 0.3;
+        if (this.kind === 'rusher' && target && target.foot.z < -20) { // charge toward the player along the center lane
+          const tz = target.foot.z + (close ? 1.2 : 4);
           const dz = clamp(tz - h.pos.z, -3.5, 3.5);
           if (Math.abs(tz - h.pos.z) > 1.0) { h.vel.z = dz; h.pos.z += dz * dt; h.pos.x = damp(h.pos.x, 0, 3, dt); const s = supportAt(h.pos.x, h.pos.z, 0.2, h.pos.y, 0.6); h.pos.y = s.y; }
         }
         if (this.t <= 0) {
-          if (nadeOk(this, dist) && Math.random() < 0.55) {
-            this.state = 'throw'; this.t = 0.45; this.hiddenT = 0;
-          } else if (this.seen && (close || requestToken(this))) { this.state = 'aim'; this.t = close ? 0.15 : aimTime(this); }
-          else if (!this.seen && Math.random() < 0.3 && (this.mt = trainMate(eye))) { this.state = 'aimM'; this.t = 0.35; }
-          else this.t = rr(0.3, 0.7);
+          if (!this.seen && this.state === 'cover' && this.kind !== 'rusher') { this.state = 'peek'; this.t = 0.33; break; }
+          this.state = 'cover';
+          if (prepareLob(this, dist, 0.55) || suppress(this)) break;
+          if (this.seen && friendlyInLine(h, eye, target.point)) {
+            if (blockedAgain(this)) this.wantMove = true;
+            this.t = rr(0.4, 0.7); break;
+          }
+          if (this.seen && (close || requestToken(this))) {
+            this.state = 'aim'; this.t = close ? 0.15 : aimTime(this);
+          } else if (!this.seen && Math.random() < 0.3 && (this.mt = trainMate(eye))) {
+            this.matePoint = (this.matePoint || new THREE.Vector3()).copy(this.mt.h.j[J.Ne]);
+            this.state = 'aimM'; this.t = 0.35;
+          } else this.t = rr(0.45, 0.85);
+        }
+        break;
+      case 'supp':
+        if (G.t > this.suppUntil || !this.suppPoint) { this.state = 'cover'; this.t = 0.5; break; }
+        h.crouchT = 0; h.aimTarget = 1; h.aim.subVectors(this.suppPoint, eye).normalize();
+        if (this.t <= 0) {
+          this.t = w.rate * rr(0.95, 1.2); this.burst--; h.recoil = 1;
+          enemyFireAt(this, _e.copy(h.j[J.W1]), this.suppPoint);
+          if (this.burst <= 0) { this.state = 'cover'; this.t = rr(1.4, 2.8); }
         }
         break;
       case 'aim':
@@ -187,21 +214,25 @@ export class Enemy {
       case 'fire':
         h.crouchT = 0; h.aimTarget = 1;
         if (this.t <= 0) {
-          this.t = w.rate * rr(0.9, 1.15); this.burst--;
-          h.recoil = 1;
-          enemyFire(this, _e.copy(h.j[J.W1]), dist);
+          if (enemyFire(this, _e.copy(h.j[J.W1]), dist) === null) {
+            if (blockedAgain(this)) this.wantMove = true;
+            this.state = 'cover'; this.t = rr(0.4, 0.8); releaseToken(this); break;
+          }
+          this.blockedAt = -Infinity;
+          this.t = w.rate * rr(0.9, 1.15); this.burst--; h.recoil = 1;
           if (this.burst <= 0) { this.state = 'cover'; this.t = (close ? rr(0.3, 0.6) : rr(1.2, 2.6)) * w.pause; releaseToken(this); if (G.bark && Math.random() < 0.18) G.bark('RU_02', this.h.pos); }
         }
         break;
       case 'aimM': case 'fireM': { // pin down a squad mate the player can't see
         const m = this.mt;
-        if (!m || !m.h.alive || m.h.hidden) { this.state = 'cover'; this.t = 0.5; break; }
+        if (!m || !m.h.alive || m.h.hidden || (this.t <= 0 && !los(eye, m.h.j[J.Ne]))) { this.state = 'cover'; this.t = 0.5; break; }
+        if (this.t <= 0) this.matePoint.copy(m.h.j[J.Ne]);
         h.crouchT = 0; h.aimTarget = 1;
-        h.aim.subVectors(m.h.j[J.Ne], eye).normalize(); h.yaw += clamp(angDiff(h.yaw, yawOf(h.aim)), -5 * dt, 5 * dt);
+        h.aim.subVectors(this.matePoint, eye).normalize(); h.yaw += clamp(angDiff(h.yaw, yawOf(h.aim)), -5 * dt, 5 * dt);
         if (this.state === 'aimM') { if (this.t <= 0) { this.state = 'fireM'; this.burst = burstOf(this); this.t = 0; } break; }
         if (this.t <= 0) {
           this.t = w.rate * rr(0.9, 1.15); this.burst--; h.recoil = 1;
-          enemyFireAt(this, _e.copy(h.j[J.W1]), _d.copy(m.h.j[J.Ne]).add(_o.set(rr(-0.6, 0.6), rr(-0.3, 0.6), rr(-0.6, 0.6))));
+          enemyFireAt(this, _e.copy(h.j[J.W1]), _d.copy(this.matePoint).add(_o.set(rr(-0.6, 0.6), rr(-0.3, 0.6), rr(-0.6, 0.6))));
           if (this.burst <= 0) { this.state = 'cover'; this.t = rr(1.4, 2.6); }
         }
         break;
@@ -209,8 +240,8 @@ export class Enemy {
     }
   }
 }
-function trainMate(eye) {
-  for (const m of G.mates) { if (!m.h.alive || m.h.hidden || m.arc) continue; if (m.h.pos.distanceTo(eye) < 40 && los(eye, m.h.j[J.Ne])) return m; }
+function trainMate(eye, range = 40) {
+  for (const m of G.mates) { if (!m.h.alive || m.h.hidden || m.arc) continue; if (m.h.pos.distanceTo(eye) < range && los(eye, m.h.j[J.Ne])) return m; }
   return null;
 }
 

@@ -3,6 +3,7 @@
 import { THREE, G, mulberry32, clamp, damp } from './core.js';
 import { Builder, TEX } from './geom.js';
 import { M } from './mats.js';
+import { attachBody, detachBody } from './mobile-collision.js';
 import { rescueTruck } from './rescue-truck.js';
 import { beam, block, cable, sign } from './industry.js';
 import { W } from './world.js';
@@ -210,8 +211,7 @@ function lamp17(){
   S.lampGlow=haze(-6.88,1.79,-4.981,0xff913d,1.63,.74);
 }
 function rescueVan(b,x,z){
-  rescueTruck(S.root,x,z,true);
-  S.boxes.push([x-1.45,.43,z-5.7,x+1.45,2.65,z,'metal']);
+  S.van={group:rescueTruck(S.root,x,z,true)};
   for(let i=0;i<3;i++)solid(b,x,.095+i*.17,z+1.34-i*.39,2.2,.18,.41,'steel',steel);
   S.blue=haze(x,3.23,z-.21,0x619fff,6,.7);
 }
@@ -322,11 +322,12 @@ export function showNorth() {
   if (!S.root) build();
   S.root.visible=true; S.t=0; S.steam=0; S.turn=0;
   for(const box of S.boxes)addBox(...box);
+  attachBody(S.van,'van');
   S.gate=addBox(...S.doorBox);
   S.door.position.y=0; S.vent.rotation.x=0;
   return S;
 }
-export function hideNorth(){ if(S.root)S.root.visible=false; }
+export function hideNorth(){ if(S.root){detachBody(S.van); S.root.visible=false;} }
 export function animateNorth(dt,run) {
   S.t+=dt;
   const on=run.power?1:0;

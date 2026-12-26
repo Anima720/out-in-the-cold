@@ -11,8 +11,10 @@ import { treeMeshes } from './trees.js';
 import { Human, J } from './humans.js';
 import { seated, darken, releaseRig } from './motor-kit.js';
 import { carrier, carrierHit, runCarrier, scar } from './carrier.js';
+import { attachBody, detachBody, rayBody, syncBody, bumpPlayer, travelBlocked } from './mobile-collision.js';
 import { roadRig } from './motor-vehicles.js';
 import { Mate, TOK, shootAtPlayer } from './ai.js';
+import { scanContact } from './contact.js';
 import { explodeAt } from './vehicles.js';
 import { P, resetPlayer } from './player.js';
 import { play, loop, musicMode, A } from './audio.js';
@@ -103,7 +105,6 @@ let B;
 let SURF = false;
 const gS = (x, z) => (inHH(x, z) && Math.abs(x) < 8 && z > -6 && z < 9.5 ? 0.04 : surfGround(x, z));
 function gLo(x0, z0, x1, z1) { let m = 1e9; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) m = Math.min(m, gS(x0 + (x1 - x0) * i / 2, z0 + (z1 - z0) * j / 2)); return m; }
-function gLoR(x, z, hw, hd, ry) { const c = Math.cos(ry), s = Math.sin(ry); let m = 1e9; for (const [a, b] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) { const lx = a * hw, lz = b * hd; m = Math.min(m, gS(x + lx * c + lz * s, z - lx * s + lz * c)); } return m; }
 function solid(x0, y0, z0, x1, y1, z1, key, color, mat = 'rock', vis = true) { if (SURF && y0 === 0) { const d = gLo(x0, z0, x1, z1); y0 = d - 0.12; if (y1 <= 5) y1 += d; } if (vis) B.box(x0, y0, z0, x1, y1, z1, key, color); CV.cols.push([x0, y0, z0, x1, y1, z1, mat]); }
 function cover(x, z, tier, list) { (list || CV.cover).push({ x, z, tier, used: null }); }
 
@@ -354,7 +355,6 @@ function yardDetail() {
 }
 // ---------- Part 2: hoist house + yard ----------
 function truckLike(x, z, ry) {
-  const d = gLoR(x, z, 1.3, 3.5, ry);
   const { group } = roadRig('mine');
   const s = Math.sin(ry), c = Math.cos(ry);
   const pitch = (gS(x - 2.7*s, z - 2.7*c) - gS(x + 2.7*s, z + 2.7*c)) / 5.4;
@@ -363,7 +363,7 @@ function truckLike(x, z, ry) {
   group.position.set(x + s*.266, gS(x,z) - .02, z + c*.266);
   group.rotation.set(pitch, ry, roll, 'YXZ');
   CV.root.surf.add(group);
-  return d;
+  (CV.trucks??=[]).push({ group });
 }
 function buildSurface() {
   SURF = true;
@@ -439,7 +439,7 @@ function buildSurface() {
     for (const [cx, cz] of [[x, z + d / 2 + 0.7], [x, z - d / 2 - 0.7], [x - w / 2 - 0.7, z], [x + w / 2 + 0.7, z]]) cover(cx, cz, 1);
   };
   shed(-16, -30, 8, 6, 4); shed(15, -48, 7, 9, 4.5); shed(-14, -78, 10, 6, 5); shed(17, -96, 8, 6, 4);
-  for (const [x, z, ry] of [[9, -22, 0.2], [-8, -60, -0.3], [8, -84, 0.1]]) { const d = truckLike(x, z, ry); CV.cols.push([x - 1.8, d - 0.12, z - 3.6, x + 1.8, d + 2.7, z + 3.6, 'metal']); cover(x - 2.4, z, 0); cover(x + 2.4, z, 0); }
+  for (const [x, z, ry] of [[9, -22, 0.2], [-8, -60, -0.3], [8, -84, 0.1]]) { truckLike(x, z, ry); cover(x - 2.4, z, 0); cover(x + 2.4, z, 0); }
   for (const [x, z] of [[-4, -40], [5, -66], [-5, -102], [4, -115], [-20, -55], [22, -70]]) { solid(x - 1.1, 0, z - 0.35, x + 1.1, 1.0, z + 0.35, 'concrete', 0xa09d94, 'concrete'); cover(x, z - 0.9, 0); cover(x, z + 0.9, 1); }
   for (const [x, z] of [[-9, -18], [12, -36], [-2, -88], [11, -110]]) { solid(x - 0.7, 0, z - 0.7, x + 0.7, 1.4, z + 0.7, 'crate', 0xffffff, 'wood'); cover(x, z - 1.3, 0); }
   // v7: more cover between the hoist house and the yard (the player and the yard squads both use it) + the spots
@@ -515,7 +515,7 @@ function buildSurface() {
 }
 
 // ---------- BTR-80 ----------
-const _inv = new THREE.Matrix4(), _lo = new THREE.Vector3(), _ld = new THREE.Vector3();
+const _inv = new THREE.Matrix4();
 class BTR {
   constructor(path) {
     this.isSled = true; this.kind = 'btr'; this.path = path.map(([x, z]) => new THREE.Vector3(x, surfGround(x, z), z)); this.i = 1; this.dir = 1;
@@ -530,6 +530,7 @@ class BTR {
     runCarrier(this, 0, surfGround, 0, G.t);
     this.snd = loop('train', { pos: this.pos, vol: 0.55, ref: 10, rate: 0.6 });
     this.fireT = 3; this.burst = 0;
+    attachBody(this,'btr',carrierHit);
     G.sleds.push(this);
   }
   update(dt) {
@@ -550,16 +551,27 @@ class BTR {
     if (dist < 2) { if (this.i + this.dir >= this.path.length || this.i + this.dir < 0) this.dir *= -1; this.i += this.dir; this.pause = 2.5; }
     this.pause = (this.pause || 0) - dt;
     const ty = Math.atan2(-_d.x, -_d.z);
+    const lastYaw=this.yaw;
     this.yaw += clamp(angDiff(this.yaw, ty), -0.9 * dt, 0.9 * dt);
     this.v = damp(this.v, this.pause > 0 ? 0 : (this.impacts ? 3.3 : 4.5) * clamp(1 - Math.abs(angDiff(this.yaw, ty)), .2, 1), 1.5, dt);
     this.pos.x += -Math.sin(this.yaw) * this.v * dt; this.pos.z += -Math.cos(this.yaw) * this.v * dt; this.pos.y = surfGround(this.pos.x, this.pos.z);
     runCarrier(this, dt, surfGround, angDiff(this.yaw, ty), G.t);
+    syncBody(this);
+    if (travelBlocked(this)) {
+      this.pos.sub(this.collider.motion); this.yaw=lastYaw; this.v=0;
+      if (this.pause<=0) {
+        this.i=Math.max(0,Math.min(this.path.length-1,this.i-this.dir));
+        this.dir*=-1; this.pause=1.2;
+      }
+      runCarrier(this,0,surfGround,0,G.t); syncBody(this,true);
+    }
     this.snd.setPos(this.pos);
-    // turret tracks the player; heavy MG bursts when it can see you
+    // Track only the sampled sighting. Losing sight breaks a burst, even between scans.
     const barrel = this.rig.barrel;
     _v.set(0, .347, 0).applyMatrix4(this.tur.matrixWorld);
-    _e.subVectors(P.eye, _v); const pd = _e.length();
-    _e.transformDirection(_inv.copy(g.matrixWorld).invert());
+    const target = scanContact(this, dt, _v, 110, this, this.burst > 0 && this.fireT <= dt);
+    if (target) _e.subVectors(target.point, _v).transformDirection(_inv.copy(g.matrixWorld).invert());
+    else _e.set(0, 0, -1);
     const want = Math.atan2(-_e.x, -_e.z);
     this.tur.rotation.y += clamp(angDiff(this.tur.rotation.y, want), -1.1 * dt, 1.1 * dt);
     barrel.rotation.x = damp(barrel.rotation.x, clamp(Math.asin(_e.y), -.24, .52), 7, dt);
@@ -567,12 +579,18 @@ class BTR {
     this.tur.updateMatrixWorld(true);
     this.fireT -= dt;
     const aimed = Math.abs(angDiff(this.tur.rotation.y, want)) < 0.12;
-    if (this.fireT <= 0 && P.alive && pd < 110) {
+    if (!this.seen && this.burst > 0) { this.burst = 0; this.fireT = 0.5; }
+    if (this.fireT <= 0 && this.seen) {
       const tmz = _d.set(0, 0, -1.523).applyMatrix4(barrel.matrixWorld);
-      if (this.burst <= 0) { if (aimed && los(tmz, P.eye)) { this.burst = 7; this.fireT = 0.6; } else this.fireT = 0.5; }
-      else { this.burst--; barrel.position.z += .049; this.fireT = this.burst > 0 ? 0.13 : rr(1.6, 2.6); shootAtPlayer(tmz.clone(), { dmg: 17, acc: 0.75, snd: 'dshk_far', vol: 1.2, flash: 2.6, width: 0.06, tracer: 0.8 }); }
+      if (!aimed || !los(tmz, target.point, this)) { this.burst = 0; this.fireT = 0.5; }
+      else if (this.burst <= 0) { this.burst = 7; this.fireT = 0.6; }
+      else {
+        const fired = shootAtPlayer(tmz, { ignore: this, dmg: 17, acc: 0.75, snd: 'dshk_far', vol: 1.2, flash: 2.6, width: 0.06, tracer: 0.8 });
+        if (fired === null) { this.burst = 0; this.fireT = 0.5; }
+        else { this.burst--; barrel.position.z += .049; this.fireT = this.burst > 0 ? 0.13 : rr(1.6, 2.6); }
+      }
     }
-    if (P.alive && this.v > 1 && Math.hypot(P.pos.x - this.pos.x, P.pos.z - this.pos.z) < 2.6) { P.damage(60, this.pos); P.addShake(0.8); }
+    bumpPlayer(this,this.v,60);
   }
   hurt(dmg, dir, part, joint, opts = {}) {
     // RPG direct hits deliver 1500. Their radial blast also calls hurt(500),
@@ -600,17 +618,15 @@ class BTR {
     this.rig.barrel.rotation.x = -.38; this.rig.door.rotation.y = -1.18;
     this.group.rotation.z -= .052; this.group.position.y -= .085;
     this.group.updateMatrixWorld(true);
-    CV.cols.push([this.pos.x - 1.6, this.pos.y - 0.12, this.pos.z - 1.6, this.pos.x + 1.6, this.pos.y + 2.4, this.pos.z + 1.6]);
-    const c = CV.cols[CV.cols.length - 1]; addBox(c[0], c[1], c[2], c[3], c[4], c[5], 'metal');
+    syncBody(this);
     HUD.objective('已摧毁 BTR · 2/2');
     if (G.p2BtrDown) G.p2BtrDown();
   }
-  rayTest(o, d, max) {
-    _inv.copy(this.group.matrixWorld).invert(); _lo.copy(o).applyMatrix4(_inv); _ld.copy(d).transformDirection(_inv);
-    const t = carrierHit(_lo, _ld, max);
-    return Number.isFinite(t) ? { t, mat: 'metal', normal: d.clone().negate() } : null;
-  }
+  rayTest(o, d, max) { return rayBody(this,o,d,max); }
   remove() {
+    if (this.removed) return;
+    this.removed=true; detachBody(this);
+    const i=G.sleds.indexOf(this); if (i>=0) G.sleds.splice(i,1);
     G.scene.remove(this.group); this.snd.stop(); this.removeCrew();
     releaseRig(this.rig);
   }
@@ -680,7 +696,9 @@ G.leaveCave = () => {
   for (const c of T.cars) c.group.visible = true;
   G.groundFn = null; G.lvl = 2;
 };
-function colliders() { for (const c of CV.cols) addBox(c[0], c[1], c[2], c[3], c[4], c[5], c[6] || 'rock'); for (const l of [CV.coverMine, CV.coverB, CV.coverS]) if (l) for (const c of l) c.used = null; }
+function colliders() {
+  if (G.lvl===3) for (const truck of CV.trucks) attachBody(truck,'mine');
+  for (const c of CV.cols) addBox(c[0], c[1], c[2], c[3], c[4], c[5], c[6] || 'rock'); for (const l of [CV.coverMine, CV.coverB, CV.coverS]) if (l) for (const c of l) c.used = null; }
 
 function makeMates() {
   const t = new Mate('TRUCK', 'head_truck', [0, 0]), g = new Mate('GRINCH', 'head_grinch', [0, 0]);

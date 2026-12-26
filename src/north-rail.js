@@ -7,6 +7,7 @@ import { block, beam, sign, cable, face } from './industry.js';
 import { W,makeGorge } from './world.js';
 import { makePost14, SPAN_DISTANCE, triples } from './track14.js';
 import { buildPassingTrain } from './train.js';
+import { attachBody, detachBody, syncBody } from './mobile-collision.js';
 import { hindMesh } from './vehicles.js';
 import { treeMeshes } from './trees.js';
 import { addBox } from './physics.js';
@@ -330,7 +331,9 @@ export function showRail(){
   if(!S.root)build();
   S.root.visible=true;
   for(const box of S.boxes)addBox(...box);
-  S.obstacle=addBox(-2.84,0,3.56,-.22,2.06,6.46,'metal');
+  S.car.position.set(-1.415,.023,5.14);
+  attachBody(S.cartBody??={group:S.car},'cart');
+  attachBody(S.airBody??={group:S.air},'hind');
   trainVisible(false);S.air.visible=false;
   S.headlight.intensity=S.fire.intensity=0;
   S.t=0;S.smokeT=0;S.crack=0;S.thump=0;S.embers=0;
@@ -346,14 +349,17 @@ function quiet(){
   S.track=S.rotor=null;
 }
 export function hideRail(){
+  if(S.cartBody)detachBody(S.cartBody);
+  if(S.airBody)detachBody(S.airBody);
   if(S.root)S.root.visible=false;
   quiet();
 }
 export function animateRail(dt,n){
   S.t+=dt;S.trees.userData.refresh(G.camera.position.x,G.camera.position.z);
   const a=n.cart||0,d=5.14-a*14.6,x=-(11-d)*.24155;
-  S.car.position.set(x,.023,d);
-  S.obstacle.min.set(x-1.28,0,d-1.42);S.obstacle.max.set(x+1.29,2.03,d+1.42);
+  if(S.car.position.z!==d || S.car.position.x!==x){
+    S.car.position.set(x,.023,d); syncBody(S.cartBody);
+  }
   const on=n.point??0, power=!n.blackout;
   S.points.rotation.y=lerp(.189,-.023,on);
   S.rod.rotation.x=damp(S.rod.rotation.x,lerp(1.05,-1.09,on),7,dt);
@@ -405,6 +411,7 @@ function passage(dt,n){
   const turn=smooth((t-2)/6),leave=smooth((t-10.16)/6.4);
   air.position.set(-9-19*turn+73*leave,12+6*turn+18*leave,-42-163*turn-141*leave);
   air.rotation.set(-.081-.268*turn+.52*leave,-.849*turn+.14*leave,-.09-.34*leave);
+  if(air.visible)syncBody(S.airBody);
   if((S.smokeT-=dt)<0){
     S.smokeT=.064;
     if(nose>-D-4){

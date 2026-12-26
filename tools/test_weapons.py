@@ -30,6 +30,50 @@ async def main():
             print(tag, json.dumps(r, ensure_ascii=False), flush=True)
             return r
         WS = "({cur:__WP.cur, prim:__WP.prim, ammo:__WP.ammo, res:__WP.reserve, att:__WP.att[__WP.prim], ub:__WP.ub&&{k:__WP.ub.kind,a:__WP.ub.ammo,r:__WP.ub.reserve}, ubOn:__WP.ubOn, err:window.__errors.slice(0,3)})"
+        if MODE in ("logic", "optics"):
+            # Render the actual weapon pass over a known clear colour. An absent
+            # lens material used to fill the centre with a solid Three.js disc.
+            await ev("__begin(4);__sim(2);__P.pos.set(.2,.15,-3.6);__P.yaw=0;__P.pitch=.025;__sim(.3)")
+            optics = await out("2x / open pupil", """(()=>{
+              const W=__WP,T=__THREE,R=__G.renderer,result=[];
+              const width=320,height=180,target=new T.WebGLRenderTarget(width,height);
+              const previous=R.getRenderTarget(),alpha=R.getClearAlpha(),colour=R.getClearColor(new T.Color());
+              const data=new Uint8Array(width*height*4);
+              const close=(x,y)=>{const q=4*((y+90)*320+160+x);
+                return data[q]<2&&data[q+1]>253&&data[q+2]<2;};
+              const read=()=>{
+                R.setRenderTarget(target);R.setClearColor(0x00ff00,1);R.clear();
+                R.render(W.scene,W.cam);R.readRenderTargetPixels(target,0,0,width,height,data);
+                const free=[[-21,18],[21,-18],[-21,-18],[21,18]].every(([x,y])=>close(x,y));
+                const annulus=[[-68,0],[68,0],[0,68],[0,-68]].every(([x,y])=>!close(x,y));
+                let point=false;
+                for(let j=-3;j<1;j++)for(let i=-2;i<2;i++){
+                  const k=4*((90+j)*width+160+i);
+                  if(data[k]>data[k+1]&&data[k]>data[k+2]+30)point=true;
+                }
+                return [free,annulus,point];
+              };
+              try{
+                for(const key of ['ak12','ak','m4']){
+                  __input.rmb=false;__wpn.giveWeapon(key,30,90,{optic:'x2',under:'gl'});__sim(.95);
+                  __input.rmb=true;__sim(.62);
+                  const s=W.attm.scope,ready=s.visible&&!W.m.g.visible&&Math.abs(__G.camera.fov-31)<.2;
+                  const image=read();
+                  __input.mdx=61;__input.mdy=29;__sim(1/60);
+                  __input.mdx=61;__input.mdy=29;__input.lmb=__input.lmbPressed=true;__sim(.12);__input.lmb=false;
+                  W.scene.updateMatrixWorld(true);
+                  const p=new T.Vector3().setFromMatrixPosition(s.children[0].matrixWorld).project(W.cam);
+                  const locked=s.visible&&W.ammo<30&&Math.abs(p.x)+Math.abs(p.y)<1e-6;
+                  __input.pressed.add('KeyR');__sim(.025);
+                  const clear=!s.visible&&W.m.g.visible&&W.reloadT>=0;
+                  __input.rmb=false;__sim(3.2);
+                  result.push([key,ready,...image,locked,clear,!s.visible&&W.ammo===30]);
+                }
+              }finally{R.setRenderTarget(previous);R.setClearColor(colour,alpha);target.dispose();}
+              return result;
+            })()""")
+            assert all(all(row[1:]) for row in optics),optics
+            await assert_clean(pg,logs)
         await ev("__begin(10)"); await ev("__sim(1.0)")
         await out("start", WS)
         if MODE == "logic":

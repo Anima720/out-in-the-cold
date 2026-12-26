@@ -1,6 +1,7 @@
 import { prefs } from './preferences.js';
 import { G, THREE, clamp, damp, lerp, smooth, fwdYaw, rightYaw, dirFromYawPitch, rr } from './core.js';
 import { input, key, hit } from './input.js';
+import { clipLaunch } from './mobile-collision.js';
 import { moveChar, findLedge, GRAV, rayBoxes, supportAt, groundMat } from './physics.js';
 import { WP, fireWeapon, fireDShK, startReload, updateViewmodel, switchTo, startThrow, startThrowBack, startMelee, curDef, busy, resetWeapons, toggleUB, adsFov, WDEF } from './weapon.js';
 import { angDiff } from './core.js';
@@ -95,6 +96,7 @@ G.onThrow = () => {
   const pos = cam.position.clone().addScaledVector(f, 0.45).addScaledVector(r, -0.12).addScaledVector(u, -0.06);
   const vel = f.clone().multiplyScalar(16.5).addScaledVector(u, 3.2);
   vel.x += P.vel.x; vel.z += P.vel.z + P.carryZ;
+  clipLaunch(cam.position,pos);
   throwNade(pos, vel, 'player');
 };
 
@@ -103,6 +105,7 @@ G.onThrowBack = (n) => {
   const cam = G.camera, f = cam.getWorldDirection(new THREE.Vector3());
   const r = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion), u = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
   n.pos.copy(cam.position).addScaledVector(f, 0.45).addScaledVector(r, -0.12).addScaledVector(u, -0.06);
+  clipLaunch(cam.position,n.pos);
   n.vel.copy(f).multiplyScalar(17).addScaledVector(u, 3.4); n.vel.x += P.vel.x; n.vel.z += P.vel.z + P.carryZ;
   n.held = false; n.rest = false; n.onGround = false; n.warned = false; n.g.visible = true; n.owner = 'player';
 };
@@ -404,7 +407,7 @@ export function updatePlayer(dt) {
   }
   updateViewmodel(dt, P);
   updateSpace(dt, cam); npcSteps(dt);
-  updateWUI(ubLine(), WP.ubOn && WP.cur === WP.prim, !!P.tbNade, WP.m && WP.m.optic === 'x2' && WP.cur === WP.prim && !P.mounted ? clamp((WP.adsT - 0.55) / 0.45, 0, 1) : 0);
+  updateWUI(ubLine(), WP.ubOn && WP.cur === WP.prim, !!P.tbNade, WP.attm?.scope.visible ? clamp((WP.adsT-.68)/.32,0,1) : 0, WP.cam);
 }
 // the secondary line under the ammo counter: the mode that is NOT selected (underbarrel rounds, or the rifle's)
 function ubLine() {

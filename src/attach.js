@@ -1,3 +1,4 @@
+import { makeEyepiece, openingPx } from './eye-relief.js';
 import { G, THREE } from './core.js';
 import { microSight, windowSight, prismSight } from './optic-shop.js';
 import { buildM203, buildMasterkey } from './model-underbarrel.js';
@@ -75,22 +76,9 @@ function buildACOG(R) {
     plane(.03,.03,R.retChev,0,0,-.0005,12),OPT.x2.len);
 }
 
-// full-ADS view through the 2x scope: the eye sits at the eyepiece, so the gun is hidden and only the eyepiece rim
-// and the reticle remain, fixed on the view axis (bullets go there); W's vignette dims the world around it
-function buildScopeView(R) {
-  const g = new THREE.Group(), E = OPT.x2.eye;
-  const rim = new THREE.Mesh(new THREE.RingGeometry(0.0223, 0.0255, 48), R.dull); rim.position.z = -E; g.add(rim);
-  const lip = new THREE.Mesh(new THREE.RingGeometry(0.022, 0.023, 48), R.gun); lip.position.z = -E + 0.0004; g.add(lip);
-  g.add(plane(0.046, 0.046, R.retAcog, 0, 0, -E - 0.07, 11));
-  g.add(plane(0.046, 0.046, R.retChev, 0, 0, -E - 0.0705, 12));
-  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.0225, 48), R.lensA); lens.position.z = -E - 0.002; lens.renderOrder = 10; g.add(lens);
-  g.visible = false;
-  return g;
-}
-
 export function buildAttachments(VM) {
   const R = mats(VM);
-  const A = { opt: { reddot: buildRedDot(R), holo: buildHolo(R), x2: buildACOG(R) }, ub: { gl: buildM203(R, false), gp: buildM203(R, true), shotgun: buildMasterkey(R) }, scope: buildScopeView(R) };
+  const A = { opt: { reddot: buildRedDot(R), holo: buildHolo(R), x2: buildACOG(R) }, ub: { gl: buildM203(R, false), gp: buildM203(R, true), shotgun: buildMasterkey(R) }, scope: makeEyepiece(OPT.x2.eye) };
   for (const o of [...Object.values(A.opt), ...Object.values(A.ub)]) o.g.visible = false;
   return A;
 }
@@ -152,14 +140,15 @@ export function wui() {
   return UI;
 }
 // k: underbarrel line html (or ''), tb: show throw-back prompt, vig: 2x vignette opacity
-export function updateWUI(ubHtml, ubOn, tb, vig) {
+export function updateWUI(ubHtml, ubOn, tb, vig, cam) {
   const U = wui(); if (!U) return;
   const k = ubHtml + (ubOn ? '1' : '0');
   if (k !== U.k) { U.k = k; U.ub.innerHTML = ubHtml; U.ub.style.display = ubHtml ? '' : 'none'; U.ub.classList.toggle('on', !!ubOn); }
   if (tb !== U.tbOn) { U.tbOn = tb; U.tb.classList.toggle('on', tb); }
-  const vk = `${innerWidth}x${innerHeight}`;
-  if (vig > 0.01 && vk !== U.vk) { // hole = the ACOG eyepiece as seen from the eye (viewmodel camera fov 50)
-    U.vk = vk; const r = (0.0225 / OPT.x2.eye / Math.tan((25 * Math.PI) / 180)) * innerHeight * 0.5;
+  const vk = `${innerWidth}x${innerHeight}/${cam?.fov}`;
+  if (vig > 0.01 && vk !== U.vk && cam) {
+    U.vk=vk;
+    const r=openingPx(cam,innerHeight,OPT.x2.eye);
     U.vig.style.background = `radial-gradient(circle at 50% 50%, rgba(0,0,0,0) ${(r * 0.9).toFixed(0)}px, rgba(0,0,0,.5) ${(r * 1.02).toFixed(0)}px, rgba(0,0,0,.72) ${(r * 1.3).toFixed(0)}px)`;
   }
   const vo = Math.round(vig * 50) / 50;

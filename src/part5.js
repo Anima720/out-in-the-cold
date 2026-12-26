@@ -3,9 +3,11 @@ import { rescueCard } from './signals.js';
 import { G, THREE, rr, ri, clamp, damp, lerp, pick, yawOf, angDiff, reseed } from './core.js';
 import { input, hit, key } from './input.js';
 import { Human, J, clearHumans } from './humans.js';
-import { moveChar, los, rayBoxes, rayGround } from './physics.js';
+import { syncBody, rayBody, landingLift } from './mobile-collision.js';
+import { moveChar, los, rayProjectile, rayGround } from './physics.js';
 import { TOK, requestToken, releaseToken, shootAtPlayer, shootAt, Mate } from './ai.js';
 import { Hind, explodeAt, clearVehicles } from './vehicles.js';
+import { scanContact } from './contact.js';
 import { clearFX } from './fx.js';
 import { clearNades, throwNade, lobAt, NADES } from './grenade.js';
 import { P, resetPlayer, dismount } from './player.js';
@@ -37,6 +39,7 @@ class StationHind extends Hind {
   constructor() {
     super();
     this.pos.set(-140, 60, -260); this.vel.set(30, 0, 30);
+    this.group.position.copy(this.pos); syncBody(this,true);
     this.state = 'in5'; this.orbitA = -2.2; this.atkT = 6;
   }
   hurt(dmg) { if (this.crashing || !(D.p5 && D.p5.truckHit)) return false; return super.hurt(dmg); } // story: it survives until its gun run
@@ -61,9 +64,11 @@ class StationHind extends Hind {
         this.orbitA += dt * 0.11;
         const R = 78;
         this.wp.set(Math.sin(this.orbitA) * R, 30 + Math.sin(this.t * 0.6) * 4, -18 - Math.cos(this.orbitA) * R * 0.75);
-        this.faceTarget.copy(P.pos);
+        const target = scanContact(this, dt, this.nose(_e), 130, this);
+        if (target) this.faceTarget.copy(target.point);
+        else this.faceTarget.set(0, 2, -6.5);
         this.atkT -= dt;
-        if (this.atkT <= 0 && this.pos.distanceTo(P.pos) < 130) {
+        if (this.atkT <= 0 && this.seen) {
           if (Math.random() < 0.5) { this.state = 'rockets'; this.stT = 0; this.rk = 0; }
           else { this.state = 'gun'; this.stT = 0; this.gunN = 16; }
           this.atkT = rr(5, 8);
@@ -101,6 +106,7 @@ class StationHind extends Hind {
     this.group.position.copy(this.pos);
     this.group.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
     this.group.updateMatrixWorld(true);
+    syncBody(this);
     this.group.userData.rotor.rotation.y += dt * 18;
     this.snd.setPos(this.pos);
     this.smokeT -= dt;
@@ -110,15 +116,17 @@ class StationHind extends Hind {
       G.fx.smoke(_e, { size: 1.3, grow: 5, life: 4, color: 0x121110, alpha: 0.7, vy: 0, wind: 1 });
       G.fx.add.spawn(_e.x, _e.y, _e.z, rr(-1, 1), rr(0, 2), rr(-1, 1), { life: 0.35, size: 1.4, c: [1, 0.5, 0.15], alpha: 1, wind: 1 });
     }
-    const gy = ground5(this.pos.x, this.pos.z);
-    if (this.pos.y < gy + 1.5) {
-      this.pos.y = gy + 1;
+    const lift=landingLift(this,ground5);
+    if (lift>=0) {
+      this.pos.y+=lift; this.vel.set(0,0,0);
+      this.group.position.copy(this.pos); syncBody(this,true);
+      this.group.userData.rotor.visible=false;
+      this.dead=true; this.snd.stop();
+      G.hind=null;
+      Q.wreck={pos:this.pos.clone(),t:0,body:this};
       explodeAt(this.pos.clone(), 3.2, 14, 90);
-      for (let i = 0; i < 3; i++) setTimeout(() => G.fx.explosion(this.pos.clone().add(_o.set(rr(-4, 4), rr(0, 3), rr(-4, 4))), 1.6, {}), 250 + i * 300);
+      for (let i = 0; i < 3; i++) setTimeout(() => Q.wreck?.body===this && G.fx.explosion(this.pos.clone().add(_o.set(rr(-4, 4), rr(0, 3), rr(-4, 4))), 1.6, {}), 250 + i * 300);
       play('crash_big', { pos: this.pos, vol: 1.8, ref: 50, roll: 0.5, rev: 0.6 });
-      // burning wreck: lingering fire + smoke
-      Q.wreck = { pos: this.pos.clone(), t: 0 };
-      this.remove();
     }
   }
 }
@@ -147,12 +155,20 @@ function updateMissiles(dt) {
     r.vel.multiplyScalar(sp);
     const step = sp * dt;
     _d.copy(r.vel).normalize();
-    let boom = false, hitHind = false;
-    if (r.hind && r.hind.visible && !r.hind.crashing && r.pos.distanceTo(r.hind.pos) < 5.5) { boom = true; hitHind = true; }
-    else if (r.point && r.pos.distanceTo(r.point) < 1.2) boom = true;
-    else if (r.t > 0.2) {
-      const hb = rayBoxes(r.pos, _d, step, true), hg = rayGround(r.pos, _d, step);
-      if (hb || hg) { boom = true; r.pos.addScaledVector(_d, (hb && (!hg || hb.t < hg.t) ? hb : hg).t); }
+    const wall=rayProjectile(r.pos,_d,step,.035);
+    const ground=rayGround(r.pos,_d,wall ? wall.t : step);
+    let hit=ground || wall;
+    // The proximity fuse is enabled only after a lock. It follows the
+    // aircraft's outline and cannot detonate through a nearer obstacle.
+    if (r.hind?.visible && !r.hind.crashing) {
+      const fuse=rayBody(r.hind,r.pos,_d,hit ? hit.t : step,null,2.2);
+      if (fuse && (!hit || hit.mobile===r.hind)) hit=fuse;
+    }
+    const hitHind=!!(r.hind && hit?.mobile===r.hind && !r.hind.crashing);
+    const boom=!!hit || (r.point && r.pos.distanceTo(r.point)<1.2);
+    if (hit) {
+      r.pos.addScaledVector(_d,hit.t);
+      if (!r.point && hit.ent?.isHelo) hit.ent.hurt(4400,_d,hit.part,0,{heavy:true,point:r.pos});
     }
     if (boom || r.t > 9) {
       if (boom) explodeAt(r.pos.clone(), hitHind ? 2.4 : 1.6, hitHind ? 4 : 7, hitHind ? 0 : (r.dmg ?? 60));
@@ -223,7 +239,7 @@ export function clear5() {
   HUD.clearScene();
   clearHumans(); clearVehicles(); clearFX(); clearNades();
   for (const r of Q.missiles) G.scene.remove(r.mesh);
-  Q.missiles.length = 0; Q.wreck = null;
+  Q.missiles.length = 0; Q.wreck?.body?.remove(); Q.wreck = null;
   clearAssault(); clearHelos(); finaleCleanup(); hideHint5();
   setDoor(1.62); setUplink(S.powered ? 'up' : 'off', 0);
   for (const c of CLAY) G.scene.remove(c.mesh); CLAY.length = 0;
@@ -325,7 +341,7 @@ G.startPart5 = (k, cont) => {
     } else { // k === 6: Truck is gone; get the Igla
       P5.up = 92; P5.wave = 9; P5.rate = 0.35; P5.dishDone = true; P5.dishHit = true; P5.krasDone = true; P5.l25 = P5.l50 = true; P5.juggSpawned = P5.juggDone = true; P5.heloIn = true; P5.hindIn = P5.truckHit = P5.t5 = P5.truckDead = true;
       killTruck(t, true);
-      new StationHind(); G.hind.pos.set(-60, 35, -80);
+      new StationHind(); G.hind.pos.set(-60, 35, -80); G.hind.group.position.copy(G.hind.pos); syncBody(G.hind,true);
       enterIgla(true);
     }
     A.genLoop = loop('train', { pos: S.genPos.clone().setY(1), vol: 0.22, ref: 4, rate: 0.55 });
@@ -411,8 +427,9 @@ G.p5Rpg = (r) => {
   const P5 = D.p5;
   if (G.lvl === 5 && P5 && P5.up >= 55 && !P5.dishHit) { fireAtDish(r.h.j[J.W1].clone()); return true; }
   // otherwise: rocket at the player when visible (global cooldown)
+  if (!r.seen || !P.alive || G.t - (Q.lastRpg ?? -99) < 9) return false;
   const d = r.h.pos.distanceTo(P.pos);
-  if (!r.seen || d < 15 || d > 85 || G.t - (Q.lastRpg ?? -99) < 9) return false;
+  if (d < 15 || d > 85 || !los(r.h.j[J.Hc], P.chest) || !los(r.h.j[J.W1], P.chest)) return false;
   Q.lastRpg = G.t;
   const from = r.h.j[J.W1].clone().setY(r.h.j[J.W1].y + 0.1);
   const tgt = _t.copy(P.chest).add(_o.set(rr(-2.5, 2.5), rr(-0.8, 1.5), rr(-2.5, 2.5)));

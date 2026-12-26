@@ -318,20 +318,31 @@ const hull=[
   [0,0,-1,4.139],[0,0,1,3.596],[0,1,-.461,3.081],[0,1,-2.25,8.646],
   [1,.255,0,1.775],[-1,.255,0,1.775],
 ];
+// The projecting bow joins the two visible plates at z=-4.132. Keep
+// the void below its leading edge and above the sloping upper plate.
+const prow=[[1,0,0,1.327],[-1,0,0,1.327],[0,0,-1,4.132],[0,0,1,-3.104],
+  [0,1,-.461,3.041],[0,-1,-.694,1.732],[1,-.506,0,.747],[-1,-.506,0,.747]];
 const tower=[[1,0,0,.785],[-1,0,0,.785],[0,-1,0,-2.245],[0,1,0,2.983],
   [0,0,-1,1.572],[0,0,1,.035],[1,.5,0,1.999],[-1,.5,0,1.999]];
-function hitVolume(planes,o,d,max) {
-  let lo=0,hi=max;
+function hitVolume(planes,o,d,max,n,pad) {
+  let lo=0,hi=max,face=null;
   for(const q of planes){
-    const dot=d.x*q[0]+d.y*q[1]+d.z*q[2],gap=q[3]-o.x*q[0]-o.y*q[1]-o.z*q[2];
+    const dot=d.x*q[0]+d.y*q[1]+d.z*q[2],gap=q[3]-o.x*q[0]-o.y*q[1]-o.z*q[2]+pad*Math.hypot(q[0],q[1],q[2]);
     if(Math.abs(dot)<1e-8){if(gap<0)return Infinity;continue;}
-    if(dot>0)hi=Math.min(hi,gap/dot);else lo=Math.max(lo,gap/dot);
+    if(dot>0)hi=Math.min(hi,gap/dot);
+    else if(gap/dot>=lo){lo=gap/dot;face=q;}
     if(lo>hi)return Infinity;
+  }
+  if (n) {
+    if(face)n.set(face[0],face[1],face[2]).normalize();
+    else n.copy(d).normalize().negate();
   }
   return lo;
 }
-export function carrierHit(o,d,max) {
-  return Math.min(hitVolume(hull,o,d,max),hitVolume(tower,o,d,max));
+export function carrierHit(o,d,max,n=null,pad=0) {
+  let t=hitVolume(hull,o,d,max,n,pad);
+  t=Math.min(t,hitVolume(prow,o,d,Math.min(t,max),n,pad));
+  return Math.min(t,hitVolume(tower,o,d,Math.min(t,max),n,pad));
 }
 export function scar(rig,point) {
   const mark=rig.impact;

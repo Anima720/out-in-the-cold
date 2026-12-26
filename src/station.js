@@ -5,6 +5,7 @@ import { treeMeshes } from './trees.js';
 import { G, THREE, clamp, lerp, mulberry32 } from './core.js';
 import { Builder, mat4 } from './geom.js';
 import { M } from './mats.js';
+import { attachBody } from './mobile-collision.js';
 import { roadRig } from './motor-vehicles.js';
 import { addBox } from './physics.js';
 import { play } from './audio.js';
@@ -276,7 +277,7 @@ export function buildStation() {
     group.position.set(cx, 0, cz); group.rotation.y = ry;
     S.root.add(group);
     const hx = Math.abs(c) * 0.9 + Math.abs(s) * 1.9, hz = Math.abs(s) * 0.9 + Math.abs(c) * 1.9;
-    S.cols.push([cx - hx, 0, cz - hz, cx + hx, 1.5, cz + hz, 'metal']);
+    S.jeep={group};
     coverFor(cx, cz, Math.max(hx, hz), 2);
   };
   jeep(-11, -15, 0.5);
@@ -452,6 +453,7 @@ export function buildStation() {
 }
 
 export function stationColliders() {
+  if (S.jeep) attachBody(S.jeep,'jeep');
   for (const c of S.cols) { const b = addBox(c[0], c[1], c[2], c[3], c[4], c[5], c[6] || 'concrete'); if (c[7]) b.tag = c[7]; }
   for (const p of S.panes || []) { p.mesh.visible = true; p.box = addBox(...p.col, 'glass', 'glass'); p.box.pane = p; } // every restart: whole panes
   for (const c of S.cover) c.used = null;

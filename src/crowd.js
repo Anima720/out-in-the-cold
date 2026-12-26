@@ -73,8 +73,10 @@ function penBox(bx, x, z, r) {
 function floorAt(b, x, z) {
   return b.pl ? supportAt(x, z, b.r * 0.75, b.y, STEP).y : supportAt(x, z, 0.1, b.y + 0.02, 0.3).y;
 }
+import { insideBody } from './mobile-collision.js';
 function fits(b, nx, nz) {
   const feet = b.y, pl = b.pl, step = pl ? STEP : 0.3, top = feet + (pl ? G.player.h : 1.7);
+  if (insideBody(nx,nz,b.r,feet+step,top)) return false;
   // no falling off ledges / cars, no climbing onto obstacles
   const f = floorAt(b, nx, nz);
   if (f < b.sup - (pl ? 0.06 : 0.25) || f > b.sup + 0.3) return false;
