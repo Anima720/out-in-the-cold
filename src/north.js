@@ -108,7 +108,7 @@ function spawn(step){
   }
   return ['rail',RAIL.start,.111];
 }
-function releaseArea(n){
+function releaseArea(n,carry=false){
   if(!n.zone)return;
   n.ambient?.stop();n.ambient=null;
   areas[n.zone].hide();n.zone='';
@@ -117,11 +117,11 @@ function releaseArea(n){
   n.anya=n.kolya=null;
   n.shot=null;n.jumpers=null;n.transition=null;n.panel='';n.vision=0;
   HUD.root.classList.remove('letterbox');
-  slide();dial();hush();
+  slide();dial();if(!carry)hush();
 }
-function enter(step){
+function enter(step,carry=false){
   const n=run;
-  releaseArea(n);
+  releaseArea(n,carry);
   const [zone,pos,yaw]=spawn(step),part=areas[zone];
   n.zone=zone;n.location=part.title;n.strike=n.flash=n.pulse=n.tones=0;
   n.move=1;n.light=true;n.rattle=0;n.using=false;n.key=null;n.hold=0;
@@ -134,6 +134,9 @@ function enter(step){
   resetPlayer(pos,yaw);
   WP.clay=WP.nades=0;
   clearInput();HUD.clearScene();HUD.show(true);HUD.fade(0,.59);
+  // clearScene hides the subtitle. Restore its display only, without
+  // replaying the clip, logging it twice or restarting its timer.
+  if(carry&&n.speaking)HUD.say(...n.history[n.history.length-1]);
   remember(step);
   part.start(n,step,set);
   P.pitch=n.pitch;
@@ -181,11 +184,13 @@ function updateNorth(dt){
   }
   n.elapsed+=dt;
   if(n.transition){
-    if(n.elapsed>=n.transition.seconds||n.elapsed>.38&&hit('Space')){
-      const next=n.transition.next;
+    const {next,seconds,travel}=n.transition;
+    const skip=n.elapsed>.38&&hit('Space');
+    if(travel&&!skip)dialogue(dt);
+    if(n.elapsed>=seconds||skip){
       if(Array.isArray(next))transition(...next);
       else if(next==='end')ending(n);
-      else enter(next);
+      else enter(next,travel&&!skip);
     }
     return;
   }
@@ -211,8 +216,8 @@ function ending(n){
   const title=both?'第十八个人':'窗前的灯';
   const text=both?
     '救援车开进东岗。安雅把十七号灯交回去，灯房的人说，人齐了。她没让他关窗。科利亚还站在台阶下面，手里攥着那张写了名字的车票。':
-    '东岗的名册签满了。安雅把最后一杯茶留在车上。入夜以后，南井报告，他们已经沿着窗前的灯找到了检修梯。格栅后面，传来三下回应。';
-  const last=both?'「爸，别数灯，数人。」':'「听见了。我们也在这儿。」';
+    '东岗的名册签满了。安雅把最后一杯茶留在车上。入夜以后，南井救援队循着窗前的灯找到了检修梯。';
+  const last=both?'安雅　「爸，别数灯，数人。」':'南井救援记录　格栅后面传来三下敲击。';
   HUD.showMenu('end',`<div class="winter-picture"></div><div class="m-card wide winter-end">
     <div class="m-eyebrow">留灯人　 /　 北线救援记录</div><div class="m-h">${title}</div>
     <p>${text}</p><blockquote>${last}</blockquote>

@@ -1,0 +1,1054 @@
+{
+  "clips": {
+    "E_NIKO_01": {
+      "seconds": 4.416,
+      "lang": "en",
+      "text": "ed4891058b8ae64e"
+    },
+    "E_NIKO_02": {
+      "seconds": 3.672,
+      "lang": "en",
+      "text": "f346625686c902bf"
+    },
+    "E_PRICE_01": {
+      "seconds": 1.416,
+      "lang": "en",
+      "text": "28ae6bdf6a123d8f"
+    },
+    "E_SAND_01": {
+      "seconds": 3.024,
+      "lang": "en",
+      "text": "db529b0f745883d5"
+    },
+    "E_SAND_02": {
+      "seconds": 2.76,
+      "lang": "en",
+      "text": "38faa3c56f921b2a"
+    },
+    "GRIN_01": {
+      "seconds": 4.536,
+      "lang": "en",
+      "text": "5a2bb32b933ea420"
+    },
+    "GRIN_02": {
+      "seconds": 2.136,
+      "lang": "en",
+      "text": "98a657fd33b76031"
+    },
+    "GRIN_03": {
+      "seconds": 4.296,
+      "lang": "en",
+      "text": "4513144ba1ebd35b"
+    },
+    "GRIN_04": {
+      "seconds": 2.136,
+      "lang": "en",
+      "text": "3cf30038f8967bd5"
+    },
+    "GRIN_05": {
+      "seconds": 3.48,
+      "lang": "en",
+      "text": "6af2fbde1bae1c9c"
+    },
+    "GRIN_06": {
+      "seconds": 1.968,
+      "lang": "en",
+      "text": "205b5ab6efd61d42"
+    },
+    "GRIN_07": {
+      "seconds": 2.832,
+      "lang": "en",
+      "text": "a6321a34ec1e954a"
+    },
+    "KRAS_01": {
+      "seconds": 5.4,
+      "lang": "ru",
+      "text": "cf80b18710052f27"
+    },
+    "MC_CONTACT_GRINCH": {
+      "seconds": 1.968,
+      "lang": "en",
+      "text": "c87f235d6b825d64"
+    },
+    "MC_CONTACT_TRUCK": {
+      "seconds": 1.32,
+      "lang": "en",
+      "text": "c87f235d6b825d64"
+    },
+    "MC_DOWN2_GRINCH": {
+      "seconds": 0.696,
+      "lang": "en",
+      "text": "5530fe4de7edf5be"
+    },
+    "MC_DOWN2_TRUCK": {
+      "seconds": 0.552,
+      "lang": "en",
+      "text": "5530fe4de7edf5be"
+    },
+    "MC_DOWN_GRINCH": {
+      "seconds": 1.008,
+      "lang": "en",
+      "text": "7046858b5f0cf860"
+    },
+    "MC_DOWN_TRUCK": {
+      "seconds": 0.864,
+      "lang": "en",
+      "text": "7046858b5f0cf860"
+    },
+    "MC_FINISH_GRINCH": {
+      "seconds": 1.488,
+      "lang": "en",
+      "text": "d6c34d2c81841a9b"
+    },
+    "MC_FINISH_TRUCK": {
+      "seconds": 1.416,
+      "lang": "en",
+      "text": "d6c34d2c81841a9b"
+    },
+    "MC_FLANK_GRINCH": {
+      "seconds": 1.56,
+      "lang": "en",
+      "text": "d412239137c36e7a"
+    },
+    "MC_FLANK_TRUCK": {
+      "seconds": 1.584,
+      "lang": "en",
+      "text": "d412239137c36e7a"
+    },
+    "MC_MELEE_GRINCH": {
+      "seconds": 0.864,
+      "lang": "en",
+      "text": "606d1727c983e58b"
+    },
+    "MC_MELEE_TRUCK": {
+      "seconds": 0.84,
+      "lang": "en",
+      "text": "606d1727c983e58b"
+    },
+    "MC_MG_GRINCH": {
+      "seconds": 1.968,
+      "lang": "en",
+      "text": "59f3f4e83f6f2edc"
+    },
+    "MC_MG_TRUCK": {
+      "seconds": 1.728,
+      "lang": "en",
+      "text": "59f3f4e83f6f2edc"
+    },
+    "MC_NADE_GRINCH": {
+      "seconds": 1.8,
+      "lang": "en",
+      "text": "580265da1988849a"
+    },
+    "MC_NADE_TRUCK": {
+      "seconds": 1.728,
+      "lang": "en",
+      "text": "580265da1988849a"
+    },
+    "MC_RELOAD_GRINCH": {
+      "seconds": 1.344,
+      "lang": "en",
+      "text": "a57c00f400191145"
+    },
+    "MC_RELOAD_TRUCK": {
+      "seconds": 1.104,
+      "lang": "en",
+      "text": "a57c00f400191145"
+    },
+    "MC_RETREAT_GRINCH": {
+      "seconds": 1.176,
+      "lang": "en",
+      "text": "d5fbde1baab76b07"
+    },
+    "MC_RETREAT_TRUCK": {
+      "seconds": 1.104,
+      "lang": "en",
+      "text": "d5fbde1baab76b07"
+    },
+    "MC_SHOTGUN_GRINCH": {
+      "seconds": 1.488,
+      "lang": "en",
+      "text": "0459dcf50f057669"
+    },
+    "MC_SHOTGUN_TRUCK": {
+      "seconds": 2.136,
+      "lang": "en",
+      "text": "0459dcf50f057669"
+    },
+    "MC_SNIPER_GRINCH": {
+      "seconds": 1.896,
+      "lang": "en",
+      "text": "820e082a0b0f802a"
+    },
+    "MC_SNIPER_TRUCK": {
+      "seconds": 2.088,
+      "lang": "en",
+      "text": "820e082a0b0f802a"
+    },
+    "N_G01": {
+      "seconds": 4.128,
+      "lang": "en",
+      "text": "61dae168e6770531"
+    },
+    "N_G02": {
+      "seconds": 5.736,
+      "lang": "en",
+      "text": "461e02aa1ceeb945"
+    },
+    "N_G03": {
+      "seconds": 1.896,
+      "lang": "en",
+      "text": "796d4479146f98b9"
+    },
+    "N_G04": {
+      "seconds": 3.888,
+      "lang": "en",
+      "text": "08936244b0e925c8"
+    },
+    "N_G05": {
+      "seconds": 3.912,
+      "lang": "en",
+      "text": "f11d51c3b210df77"
+    },
+    "N_G06": {
+      "seconds": 1.392,
+      "lang": "en",
+      "text": "8d00bfebadd3f5c6"
+    },
+    "N_G07": {
+      "seconds": 1.584,
+      "lang": "en",
+      "text": "fb506790a81d8cb6"
+    },
+    "N_G08": {
+      "seconds": 3.312,
+      "lang": "en",
+      "text": "cc01c3ec98cf941b"
+    },
+    "N_G09": {
+      "seconds": 2.928,
+      "lang": "en",
+      "text": "9e121a34cc8a3cc3"
+    },
+    "N_G10": {
+      "seconds": 3.456,
+      "lang": "en",
+      "text": "bbe3e96537c87d8d"
+    },
+    "N_G11": {
+      "seconds": 3.744,
+      "lang": "en",
+      "text": "1d7bad0f3ce27063"
+    },
+    "N_G12": {
+      "seconds": 4.2,
+      "lang": "en",
+      "text": "32d9bf3d6881fb47"
+    },
+    "N_L01": {
+      "seconds": 4.632,
+      "lang": "ru",
+      "text": "c0a6e8087119a067"
+    },
+    "N_L02": {
+      "seconds": 4.056,
+      "lang": "ru",
+      "text": "2196d26911dd80f6"
+    },
+    "N_L03": {
+      "seconds": 4.512,
+      "lang": "en",
+      "text": "defe28854289fefd"
+    },
+    "N_L04": {
+      "seconds": 3.384,
+      "lang": "ru",
+      "text": "3bdab35b2f1fcd3b"
+    },
+    "N_L05": {
+      "seconds": 4.2,
+      "lang": "ru",
+      "text": "92f7ec4bc39d6482"
+    },
+    "N_L06": {
+      "seconds": 3.096,
+      "lang": "en",
+      "text": "1b746d1645499e3e"
+    },
+    "N_L07": {
+      "seconds": 3.168,
+      "lang": "en",
+      "text": "0f0e3ec249349bd9"
+    },
+    "N_L08": {
+      "seconds": 1.68,
+      "lang": "en",
+      "text": "2a84e784ae66f672"
+    },
+    "N_L09": {
+      "seconds": 2.208,
+      "lang": "ru",
+      "text": "467e0521aa94b561"
+    },
+    "N_L10": {
+      "seconds": 2.256,
+      "lang": "en",
+      "text": "dd8f094386ff9986"
+    },
+    "N_L12": {
+      "seconds": 2.184,
+      "lang": "en",
+      "text": "a43d7d3d91895652"
+    },
+    "N_L13": {
+      "seconds": 4.776,
+      "lang": "ru",
+      "text": "01737e8395c60b70"
+    },
+    "N_L14": {
+      "seconds": 3.456,
+      "lang": "en",
+      "text": "5bd387c229510cae"
+    },
+    "N_L15": {
+      "seconds": 3.216,
+      "lang": "ru",
+      "text": "11caa058d34e5bd2"
+    },
+    "N_L16": {
+      "seconds": 1.968,
+      "lang": "en",
+      "text": "7b9c5067d37d35c6"
+    },
+    "N_L17": {
+      "seconds": 4.344,
+      "lang": "ru",
+      "text": "b13650033a948788"
+    },
+    "N_L18": {
+      "seconds": 1.32,
+      "lang": "ru",
+      "text": "ccfa1811ec3334d2"
+    },
+    "N_L19": {
+      "seconds": 1.248,
+      "lang": "en",
+      "text": "584bedcb6064a824"
+    },
+    "N_S01": {
+      "seconds": 2.112,
+      "lang": "en",
+      "text": "94f16da315bf7f77"
+    },
+    "N_S02": {
+      "seconds": 4.344,
+      "lang": "en",
+      "text": "ecb3146cd252c733"
+    },
+    "N_S03": {
+      "seconds": 4.344,
+      "lang": "en",
+      "text": "5e3a4d22e38d3d1c"
+    },
+    "N_S04": {
+      "seconds": 3.96,
+      "lang": "en",
+      "text": "646b54fb3a5460cc"
+    },
+    "N_S05": {
+      "seconds": 4.44,
+      "lang": "en",
+      "text": "eefda7b3d38c1c40"
+    },
+    "N_S06": {
+      "seconds": 5.496,
+      "lang": "en",
+      "text": "e8ed27903202543b"
+    },
+    "N_S07": {
+      "seconds": 4.944,
+      "lang": "en",
+      "text": "055db0c7f0018818"
+    },
+    "N_S08": {
+      "seconds": 5.448,
+      "lang": "en",
+      "text": "0f8863a4f5901115"
+    },
+    "N_S09": {
+      "seconds": 1.896,
+      "lang": "en",
+      "text": "0e0202a6eaa84727"
+    },
+    "N_S10": {
+      "seconds": 3.648,
+      "lang": "en",
+      "text": "2fad16f210f0ab75"
+    },
+    "N_S11": {
+      "seconds": 3.528,
+      "lang": "en",
+      "text": "4d95bfedac2de751"
+    },
+    "N_S12": {
+      "seconds": 3.888,
+      "lang": "en",
+      "text": "b8017a51bbcaa3df"
+    },
+    "N_S13": {
+      "seconds": 3.096,
+      "lang": "en",
+      "text": "441e0326116fd953"
+    },
+    "N_S14": {
+      "seconds": 4.344,
+      "lang": "en",
+      "text": "3c18ff6a6a5fbfb9"
+    },
+    "N_S15": {
+      "seconds": 3.744,
+      "lang": "en",
+      "text": "7fe54a75c4bfecc6"
+    },
+    "N_S16": {
+      "seconds": 2.424,
+      "lang": "en",
+      "text": "ae8e15557f8019ec"
+    },
+    "N_S17": {
+      "seconds": 2.472,
+      "lang": "en",
+      "text": "33a08d3e6ed3aef1"
+    },
+    "N_S18": {
+      "seconds": 1.824,
+      "lang": "en",
+      "text": "7891ba9c4154bd46"
+    },
+    "N_S19": {
+      "seconds": 6.312,
+      "lang": "en",
+      "text": "e48ef4948f78d8bc"
+    },
+    "N_S20": {
+      "seconds": 3.264,
+      "lang": "en",
+      "text": "108ceb242614beff"
+    },
+    "N_S21": {
+      "seconds": 1.896,
+      "lang": "en",
+      "text": "37cb6a92ca3f1657"
+    },
+    "N_S22": {
+      "seconds": 3.024,
+      "lang": "ru",
+      "text": "cffa42bc3513b93f"
+    },
+    "N_S23": {
+      "seconds": 3.408,
+      "lang": "en",
+      "text": "94ad726d7654e46c"
+    },
+    "N_S24": {
+      "seconds": 3.816,
+      "lang": "en",
+      "text": "019ad3c41d29f62b"
+    },
+    "N_Y01": {
+      "seconds": 2.88,
+      "lang": "en",
+      "text": "f3d1b0fb7a949486"
+    },
+    "N_Y02": {
+      "seconds": 3.624,
+      "lang": "ru",
+      "text": "100e8b4978f1aca6"
+    },
+    "N_Y03": {
+      "seconds": 1.728,
+      "lang": "en",
+      "text": "094c8ec0ce86dba6"
+    },
+    "N_Y04": {
+      "seconds": 1.248,
+      "lang": "en",
+      "text": "a841782ba35de959"
+    },
+    "N_Y05": {
+      "seconds": 5.016,
+      "lang": "en",
+      "text": "0143518ec20ead7f"
+    },
+    "N_Y06": {
+      "seconds": 2.496,
+      "lang": "en",
+      "text": "e3a521cee6a55b37"
+    },
+    "N_Y07": {
+      "seconds": 2.568,
+      "lang": "en",
+      "text": "772e4717ba675232"
+    },
+    "N_Y08": {
+      "seconds": 2.88,
+      "lang": "en",
+      "text": "7b8563be72b4944a"
+    },
+    "N_Y09": {
+      "seconds": 3.816,
+      "lang": "en",
+      "text": "17b7365506a34f74"
+    },
+    "N_Y10": {
+      "seconds": 5.352,
+      "lang": "en",
+      "text": "bd1b091b6b12db95"
+    },
+    "N_Y11": {
+      "seconds": 4.44,
+      "lang": "en",
+      "text": "6e0bd58cd083a7fc"
+    },
+    "N_Y12": {
+      "seconds": 5.952,
+      "lang": "en",
+      "text": "47cb489012d9290d"
+    },
+    "N_Y13": {
+      "seconds": 3.504,
+      "lang": "en",
+      "text": "c79e52136f2961eb"
+    },
+    "N_Y14": {
+      "seconds": 4.344,
+      "lang": "en",
+      "text": "a00eac1bf3430123"
+    },
+    "N_Y15": {
+      "seconds": 5.016,
+      "lang": "en",
+      "text": "126567c8908b7b0a"
+    },
+    "N_Y16": {
+      "seconds": 3.288,
+      "lang": "en",
+      "text": "c619574f4b8998a1"
+    },
+    "N_Y17": {
+      "seconds": 2.928,
+      "lang": "en",
+      "text": "8ef3dfdee86adc1e"
+    },
+    "N_Y18": {
+      "seconds": 3.216,
+      "lang": "en",
+      "text": "dfa086d87f748094"
+    },
+    "N_Y19": {
+      "seconds": 2.952,
+      "lang": "en",
+      "text": "cdb83094fd82ea97"
+    },
+    "N_Y20": {
+      "seconds": 2.64,
+      "lang": "en",
+      "text": "e6cc807e9c8450fa"
+    },
+    "N_Y21": {
+      "seconds": 2.904,
+      "lang": "en",
+      "text": "baebf1bc9ad74db0"
+    },
+    "N_Y22": {
+      "seconds": 3.384,
+      "lang": "en",
+      "text": "004e5bee061632d3"
+    },
+    "N_Y23": {
+      "seconds": 3.312,
+      "lang": "en",
+      "text": "2e7eb89498e5ae82"
+    },
+    "N_Y24": {
+      "seconds": 4.128,
+      "lang": "en",
+      "text": "9362a27867d892e2"
+    },
+    "N_Y25": {
+      "seconds": 4.344,
+      "lang": "en",
+      "text": "86f6003ace74858b"
+    },
+    "N_Y26": {
+      "seconds": 2.544,
+      "lang": "ru",
+      "text": "5561732984415a1f"
+    },
+    "N_Y27": {
+      "seconds": 1.92,
+      "lang": "ru",
+      "text": "402a3493b068754a"
+    },
+    "N_Y28": {
+      "seconds": 4.416,
+      "lang": "ru",
+      "text": "b540c3566383f3b6"
+    },
+    "P1_GRIN_01": {
+      "seconds": 6.936,
+      "lang": "en",
+      "text": "c5b74cf769d90c13"
+    },
+    "P1_GRIN_02": {
+      "seconds": 4.128,
+      "lang": "en",
+      "text": "1eb585b5100f6cea"
+    },
+    "P1_GRIN_03": {
+      "seconds": 5.16,
+      "lang": "en",
+      "text": "b91873c4de7a60a6"
+    },
+    "P1_SAND_02": {
+      "seconds": 3.024,
+      "lang": "en",
+      "text": "8b44b93a240628f6"
+    },
+    "P1_SAND_03": {
+      "seconds": 2.808,
+      "lang": "en",
+      "text": "336e07e3dff029d8"
+    },
+    "P1_SAND_04": {
+      "seconds": 3.408,
+      "lang": "en",
+      "text": "e11a5a323d155028"
+    },
+    "P1_SAND_05": {
+      "seconds": 2.448,
+      "lang": "en",
+      "text": "1125c66baa0ac945"
+    },
+    "P1_TRUCK_00": {
+      "seconds": 2.52,
+      "lang": "en",
+      "text": "2a272b1ab5d922eb"
+    },
+    "P1_TRUCK_01": {
+      "seconds": 2.064,
+      "lang": "en",
+      "text": "0fa42bc23cfc1573"
+    },
+    "P1_TRUCK_02": {
+      "seconds": 3.072,
+      "lang": "en",
+      "text": "b1f1d92ec7c31aa3"
+    },
+    "P2_GRIN_01": {
+      "seconds": 2.856,
+      "lang": "en",
+      "text": "cf1eddb64c377642"
+    },
+    "P2_GRIN_02": {
+      "seconds": 5.112,
+      "lang": "en",
+      "text": "081abad3351cb65d"
+    },
+    "P2_GRIN_03": {
+      "seconds": 1.992,
+      "lang": "en",
+      "text": "bdab0032a02db2f2"
+    },
+    "P2_SAND_01": {
+      "seconds": 6.792,
+      "lang": "en",
+      "text": "922449a3fc74d939"
+    },
+    "P2_SAND_03": {
+      "seconds": 2.784,
+      "lang": "en",
+      "text": "a456b731a75eb069"
+    },
+    "P2_TRUCK_01": {
+      "seconds": 1.728,
+      "lang": "en",
+      "text": "8bea26d186b6c8eb"
+    },
+    "P2_TRUCK_02": {
+      "seconds": 1.872,
+      "lang": "en",
+      "text": "c4fc39d722fbeb53"
+    },
+    "P2_TRUCK_03": {
+      "seconds": 3.0,
+      "lang": "en",
+      "text": "9c098ba15585e236"
+    },
+    "P5_GRIN_01": {
+      "seconds": 4.536,
+      "lang": "en",
+      "text": "a94bc73d8a1d4201"
+    },
+    "P5_GRIN_02": {
+      "seconds": 5.256,
+      "lang": "en",
+      "text": "55a6555fcb298ec3"
+    },
+    "P5_GRIN_03": {
+      "seconds": 1.272,
+      "lang": "en",
+      "text": "a60969c8dacedbf5"
+    },
+    "P5_GRIN_04": {
+      "seconds": 1.968,
+      "lang": "en",
+      "text": "de885777624df680"
+    },
+    "P5_GRIN_05": {
+      "seconds": 3.168,
+      "lang": "en",
+      "text": "d9688c35a477e2bf"
+    },
+    "P5_GRIN_06": {
+      "seconds": 3.192,
+      "lang": "en",
+      "text": "6e0b8d85001a71eb"
+    },
+    "P5_GRIN_07": {
+      "seconds": 1.656,
+      "lang": "en",
+      "text": "36794abcd356c365"
+    },
+    "P5_GRIN_07A": {
+      "seconds": 1.512,
+      "lang": "en",
+      "text": "545d164abc055c98"
+    },
+    "P5_GRIN_08": {
+      "seconds": 2.208,
+      "lang": "en",
+      "text": "3db3d6cf04a8c070"
+    },
+    "P5_GRIN_10": {
+      "seconds": 1.176,
+      "lang": "en",
+      "text": "411e776673bc1e55"
+    },
+    "P5_GRIN_11": {
+      "seconds": 3.96,
+      "lang": "en",
+      "text": "d221a6be0e6c81d4"
+    },
+    "P5_GRIN_12": {
+      "seconds": 1.896,
+      "lang": "en",
+      "text": "e7ffaf416384227f"
+    },
+    "P5_GRIN_13": {
+      "seconds": 2.496,
+      "lang": "en",
+      "text": "1216026b2a41d2e7"
+    },
+    "P5_GRIN_14": {
+      "seconds": 3.816,
+      "lang": "en",
+      "text": "4be63f8d307afb1e"
+    },
+    "P5_GRIN_15": {
+      "seconds": 6.336,
+      "lang": "en",
+      "text": "2b6fa2f293cf5fd4"
+    },
+    "P5_GRIN_HIP": {
+      "seconds": 1.248,
+      "lang": "en",
+      "text": "18cad7931398ff03"
+    },
+    "P5_GRIN_REFUSE": {
+      "seconds": 1.008,
+      "lang": "en",
+      "text": "564cea6c529d257a"
+    },
+    "P5_KRAS_01": {
+      "seconds": 6.048,
+      "lang": "ru",
+      "text": "98e1d6bc6c075f4a"
+    },
+    "P5_KRAS_02": {
+      "seconds": 1.392,
+      "lang": "ru",
+      "text": "be19f0b898967fbc"
+    },
+    "P5_SAND_02": {
+      "seconds": 4.536,
+      "lang": "en",
+      "text": "91ef583ba9dd5dc0"
+    },
+    "P5_SAND_03": {
+      "seconds": 6.0,
+      "lang": "en",
+      "text": "62b245da9b0da6c1"
+    },
+    "P5_SAND_05": {
+      "seconds": 3.96,
+      "lang": "en",
+      "text": "59e5a1f238658140"
+    },
+    "P5_SAND_07": {
+      "seconds": 3.24,
+      "lang": "en",
+      "text": "68a136ad6f5d7419"
+    },
+    "P5_SAND_09": {
+      "seconds": 2.616,
+      "lang": "en",
+      "text": "121ecfb0112d4d35"
+    },
+    "P5_SAND_10": {
+      "seconds": 3.096,
+      "lang": "en",
+      "text": "eeab7f9a2494ca71"
+    },
+    "P5_TRUCK_00": {
+      "seconds": 4.632,
+      "lang": "en",
+      "text": "286b6cba371543af"
+    },
+    "P5_TRUCK_01": {
+      "seconds": 2.856,
+      "lang": "en",
+      "text": "56c0fb37866abfcb"
+    },
+    "P5_TRUCK_02": {
+      "seconds": 2.208,
+      "lang": "en",
+      "text": "814818f5e8c4b4fd"
+    },
+    "P5_TRUCK_03": {
+      "seconds": 1.176,
+      "lang": "en",
+      "text": "fbdb72bbc087e7c3"
+    },
+    "P5_TRUCK_06": {
+      "seconds": 3.984,
+      "lang": "en",
+      "text": "21c65cf3a8d40715"
+    },
+    "P5_TRUCK_07": {
+      "seconds": 3.408,
+      "lang": "en",
+      "text": "a01c15e221868dd2"
+    },
+    "P5_TRUCK_08": {
+      "seconds": 2.544,
+      "lang": "en",
+      "text": "7bc8e5e8687a22e7"
+    },
+    "RU_01_a": {
+      "seconds": 0.696,
+      "lang": "ru",
+      "text": "d17787dda682ffa0"
+    },
+    "RU_01_b": {
+      "seconds": 0.888,
+      "lang": "ru",
+      "text": "ba3b73c3b3801a57"
+    },
+    "RU_01_c": {
+      "seconds": 1.032,
+      "lang": "ru",
+      "text": "763ff80179b08326"
+    },
+    "RU_02_a": {
+      "seconds": 0.84,
+      "lang": "ru",
+      "text": "23fc8479bb530d3e"
+    },
+    "RU_02_b": {
+      "seconds": 1.008,
+      "lang": "ru",
+      "text": "cbd37538b4337259"
+    },
+    "RU_02_c": {
+      "seconds": 0.768,
+      "lang": "ru",
+      "text": "370507ef29af29aa"
+    },
+    "RU_03_a": {
+      "seconds": 1.176,
+      "lang": "ru",
+      "text": "cf5f88c1b028b43c"
+    },
+    "RU_03_b": {
+      "seconds": 0.768,
+      "lang": "ru",
+      "text": "10b897c71f6d1350"
+    },
+    "RU_03_c": {
+      "seconds": 2.4,
+      "lang": "ru",
+      "text": "4bcbfd46b8a7b48d"
+    },
+    "RU_04_a": {
+      "seconds": 0.768,
+      "lang": "ru",
+      "text": "0dc221fc91006c8e"
+    },
+    "RU_04_b": {
+      "seconds": 1.248,
+      "lang": "ru",
+      "text": "b8394db9b5634a92"
+    },
+    "RU_04_c": {
+      "seconds": 2.064,
+      "lang": "ru",
+      "text": "1206ababb82a39b7"
+    },
+    "RU_05_a": {
+      "seconds": 1.008,
+      "lang": "ru",
+      "text": "3c49b78939d97335"
+    },
+    "RU_05_b": {
+      "seconds": 1.008,
+      "lang": "ru",
+      "text": "399d8b7f2b3f19df"
+    },
+    "RU_05_c": {
+      "seconds": 2.424,
+      "lang": "ru",
+      "text": "3e4b53273449002a"
+    },
+    "RU_06_a": {
+      "seconds": 0.648,
+      "lang": "ru",
+      "text": "0a89eb852671cd19"
+    },
+    "RU_06_b": {
+      "seconds": 1.344,
+      "lang": "ru",
+      "text": "e7e333021a65b739"
+    },
+    "RU_06_c": {
+      "seconds": 1.32,
+      "lang": "ru",
+      "text": "f9f4df77d9d4009d"
+    },
+    "RU_07_a": {
+      "seconds": 1.416,
+      "lang": "ru",
+      "text": "6bc8b12d3b511686"
+    },
+    "RU_07_b": {
+      "seconds": 1.728,
+      "lang": "ru",
+      "text": "9e37cfa12084b861"
+    },
+    "RU_07_c": {
+      "seconds": 1.104,
+      "lang": "ru",
+      "text": "bb20b0b92806a65b"
+    },
+    "RU_08_a": {
+      "seconds": 2.136,
+      "lang": "ru",
+      "text": "1bc20b5fe5887ee3"
+    },
+    "RU_08_b": {
+      "seconds": 1.344,
+      "lang": "ru",
+      "text": "a35bb520ea934ab9"
+    },
+    "RU_08_c": {
+      "seconds": 1.752,
+      "lang": "ru",
+      "text": "669bf23b75c4cf5c"
+    },
+    "RU_09_a": {
+      "seconds": 1.416,
+      "lang": "ru",
+      "text": "d46f41e33bf3254f"
+    },
+    "RU_09_b": {
+      "seconds": 1.104,
+      "lang": "ru",
+      "text": "a940ce2c6aba1125"
+    },
+    "RU_09_c": {
+      "seconds": 0.84,
+      "lang": "ru",
+      "text": "aeba3eb54820e506"
+    },
+    "SAND_01": {
+      "seconds": 2.616,
+      "lang": "en",
+      "text": "0beeb26f029951ca"
+    },
+    "SAND_02": {
+      "seconds": 2.136,
+      "lang": "en",
+      "text": "d562084b9926652a"
+    },
+    "SAND_03": {
+      "seconds": 3.24,
+      "lang": "en",
+      "text": "a3a5df463e8f6cdc"
+    },
+    "SAND_05": {
+      "seconds": 2.448,
+      "lang": "en",
+      "text": "dd5554b0a7981b7e"
+    },
+    "SAND_06": {
+      "seconds": 1.224,
+      "lang": "en",
+      "text": "f960de9ed536f87b"
+    },
+    "TRUCK_01": {
+      "seconds": 2.16,
+      "lang": "en",
+      "text": "4b1b072d643e168c"
+    },
+    "TRUCK_02": {
+      "seconds": 2.376,
+      "lang": "en",
+      "text": "2eec2fd125a029d5"
+    },
+    "TRUCK_03": {
+      "seconds": 1.368,
+      "lang": "en",
+      "text": "e3e0e9eb634cd143"
+    },
+    "TRUCK_04": {
+      "seconds": 1.488,
+      "lang": "en",
+      "text": "548e1050ab856a6f"
+    },
+    "TRUCK_05": {
+      "seconds": 2.208,
+      "lang": "en",
+      "text": "50abe2e52b6ac977"
+    },
+    "TRUCK_06": {
+      "seconds": 1.8,
+      "lang": "en",
+      "text": "834ba4b2ab7809b8"
+    },
+    "TRUCK_07": {
+      "seconds": 2.064,
+      "lang": "en",
+      "text": "62a6180bde280d35"
+    },
+    "TRUCK_08": {
+      "seconds": 2.064,
+      "lang": "en",
+      "text": "002e946ecf30d070"
+    },
+    "TRUCK_09": {
+      "seconds": 2.016,
+      "lang": "en",
+      "text": "7898b2b2aff82a40"
+    }
+  }
+}

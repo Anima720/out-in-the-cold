@@ -34,17 +34,17 @@ export function startSummit(n,step){
   n.survey=0;n.tones=0;n.pulse=0;n.dialT=0;n.knocks=0;
   musicMode('p5calm');
   if(step.startsWith('radio')){
-    n.beacons=3;lights(n);talk(['安雅','三盏都亮了。发报吧，爸。',true]);
+    n.beacons=3;lights(n);talk('N_S01');
   }else if(step.startsWith('mast')){
     reachMast(n);
-    talk(['安雅','北坡那条老航路还能走。把引航灯打开，天黑了他们才找得到。',true]);
+    talk('N_S02');
   }else{
     remember(step);
     HUD.locCard(['山口','北坡旧航路　/　07:52','海拔 1 830 米']);
-    talk(['安雅','爸，刚才那个呼号……是咱们从主井放上来的那三个。',true],
-      ['搜救台','有支小队从钻石矿出来，最后一次联络在北边。有人见过他们吗？',true],
-      ['维克托','三个人。过了铁道，朝旧雷达站去了。'],
-      ['搜救台','山谷有两座站。天黑前风雪才会停。能帮我们找出是哪一座吗？',true]);
+    talk('N_S04',
+      'N_S03',
+      'N_S05',
+      'N_S06');
     objective('surveyA','去山口的测向台，寻找雷达站的信号',R.surveyA,'一号测向台');
   }
 }
@@ -78,17 +78,17 @@ function scan(n,dt){
       if(n.guided){
         reachMast(n);
         playAccent(A,'DISPATCH');
-        talk(['搜救台','收到小队最后发出的资料了。里面还夹着你们道岔的坐标和一份报修单。',true],
-          ['安雅','报修单上写着东站！只有那里的应急信标在工作。方位也对得上。',true],
-          ['维克托','原来他们也记得这条路。']);
+        talk('N_S07',
+          'N_S08',
+          'N_S09');
       }else{
         objective('surveyB','一道方位线不够，去第二座测向台交叉定位',R.surveyB,'二号测向台');
-        talk(['安雅','两个雷达站都在这条线上。再往上走一点，换个位置测。',true]);
+        talk('N_S10');
       }
     }else{
       reachMast(n);
-      talk(['维克托','两道线交在东站。那口大锅，朝南转的那一座。'],
-        ['安雅','北坡还有条航路。引航灯一亮，山外面也能看见。',true]);
+      talk('N_S11',
+        'N_S12');
     }
   }
 }
@@ -105,7 +105,7 @@ export function summitStep(n,dt){
       const at=near(R.mast,2.8);
       if(!at){prompt();break;}
       if(n.detour){
-        if(!n.backup){n.backup=true;talk(['科利亚','我在车上给你送电。绞盘能转了。',true]);}
+        if(!n.backup){n.backup=true;talk('N_S13');}
         prompt('按住 <kbd>F</kbd> 接通科利亚送来的电，升起中继塔');
         const ok=hold(dt,at,'KeyF',2.73);
         n.mast=ok?1:n.hold;
@@ -115,7 +115,7 @@ export function summitStep(n,dt){
         if(hit('KeyF')){
           lock(true);n.crank=0;n.lastDir='';n.using=true;
           objective('crank','交替按 A、D 手动升起中继塔');n.using=true;
-          talk(['维克托','没电了。还好你妈教过我怎么摇这老家伙。']);
+          talk('N_S14');
         }
       }break;
     }
@@ -135,9 +135,9 @@ export function summitStep(n,dt){
       prompt(at?`按 <kbd>B</kbd> 点亮引航灯　${code(i)}`:null);
       if(at&&hit('KeyB')){
         strike(p);n.beacons++;play('ui',{vol:.48,rate:.94+.16*n.beacons});
-        if(i===0)talk(['安雅','一盏。灯下全是雪。',true]);
-        if(i===1)talk([n.detour?'科利亚':'司机','两盏。山口的云散开了。',true]);
-        if(i===2)talk(['维克托','第三盏了。回头看，连起来就是一条路。']);
+        if(i===0)talk('N_S15');
+        if(i===1)talk(n.detour?'N_S21':'N_S22');
+        if(i===2)talk('N_S16');
         lights(n);
       }break;
     }
@@ -146,7 +146,7 @@ export function summitStep(n,dt){
       prompt(at?'按 <kbd>F</kbd> 接入搜救频道':null);
       if(at&&hit('KeyF')){
         objective('reply','收到回音后，敲三下确认通信',R.radio,'电键');
-        play('knocks',{vol:.75});talk(['搜救台','这里是搜救台。收到请回三声。',true]);
+        play('knocks',{vol:.75});talk('N_S17');
       }break;
     }
     case 'reply':{
@@ -156,7 +156,7 @@ export function summitStep(n,dt){
         play('ui',{vol:.54,rate:1.07});n.strike=.3;n.knocks++;
         if(n.knocks===3){
           objective('transmit','把东站方位和山口灯号发给搜救台',R.radio,'电键');
-          talk(['搜救台','听见了，十四号。',true]);
+          talk('N_S18');
         }
       }break;
     }
@@ -168,9 +168,9 @@ export function summitStep(n,dt){
       if(sent){
         objective('message','听取搜救台的回电',R.radio,'收报机');
         n.clock='08:17';playAccent(A,'DISPATCH');
-        talk(['维克托','沿北坡三盏灯进来。东站，天线下面。请把那三个人带回去。',true],
-          ['搜救台','航线收到。今晚第一架飞机走你这条路。',true],
-          ['安雅',n.detour?'爸，科利亚说他下周还想来替班。':'南井的人看见窗前那盏灯了。他们要下去了。',true]);
+        talk('N_S19',
+          'N_S20',
+          n.detour?'N_S23':'N_S24');
       }break;
     }
     case 'message':
@@ -178,7 +178,7 @@ export function summitStep(n,dt){
         transition('lanterns','08:17　/　北坡旧航路','三盏灯',
           '维克托沿来路走回去。他把挡风板又钉紧了一点。雪会盖住脚印，灯得一直亮到晚上。',[
             'flight','断桥当夜　/　搜救航线','东站',
-            '「看见第三盏了。转向东站。」\n机头越过山口。耳机里，那个微弱的呼号又响了一次。','end',7.2
+            '搜救机组看见了第三盏灯。\n机头越过山口，转向东站。','end',7.2
           ],6.7);
       }
       break;

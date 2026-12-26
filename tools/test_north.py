@@ -93,7 +93,9 @@ def main():
             phase('transmit')
             ev('f(2.56)')
             phase('message')
-            ev('__sim(15,1/30)')
+            # Let the actual signed radio exchange finish. The recorded and
+            # subtitle-only cuts have different durations. Fail after 30 s.
+            ev("for(let i=0;i<900&&__G.north.phase==='message';i++)__sim(1/30,1/30)")
             phase('crossing')
             still('lanterns')
             ev('__sim(6.8,1/30)' if both else 'nextCard()')

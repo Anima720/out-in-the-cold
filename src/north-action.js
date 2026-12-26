@@ -3,7 +3,8 @@ import { G, clamp } from './core.js';
 import { HUD } from './hud.js';
 import { P } from './player.js';
 import { WP } from './weapon.js';
-import { play } from './audio.js';
+import { play, playVO, A } from './audio.js';
+import { NORTH_LINES } from './north-script.js';
 import { key, clearInput } from './input.js';
 import { save } from './preferences.js';
 import { dial, readPage, slide } from './north-ui.js';
@@ -11,21 +12,37 @@ import { dial, readPage, slide } from './north-ui.js';
 export const dist=p=>Math.hypot(P.pos.x-p.x,P.pos.z-p.z);
 export const near=(p,r=2.25)=>dist(p)<=r&&Math.abs(P.pos.y+1-p.y)<1.8;
 export function remember(step){save('northStep',step);}
-export function talk(...lines){G.north.lines.push(...lines);}
+export function talk(...lines){
+  for(const id of lines){
+    if(!NORTH_LINES[id])throw new Error('Unknown northern cue '+id);
+    A.preloadVoice?.(id);
+  }
+  G.north.lines.push(...lines);
+}
+function emitter(n,who){
+  if(who==='安雅')return n.anya?.h;
+  if(who==='科利亚')return n.zone==='pump'?n.lockerVoice:n.kolya?.h;
+  if(who==='司机')return n.driverVoice;
+  return null;
+}
 export function hush(){
   const n=G.north;
-  n.lines.length=n.subtitle=0;n.speaking=false;HUD.say(null);
+  n.lines.length=n.subtitle=0;n.speaking=false;HUD.say(null);A.stopVoice?.();
 }
 export function dialogue(dt) {
   const n=G.north;
   if((n.subtitle-=dt)>0)return;
-  const line=n.lines.shift();
-  if(!line){if(n.speaking)HUD.say(null);n.speaking=false;return;}
-  const [who,words,radio=false]=line;
+  const cue=n.lines.shift();
+  if(n.speaking)A.stopVoice?.();
+  if(!cue){if(n.speaking)HUD.say(null);n.speaking=false;return;}
+  const [who,,words,radio]=NORTH_LINES[cue];
   HUD.say(who,words,radio);
-  n.history.push(line);if(n.history.length>40)n.history.shift();
-  n.speaking=true;n.subtitle=clamp(1.03+[...words].length*.115,2.3,5.7);
-  if(radio)play('radio',{vol:.13,rev:0});
+  n.history.push([who,words,radio]);if(n.history.length>40)n.history.shift();
+  n.speaking=true;
+  // Over a travel still there is no listener walking through the old room.
+  const length=playVO(cue,radio,n.transition?null:emitter(n,who));
+  G.onLine?.(cue);
+  n.subtitle=Math.max(length+.2,clamp(1.03+[...words].length*.115,2.3,5.7));
 }
 export function prompt(html=null){HUD.setPrompt(html);G.otherPrompt=!!html;}
 export function objective(phase,text,pos=null,label=''){
@@ -57,10 +74,13 @@ export function panel(mode=''){
   prompt();dial();readPage(n,mode);clearInput();
 }
 export function transition(art,label,title,body,next,seconds=6.2){
-  const n=G.north;
-  hush();objective('crossing',null);lock(true);HUD.show(false);
+  // Keep dialogue moving on journeys between areas. The two ending cards
+  // also support an explicit skip out of the summit conversation.
+  const n=G.north,travel=typeof next==='string'&&next!=='end';
+  if(!travel)hush();
+  objective('crossing',null);lock(true);HUD.show(false);
   HUD.root.classList.remove('letterbox');
-  n.transition={next,seconds};n.shot=null;n.panel='';n.vision=0;WP.hidden=true;
+  n.transition={next,seconds,travel};n.shot=null;n.panel='';n.vision=0;WP.hidden=true;
   slide(art,label,title,body);clearInput();
 }
 export function strike(pos,rate=1.21){

@@ -17,6 +17,7 @@ function wheel(n,i){
   objective(phases[i],tasks[i],L[phases[i]],labels[i]);
 }
 export function startGallery(n,step){
+  n.lockerVoice=L.locker;
   n.detour=true;n.light=true;n.lampLeft=false;n.clock='07:04';
   n.pumpMask=0;n.sting=0;n.knocks=0;n.knockIn=.41;
   n.ambient=loop('wind',{vol:.14,rate:.43});
@@ -24,12 +25,12 @@ export function startGallery(n,step){
   if(step==='locker'){
     n.pumpMask=7;n.flood=.1;n.clock='07:14';
     objective('locker','听敲击声，到格栅前确认科利亚的位置',L.locker,'格栅');
-    talk(['安雅','他还在那扇格栅后面。你敲三下，让他知道你是谁。',true]);
+    talk('N_G01');
   }else{
     n.flood=.77;remember('intake');
     HUD.locCard(['检修廊','泵站地下二层　/　07:04','排水顺序　02　→　01　→　03']);
-    talk(['安雅','听好了，二、一、三。先把进水关了。等表针回落，别硬拧。',true],
-      ['维克托','要是对讲机进水，咱们还敲管子。']);
+    talk('N_G02',
+      'N_G03');
     wheel(n,0);
   }
 }
@@ -82,16 +83,16 @@ export function galleryStep(n,dt){
     if(hold(dt,n.latched,'KeyF',[1.66,1.42,1.84][i])){
       n.pumpMask|=1<<i;strike(pos,1.04);P.addShake(.11);
       if(i===0){
-        talk(['安雅','水不再涨了。一号在另一边。看见高起来的那条铁道了吗？',true],
-          ['维克托','我看见了。底下那根管子在喷汽。']);
+        talk('N_G04',
+          'N_G05');
         wheel(n,1);
       }else if(i===1){
-        n.clock='07:09';talk(['维克托','有人在里面敲。'],['科利亚','上头……还有人吗？']);
+        n.clock='07:09';talk('N_G06','N_G07');
         wheel(n,2);
       }else{
         n.clock='07:14';remember('locker');
         objective('locker','听敲击声，到格栅前确认科利亚的位置',L.locker,'格栅');
-        talk(['维克托','科利亚，能听见吗？水退了。']);
+        talk('N_G08');
       }
     }
     return;
@@ -106,7 +107,7 @@ export function galleryStep(n,dt){
       strike(L.locker,.86+n.knocks*.08);n.knocks++;n.knockIn=6.1;
       if(n.knocks===3){
         objective('rope','从格栅缝里递下绞车的安全索',L.locker,'科利亚');
-        talk(['科利亚','班长？你把十七号带下来了。'],['维克托','给，把索扣挂在腰带上。慢点，别松手。']);
+        talk('N_G09','N_G10');
       }
     }
   }else if(n.phase==='rope'){
@@ -115,12 +116,12 @@ export function galleryStep(n,dt){
     if(hold(dt,at,'KeyF',1.44)){
       play('rustle',{vol:.68});
       objective('exit','从左边的独立检修梯回地面，到井口接他',L.exit,'上行梯');
-      talk(['科利亚','那三个人上去了吗？最后一趟罐笼，我没等到铃响。'],
-        ['维克托','上去了。我亲眼看见他们跳下火车。现在轮到你。']);
+      talk('N_G11',
+        'N_G12');
     }
   }else{
     const at=near(L.exit,2.74);
     prompt(at?'按 <kbd>F</kbd> 攀梯回到地面':null);
-    if(at&&hit('KeyF'))transition('relay','07:19　/　井下的声音','三个人','科利亚等了一夜的那声铃，终于有人替他听见了。远处，三个人正顶着风雪往雷达站去。','valve');
+    if(at&&hit('KeyF'))transition('relay','07:19　/　井下的声音','三个人','地面上，三个人正顶着风雪往旧雷达站走。安雅守在井口，等钢索绷紧。','valve');
   }
 }

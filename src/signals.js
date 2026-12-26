@@ -29,9 +29,9 @@ const dispatches = [
 ];
 function reply() {
   const last=read('northLast');
-  if(last==='2')return '东岗补报一人。科利亚，上一班的闸工。车票背面有他的签名。十八个人都到了。北坡的灯，今晚留给你们。';
-  if(last==='1')return '十七个人都到了。南井队找到窗前那盏灯了。格栅下面有人回了三下。我们还在听。';
-  return '十七个人的夜班名册，最后一栏一直空着。谢谢你们捎出那封报修单。北坡的三盏灯会亮到搜救机进山。';
+  if(last==='2')return '名册上补报一人。科利亚，上一班的泵站检修工。车票背面有他的签名。十八个人都已撤出矿区。北坡的灯，今晚留给你们。';
+  if(last==='1')return '夜班十七个人都报过平安了。南井队看见了窗前的灯，正准备下井。我们守着电台。';
+  return '替夜班十七个人谢谢你们捎出那封报修单。东站的方位已经确认。北坡的三盏灯会亮到搜救机进山。';
 }
 export function northMenu() {
   const resume=read('northStep'), seen=Number(read('northEndings'))&3;

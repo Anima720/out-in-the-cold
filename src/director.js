@@ -20,7 +20,16 @@ export { LINES };
 
 export const D = { phase: '', t: 0, rt: 0, ck: 0, q: [], cur: null, f: {}, timers: [], slow: null };
 
-export function say(id, delay = 0) { queueLine(D,id,delay); }
+export function say(id,delay=0) {
+  queueLine(D,id,delay);
+  A.preloadVoice?.(id);
+}
+function speaker(actor){
+  if(actor==='TRUCK')return D.truck?.h;
+  if(actor==='GRINCH')return D.grinch?.h;
+  if(actor==='克拉辛')return D.p5?.officer;
+  return null;
+}
 export function clearDialogue(){
   D.q.length=0; D.cur=null; HUD.say(null);
   A.stopVoice?.();
@@ -29,15 +38,15 @@ export function after(sec, fn) { D.timers.push({ at: D.t + sec, fn }); }
 export function afterReal(sec, fn) { D.timers.push({ atR: D.rt + sec, fn }); }
 
 function updateDialogue() {
-  if (D.cur && D.rt > D.cur.end) { D.cur = null; HUD.say(null); }
+  if (D.cur && (D.rt > D.cur.end || speaker(LINES[D.cur.id]?.[0])?.alive===false)) { D.cur = null; HUD.say(null); }
   if (!D.cur && D.q.length && D.rt >= D.q[0].at) {
     const cue=nextLine(D); if(!cue)return;
     const { id } = cue;
     const L = LINES[id];
     const words = L[1].split(/\s+/).length;
-    const vo = playVO(id, !!L[3]);
+    const vo = playVO(id, !!L[3], speaker(L[0]));
     const dur = vo || Math.max(1.7, 0.7 + words * 0.36);
-    D.cur = { id, end: D.rt + dur + 0.35 };
+    D.cur = { id, end: D.rt + dur + (id==='P5_KRAS_02'?.12:.27) };
     HUD.say(L[0], L[2], !!L[3]);
     if (G.onLine) G.onLine(id);
   }
@@ -46,7 +55,7 @@ function updateDialogue() {
 let barkT = -9;
 G.bark = (id, pos, force) => {
   if (D.phase==='north'||D.phase==='p5'&&D.p5?.ph==='finale')return;
-  if (!force && D.rt - barkT < 1.6) return;
+  if (!force && D.rt - barkT < 2.5) return;
   barkT = D.rt; playBark(id, pos);
 };
 
@@ -64,7 +73,7 @@ function clearAll() {
   if (W.gorgeGroup) { W.root.remove(W.gorgeGroup); W.gorgeGroup = null; }
   W.fogTarget = W.fogDensity = 0.0115;
   G.s = 0; rebuildChunks();
-  clearDialogue(); D.timers.length = 0; D.f = {}; D.slow = null;
+  clearDialogue(); barkT=-9; D.timers.length = 0; D.f = {}; D.slow = null;
   G.timeScale = 1; HUD.setSlowmo(false); HUD.say(null); HUD.setPrompt(null); HUD.setMarker(null);
   muffle(20000, 0.05);
   G.lastShotT = -9;

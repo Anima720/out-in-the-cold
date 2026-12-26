@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {LINES,CALL} from '../src/speech-script.js';
 import {eligible,queueLine,nextLine} from '../src/dialogue-cues.js';
-const sources='cave director part5 finale cine combat ai raider'.split(' ').map(
+const sources='cave director part5 finale cine combat ai raider grenade'.split(' ').map(
   name=>readFileSync(new URL('../src/'+name+'.js',import.meta.url),'utf8')).join('\n');
 const literal=/['"]((?:P[125]_)?(?:SAND|TRUCK|GRIN|KRAS|E_NIKO|E_PRICE|E_SAND|MC)_[A-Z0-9_]+)['"]/g;
 const used=new Set([...sources.matchAll(literal)].map(m=>m[1]));
@@ -49,3 +49,17 @@ assert.equal(can('MC_CONTACT_TRUCK'),false);
 assert.equal(can('TRUCK_08'),false);
 assert.equal(can('SAND_06'),true);
 console.log('PASS',Object.keys(LINES).length,'dialogue IDs, speaker, timing, interruptions and story gates');
+
+import { NORTH_LINES } from '../src/north-script.js';
+import { FIELD_LINES } from '../src/field-lines.js';
+import { readVoicePack } from './voice_pack.mjs';
+const northFiles='yard line summit gallery action'.split(' ').map(k=>
+  readFileSync(new URL('../src/north-'+k+'.js',import.meta.url),'utf8')).join('\n');
+const mentions=new Set([...northFiles.matchAll(/['"](N_[A-Z]\d\d)['"]/g)].map(m=>m[1]));
+assert.deepEqual([...mentions].sort(),Object.keys(NORTH_LINES).sort(),'North dialogue call sites');
+const field=new Set([...sources.matchAll(/['"](RU_\d\d)['"]/g)].map(m=>m[1]));
+assert.deepEqual([...field].sort(),Object.keys(FIELD_LINES).sort(),'Combat shouts');
+if(process.env.WITH_VO!=='0'){
+  const pack=readVoicePack(),seconds=Object.values(pack.durations).reduce((t,x)=>t+x,0);
+  console.log('PASS',Object.keys(pack.vo).length,'recordings plus one shared transmission,',seconds.toFixed(2),'seconds');
+}

@@ -3,6 +3,7 @@
 #ui.crew .obj {max-width:min(32rem,39vw);}
 #ui.crew .sub {font-size:clamp(15px,2.27vh,25px);bottom:8.3vh;max-width:min(42em,80vw);width:max-content;}
 #ui.crew.letterbox .sub {bottom:13vh}
+#ui.crew:has(> .north-still:not([hidden])) > .sub.on {z-index:9;top:2vh;bottom:auto;}
 #ui.crew .prompt {top:61%;white-space:normal;max-width:90vw;width:max-content;text-align:center;font-size:clamp(14px,1.92vh,24px);
  background:linear-gradient(90deg,#0b111600,#0b1116cc 12%,#0b1116cc 88%,#0b111600);padding:.58em 2em;line-height:1.55;color:#fff9ec}
 #ui.crew .prompt kbd {font:bold 1em Consolas,monospace;color:#ffce83;border-color:#ffce83a0;}

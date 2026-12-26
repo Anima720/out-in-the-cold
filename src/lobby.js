@@ -105,7 +105,7 @@ export function showTitle(q, setQuality, begin) {
       ${nav('data-p="log"', '留灯人', '支线任务')}
       ${nav('data-p="set"', '设置与按键')}
     </nav>
-    <div class="m-note">MW3 非官方同人战役　 /　 中文字幕 · 配音已关闭</div>
+    <div class="m-note">MW3 非官方同人战役　 /　 中文字幕${window.__VOICE_SECONDS?.E_NIKO_01 ? ' · 英语 / 俄语配音' : ''}</div>
   </div>
   ${panel('new','选择难度',diff)}
   ${panel('chap','章节选择',chapters,`<span class="chap-diff">${G.diff.name}</span>`)}

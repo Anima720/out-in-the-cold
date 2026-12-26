@@ -4,7 +4,7 @@
   "description": "弃于寒冬 · Call of Duty MW3 fan campaign in the browser (three.js)",
   "scripts": {
     "build": "node build.mjs",
-    "build:vo": "WITH_VO=1 node build.mjs"
+    "build:vo": "node build.mjs --voices"
   },
   "author": "",
   "license": "ISC",

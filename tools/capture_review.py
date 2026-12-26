@@ -71,7 +71,7 @@ async def main(names):
 
             if 'title' in names:
                 await ev('__sim(2)')
-                valid="__G.state==='title'&&__G.hud.menu.classList.contains('on')&&__G.hud.menu.textContent.includes('配音已关闭')"
+                valid="__G.state==='title'&&__G.hud.menu.classList.contains('on')&&__G.hud.menu.textContent.includes('中文字幕')&&__G.hud.menu.textContent.includes('英语 / 俄语配音')===!!window.__VOICE_SECONDS?.E_NIKO_01"
                 await snap('title', valid, "__reviewVisible('.menu.title')")
                 # Clipping is an art/layout finding, not a reason to replace the real menu.
                 print('title bounds', await ev("['.m-word','.m-note'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [s,r.top,r.bottom,innerHeight];})"), flush=True)

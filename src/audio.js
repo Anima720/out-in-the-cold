@@ -1,5 +1,6 @@
 import { prepareBank, GUNS } from './soundbank.js';
 export { GUNS };
+import { installVoices, voiceBank, speak, fieldCall, followVoices } from './voice-mix.js';
 import { prefs } from './preferences.js';
 import { installMix, mixMode } from './fieldmix.js';
 import { G, clamp, THREE } from './core.js';
@@ -125,6 +126,7 @@ function gain(v, dest) { const g = A.ctx.createGain(); g.gain.value = v; if (des
 export function setMix() {
   if (!A.on) return;
   const t = A.ctx.currentTime;
+  A.voLevel.gain.setTargetAtTime(prefs.speech / 100, t, 0.025);
   A.fxLevel.gain.setTargetAtTime(prefs.effects / 100, t, 0.025);
   A.scoreLevel.gain.setTargetAtTime(prefs.music / 100, t, 0.025);
 }
@@ -143,9 +145,7 @@ export function initAudio() {
   A.scoreLevel = gain(prefs.music / 100, A.lp);
   A.sfx = gain(1, A.fxLevel);
   A.music = gain(0.42, A.scoreLevel);
-  A.voComp = ctx.createDynamicsCompressor();
-  A.voComp.threshold.value = -22; A.voComp.knee.value = 6; A.voComp.ratio.value = 4; A.voComp.attack.value = 0.003; A.voComp.release.value = 0.15;
-  A.voBus = gain(1, A.voComp); A.voOut = gain(2.3, A.master); A.voComp.connect(A.voOut);
+  installVoices(A);
   // reverb
   A.rev = ctx.createConvolver();
   const ir = ctx.createBuffer(2, Math.floor(SR * 2.2), SR);
@@ -247,7 +247,7 @@ export function loop(name, o = {}) {
   A.loops.add(h);
   return h;
 }
-export function stopAllLoops() { for (const h of [...A.loops]) h.stop(); }
+export function stopAllLoops() { A.stopVoice?.(); for (const h of [...A.loops]) h.stop(); }
 
 export function updateListener(cam) {
   if (!A.on) return;
@@ -258,6 +258,7 @@ export function updateListener(cam) {
     L.forwardX.setValueAtTime(f.x, t); L.forwardY.setValueAtTime(f.y, t); L.forwardZ.setValueAtTime(f.z, t);
     L.upX.setValueAtTime(0, t); L.upY.setValueAtTime(1, t); L.upZ.setValueAtTime(0, t);
   } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f.x, f.y, f.z, 0, 1, 0); }
+  followVoices(A);
 }
 const _fw = new THREE.Vector3();
 
@@ -265,54 +266,12 @@ const _fw = new THREE.Vector3();
 export function muffle(freq, tc = 0.15) { if (A.on) A.lp.frequency.setTargetAtTime(freq, A.ctx.currentTime, tc); }
 
 // ---------- voice over ----------
-function duck(dur) {
-  const t = A.ctx.currentTime;
-  A.sfx.gain.cancelScheduledValues(t); A.music.gain.cancelScheduledValues(t);
-  A.sfx.gain.setTargetAtTime(0.62, t, 0.05); A.music.gain.setTargetAtTime(0.42 * 0.62, t, 0.08);
-  A.sfx.gain.setTargetAtTime(1, t + dur, 0.3); A.music.gain.setTargetAtTime(0.42, t + dur, 0.5);
+export function playVO(id,radio=false,source=null) {
+  return speak(A,id,radio,source);
 }
-export function playVO(id, radio) {
-  if (!A.on) return 0;
-  const buf = A.voBuf[id];
-  if (!buf) { play('radio', { vol: 0.25, bus: A.voBus, rev: 0, noSlow: true }); return 0; }
-  const ctx = A.ctx, src = ctx.createBufferSource(); src.buffer = buf;
-  let node = src;
-  if (radio) {
-    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 380;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3000;
-    const pk = ctx.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 1700; pk.gain.value = 5; pk.Q.value = 1;
-    const ws = ctx.createWaveShaper(); const cv = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; cv[i] = Math.tanh(x * 2.2) / Math.tanh(2.2); } ws.curve = cv;
-    node.connect(hp); hp.connect(pk); pk.connect(ws); ws.connect(lp); node = lp;
-    play('radio', { vol: 0.22, bus: A.voBus, rev: 0, noSlow: true });
-  }
-  const d = radio ? 0.14 : 0;
-  node.connect(A.voBus);
-  if (!radio) node.connect(gain(0.12, A.revSend));
-  src.start(ctx.currentTime + d);
-  duck(buf.duration + d);
-  return buf.duration + d;
-}
-export function playBark(id, pos) {
-  if (!A.on) return;
-  const v = ['a', 'b', 'c'].map((s) => `${id}_${s}`).filter((k) => A.voBuf[k]);
-  if (!v.length) return;
-  const src = A.ctx.createBufferSource(); src.buffer = A.voBuf[v[(Math.random() * v.length) | 0]];
-  src.playbackRate.value = 0.97 + Math.random() * 0.06;
-  const g = gain(1.6); const p = panner(pos, 7, 1);
-  src.connect(g); g.connect(p); p.connect(A.sfx); g.connect(gain(0.25, A.revSend));
-  src.start();
-}
-export async function loadAllVO(map) {
-  if (!A.on || !map) return 0;
-  let n = 0;
-  await Promise.all(Object.entries(map).map(async ([id, b64]) => {
-    try {
-      const bin = atob(b64); const u = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-      A.voBuf[id] = await A.ctx.decodeAudioData(u.buffer); n++;
-    } catch (e) { console.warn('VO decode failed', id); }
-  }));
-  return n;
+export function playBark(id,pos) {fieldCall(A,id,pos);}
+export async function loadAllVO(files) {
+  return voiceBank(A,files,window.__VOICE_SECONDS);
 }
 export async function loadVO(id, arrayBuffer) {
   if (!A.on) return;

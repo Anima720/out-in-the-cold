@@ -394,7 +394,8 @@ export function startWake(P5, g) {
   // Krasin and two soldiers wait outside the closed door
   F.sa = actor('ru', 0.3, 6.3, { yaw: 0, speed: 2.6 }); F.kras = actor('kr', -0.2, 7.4, { yaw: 0, speed: 1.5, head: 'head_kras' }); F.sb = actor('ru', 0.5, 8.4, { yaw: 0, speed: 2.3 });
   for (const a of [F.sa, F.kras, F.sb]) { a.h.hidden = true; a.h.invuln = true; }
-  F.kras.h.sidearm = 1;
+  F.kras.h.sidearm = 1; P5.officer=F.kras.h;
+  for(const id of ['P5_GRIN_REFUSE','P5_KRAS_02',...MONO]) A.preloadVoice?.(id);
   ov('k', 1); ov('v', 0.5); look(2, 0.65);
   say('P5_GRIN_15', 2.4);
 }

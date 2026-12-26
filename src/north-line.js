@@ -25,22 +25,22 @@ export function startLine(n,step){
     n.cart=1;n.point=1;broken(n);
   }else if(step==='signal'){
     n.cart=n.point=n.route=1;signal(n);
-    talk(['调度员','十四号，车头看不清信号。到避车棚，用矿灯给三下。',true]);
+    talk('N_L01');
   }else if(step==='cart'){
     cart();
   }else{
     remember('start');
     HUD.locCard(['留灯人','北线　/　十四号道岔　06:07','维克托　·　矿山夜班长']);
-    talk(['司机','东岗点过名了，十六个。安雅没在车上。',true],
-      ['维克托','十七号灯在我这儿。她把灯给我的时候，连外套都没穿。'],
-      ['调度员','去值班室看一眼。她在交班簿里夹了张字条。',true]);
+    talk('N_L02',
+      'N_L03',
+      'N_L04');
     objective('desk','到值班室接电话，查看安雅的留言',R.desk,'值班室');
   }
 }
 function cart(){
   remember('cart');objective('cart','检修车还压着道岔，去松开后面的制动轮',R.wagon,'检修车');
-  talk(['调度员','北桥还能走。左边的岔线让落石堵死了。',true],
-    ['维克托','我看见了。把车推过去，给正线让出地方。']);
+  talk('N_L05',
+    'N_L06');
 }
 function signal(n){
   n.clock='06:21';remember('signal');
@@ -52,7 +52,7 @@ function pass(n){
   objective('passing',null);n.light=true;
   bridgeFog(.0048);
   musicMode('bridge');
-  talk(['车载台','灯闪了三次。十四号听着，桥那边能过去吗？',true],['维克托','听出来了。刚才主井的对讲机里，就是这个声音。']);
+  talk('N_L07','N_L08');
 }
 function bridgeFog(density){
   const w=G.north.world;w.fogTarget=w.fogDensity=density;
@@ -72,9 +72,9 @@ function during(n,dt){
     h.crouchT=a<0?.64-.41*smooth((a+.6)/.5):smooth((j-.61)/.39);
     h.aim.set(.63,-.11,-.77);
   }
-  if(t>=6.87&&t-dt<6.87)talk(['调度员','直升机从西边切过来了。它在追那列车！',true]);
-  if(t>=10.5&&t-dt<10.5)talk(['安雅','爸？桥上那条线……泵房全黑了！',true]);
-  if(t>=14&&t-dt<14)talk(['车载台','所有人，跳！',true]);
+  if(t>=6.87&&t-dt<6.87)talk('N_L09');
+  if(t>=10.5&&t-dt<10.5)talk('N_L10');
+  if(t>=14&&t-dt<14)talk('N_L11');
   // The cut can be skipped without leaving a dangling vehicle, loop or camera.
   if(t>=19.68||(hit('Space')&&t>.7)){
     finishPass(n);
@@ -89,9 +89,9 @@ function broken(n){
   bridgeFog(.0148);P.yaw=-.18;P.pitch=.015;
   HUD.root.classList.remove('letterbox');HUD.show(true);
   objective('wire','桥上的供电线断了，查看通往泵站的线路箱',R.wire,'线路箱');
-  talk(['维克托','三个人跳下去了。都在桥这头。'],
-    ['调度员','维克托，东边的泵停了。井下还有人，能听见吗？',true],
-    ['维克托','安雅在那头。把救援车开到泵房北门，等我们。']);
+  talk('N_L12',
+    'N_L13',
+    'N_L14');
   musicMode('p1dark');
 }
 export function lineStep(n,dt){
@@ -136,8 +136,8 @@ export function lineStep(n,dt){
       if(n.cart>=1){
         lock(false);strike(V3(P.pos.x,1,P.pos.z-1.4));n.clock='06:12';
         objective('switch','回到十四号扳道器，确认出站方向',R.switch,'扳道器');
-        talk(['调度员','矿车出站了。刚才有三个人扒上去了。',true],
-          ['维克托','安雅说的那三个人？']);
+        talk('N_L15',
+          'N_L16');
       }break;
     }
     case 'switch':{
@@ -154,7 +154,7 @@ export function lineStep(n,dt){
       if(hit('KeyF')){
         if(n.route){
           panel();n.point=1;strike(R.switch);
-          signal(n);talk(['调度员','正线接通了。雪太大，车头看不清信号。老办法，闪三下。',true]);
+          signal(n);talk('N_L17');
         }else{play('dry',{vol:.53});writeRoute(false);}
       }
       break;
@@ -174,7 +174,7 @@ export function lineStep(n,dt){
       if(hold(dt,at,'KeyF',1.26)){
         n.isolated=true;strike(R.wire);FX.flash(R.wire,0x64bcff,7,6,.119);
         objective('road','走东侧检修路，去泵站找安雅',R.road,'东门');
-        talk(['调度员','安雅的电台没声了。',true],['维克托','她认得我的敲门声。']);
+        talk('N_L18','N_L19');
       }
       break;
     }
