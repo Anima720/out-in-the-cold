@@ -143,7 +143,12 @@ export function initAudio() {
   A.lp.connect(A.master);
   A.fxLevel = gain(prefs.effects / 100, A.lp);
   A.scoreLevel = gain(prefs.music / 100, A.lp);
-  A.sfx = gain(1, A.fxLevel);
+  // Leave the low end of engines and gunshots in place under speech.
+  // The dialogue mixer rides a broad presence cut on the effects bus.
+  A.voiceGap=ctx.createBiquadFilter(); A.voiceGap.type='peaking';
+  A.voiceGap.frequency.value=2080; A.voiceGap.Q.value=.76; A.voiceGap.gain.value=0;
+  A.voiceGap.connect(A.fxLevel);
+  A.sfx = gain(1, A.voiceGap);
   A.music = gain(0.42, A.scoreLevel);
   installVoices(A);
   // reverb

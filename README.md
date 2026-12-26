@@ -4,7 +4,7 @@
 模型、贴图、特效用 three.js 程序化生成；枪声、换弹声、坠毁、爆炸与脚步声用 CC0 实录素材（见下方致谢）；最后打包成一个单文件 `index.html`。
 作者：**Anima720**。当前开发分支为 `v6-sandman`，验收状态与剩余问题见 `HANDOFF.md`。
 
-**在线试玩：https://anima720.github.io/out-in-the-cold/** （约 13 MB，电脑浏览器；每次 `v6-sandman` 的游戏改动都会自动重新发布）
+**在线试玩：https://anima720.github.io/out-in-the-cold/** （约 46 MB，电脑浏览器；每次 `v6-sandman` 的游戏改动都会自动重新发布）
 
 故事接在「Down the Rabbit Hole」结尾：Delta Force「Metal」小队留下断后，矿井坍塌，官方记录写的是三人阵亡。玩家扮演小队长睡魔（Metal 0-1），带着特拉克和格林奇从地下爬出来——他们在矿里找到了马卡洛夫的去向「ОАЗИС（绿洲）」，扒上运矿列车，一路打到废弃雷达站，用最后的代价把情报送到普莱斯手上，最后交接到「Dust to Dust」。剧本全文见 `docs/script.md`。
 
@@ -27,8 +27,8 @@ npm install
 npm run build        # 生成 dist/index.html，直接用浏览器打开即可
 ```
 
-`build.mjs` 用 esbuild 把 `src/` 打成一个 IIFE，塞进 `template.html`，再把 `assets/music/*.mp3`（和可选的 `assets/vo/*.mp3`）以 base64 内嵌进去。
-当前版本保持配音关闭，不设置 `WITH_VO`，只显示中文字幕。
+`build.mjs` 用 esbuild 把 `src/` 打成一个 IIFE，塞进 `template.html`，再把 `assets/music/*.mp3` 和 `assets/speech/*.mp3` 以 base64 内嵌进去。
+默认开启英语和俄语配音，保留中文字幕。可在设置中单独调整对白音量。构建纯字幕版时可设置环境变量 `WITH_VO=0`。
 
 ## 目录
 
@@ -63,7 +63,7 @@ template.html    页面骨架和全部 CSS
 assets/music/    配乐分段（循环片段已做交叉淡化）
 assets/sfx/      实录枪声、换弹声、坠毁 / 爆炸 / 风声 / 脚步声（CC0，来源见 assets/sfx/README.md）
 assets/hand/     第一人称手部网格（WebXR generic hand，MIT），tools/make_handmesh.py 烘焙成 src/handmesh.js
-assets/vo/       英文配音（当前构建默认不使用）
+assets/speech/   英语和俄语对白、敌军喊话及配音清单（见 assets/speech/README.md）
 docs/            剧本全文（script.md）和旧版配音/配乐需求清单
 tools/           无头浏览器试玩脚本、配乐切片脚本、枪声切片脚本（slice_sfx.py）、坠毁 / 爆炸合成脚本（make_impacts.py）、音效体检脚本（audit_sfx.py）
 ```
@@ -86,7 +86,7 @@ URL 参数：`?q=low|medium|high` 画质，`?god=1` 无敌。难度（新兵 / �
 
 - three.js（MIT）
 - 部分材质/光照思路参考 [wquguru/fable52-fps-repro](https://github.com/wquguru/fable52-fps-repro)（MIT），源码里有注明
-- 战役配乐由 Gemini 生成；配音由 ElevenLabs 生成的原创声音
+- 战役配乐由 Gemini 生成。当前配音使用 OpenAI Sound 和 Qwen3-TTS 的合成声线，详见[配音说明](assets/speech/README.md)。
 - 第一人称手部网格：WebXR Input Profiles 的 generic-hand（© 2019 Amazon，MIT 许可，见 `assets/hand/LICENSE.md`），npm 包 `@webxr-input-profiles/assets`
 - 人物模型：Microsoft Rocketbox 人物库的 Military_Male_01/02/03/04/05、Police_Male_02、Pilot_Male_02（© 2020 Microsoft，MIT 许可，见 `assets/avatars/LICENSE.md`），由 `tools/avatar_convert.js` + `tools/make_avatars.py` 转换
 - 人物动作捕捉片段：同一 Rocketbox 库的呼吸待机、走/跑、蹲姿、坐姿动画（MIT，见 `assets/motion/LICENSE.md`），由 `tools/avatar_anims.js` 转换

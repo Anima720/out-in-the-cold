@@ -91,11 +91,13 @@ def main():
             phase('reply')
             ev('taps()')
             phase('transmit')
-            ev('f(2.56)')
+            # Wait for the three actual voice cues. A previous fixed 15s
+            # assumption could land inside the last reply or skip the still.
+            ev("window.dispatchCalls=[];__G.onLine=id=>dispatchCalls.push(id);f(2.56)")
             phase('message')
-            # Let the actual signed radio exchange finish. The recorded and
-            # subtitle-only cuts have different durations. Fail after 30 s.
-            ev("for(let i=0;i<900&&__G.north.phase==='message';i++)__sim(1/30,1/30)")
+            calls=ev("""()=>{for(let i=0;i<300&&__G.north.phase==='message';i++)__sim(.1,1/30);
+                         __G.onLine=null;return dispatchCalls.slice(-3)}""")
+            assert calls==['N_S19','N_S20','N_S23' if both else 'N_S24'],calls
             phase('crossing')
             still('lanterns')
             ev('__sim(6.8,1/30)' if both else 'nextCard()')

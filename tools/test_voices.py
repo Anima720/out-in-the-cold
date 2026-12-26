@@ -40,27 +40,51 @@ with game(576,324,'q=low&god=1') as (page,ev):
       };
       const near=await sample(0,-1),mid=await sample(0,-6),far=await sample(0,-24);
       const left=await sample(-5,-1),right=await sample(5,-1);
+      // Turn a stationary speaker away without moving the listener.
+      const actor={pos:base.clone().addScaledVector(forward,6),aim:forward.clone().negate()};
+      actor.pos.y-=1.58;
+      A.testVoice('test',false,actor);
+      const toward=await sample(0,-6);
+      actor.aim.negate();
+      const away=await sample(0,-6);
+      A.testVoice('test',false,p);
       const barrier=base.clone().addScaledVector(forward,3.5);
       __G.boxes=[{enabled:true,min:barrier.clone().addScalar(-.55),max:barrier.clone().addScalar(.55)}];
       const wall=await sample(0,-6);
       A.testVoice('test',true,p);
       const radio1=await sample(0,-1),radio2=await sample(0,-50);
+      const cut=A.voiceGap.gain.value;
       A.voLevel.gain.setValueAtTime(0,c.currentTime);
       const muted=await sample(0,-3);
       A.voLevel.gain.setValueAtTime(1,c.currentTime);
       A.stopVoice();A.voLevel.disconnect(split);__G.boxes=old;delete A.voBuf.test;
+      await pause(1150);
+      const release=A.voiceGap.gain.value;
+      // Two soldiers exchange calls. Keep a given speaker's voice stable
+      // even after another actor has intervened and a sound was cancelled.
+      __begin(4);__sim(.08);A.stopVoice();
+      const a=base.clone(),b=base.clone(),cast=[];
+      for(const source of [a,b,a]){
+        __G.bark('RU_01',source,true);
+        cast.push(A.shout?.id);A.stopVoice();
+      }
       A.testVoice('E_SAND_02',false);
       __begin(20);__sim(.05);await pause(150);
-      return {near,mid,far,wall,left,right,radio1,radio2,muted,active:A.speaking?.id};
+      return {near,mid,far,wall,left,right,toward,away,radio1,radio2,muted,cut,release,cast,active:A.speaking?.id};
     }""")
     for k,v in result.items():
         print(k,{name:round(x,4) if isinstance(x,float) else x for name,x in v.items()} if isinstance(v,dict) else v)
     a,b,c,w,l,r,i,j,m=(result[n] for n in ['near','mid','far','wall','left','right','radio1','radio2','muted'])
     assert a['out']>b['out']*1.2>c['out']*2>0
     assert l['L']>l['R']*1.8 and r['R']>r['L']*1.8
+    toward,away=result['toward'],result['away']
+    assert abs(toward['vol']-away['vol'])<.01 and away['hz']<toward['hz']*.75
     assert not b['wall'] and w['wall'] and w['out']<b['out']*.8 and w['hz']<b['hz']*.5
     assert i['vol']==j['vol']==1 and .96<i['out']/j['out']<1.04 and m['out']<.0001
     assert result.get('active')!='E_SAND_02'
+    assert result['cut']<-3 and abs(result['release'])<.1
+    x,y,z=result['cast']
+    assert x and y and x==z and x!=y,result['cast']
     if '--all' in sys.argv:
         ok=ev("""async()=>{
           const A=__A,keys=Object.keys(A.voFiles),errors=[];

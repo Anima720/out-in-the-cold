@@ -5,7 +5,7 @@ import { los } from './physics.js';
 import { prefs } from './preferences.js';
 
 const MAX_CLIPS=20;
-const origin=new THREE.Vector3();
+const origin=new THREE.Vector3(), toListener=new THREE.Vector3();
 const fileFor=id=>id==='N_L11'?'SAND_06':id;
 const glide=(p,v,t,tau)=>p.setTargetAtTime(v,t,tau);
 
@@ -23,10 +23,11 @@ function slide(param,target,t,tau) {
 }
 function duck(A,strength) {
   const t=A.ctx.currentTime,k=strength*clamp(prefs.speech/80,0,1);
-  if(Math.abs(k-(A.dialogueDuck||0))<.02 && k!==0)return;
+  if(Math.abs(k-(A.dialogueDuck||0))<.02 && (k!==0 || !A.dialogueDuck))return;
   const release=k<(A.dialogueDuck||0);
   A.dialogueDuck=k;
-  slide(A.sfx.gain,1-.42*k,t,release?.21:.045);
+  slide(A.voiceGap.gain,-5.4*k,t,release?.21:.022);
+  slide(A.sfx.gain,1-.30*k,t,release?.24:.036);
   slide(A.music.gain,.42*(1-.52*k),t,release?.32:.065);
 }
 
@@ -55,6 +56,7 @@ export function installVoices(A) {
   A.voBus=level(c,A.voComp);A.voOut=level(c,A.voLevel,1.48);
   A.voComp.connect(A.voOut);
   A.voWall=reflections(A);
+  A.squelch=squelch(c);
   A.stopVoice=()=>{cancel(A,'speaking');cancel(A,'shout');};
   A.preloadVoice=id=>decode(A,fileFor(id));
   A.voFiles={};A.voTimes={};A.pendingVO=new Map();A.recentVO=new Set();
@@ -97,19 +99,35 @@ function cancel(A,slot) {
   if(h.src) {
     const t=A.ctx.currentTime;
     slide(h.fade.gain,0,t,.004);
+    h.key?.stop(t+.022);
     try{h.src.stop(t+.022);}catch{}
   }
   if(slot==='speaking')duck(A,0);
 }
 
+// A short keyed receiver transient, with no looping noise under speech.
+// Reuse a mono buffer and a local seed so audio never changes game RNG.
+function squelch(c) {
+  const b=c.createBuffer(1,Math.ceil(c.sampleRate*.062),c.sampleRate);
+  const y=b.getChannelData(0);
+  let seed=572, lp=0;
+  for(let i=0;i<y.length;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const t=i/c.sampleRate;
+    lp+=.52*(seed/2147483648-1-lp);
+    y[i]=Math.min(1,t*1250)*Math.exp(-78*t)*(.078*lp+.023*Math.sin(6400*t));
+  }
+  return b;
+}
+
 // A narrow compressor/saturation stage for the handset. No attenuation,
 // room send or shared distance filter on a received transmission.
 function receiver(ctx,source) {
-  const hi=tone(ctx,'highpass',325), presence=tone(ctx,'peaking',1850,1,3.4);
+  const hi=tone(ctx,'highpass',277), presence=tone(ctx,'peaking',1800,.88,2.25);
   const clip=ctx.createWaveShaper(),curve=new Float32Array(513);
   for(let i=0;i<curve.length;i++)curve[i]=Math.tanh((i/256-1)*1.82);
   clip.curve=curve;
-  const lo=tone(ctx,'lowpass',3790,.65);
+  const lo=tone(ctx,'lowpass',4140,.73);
   source.connect(hi);hi.connect(presence);presence.connect(clip);clip.connect(lo);
   return lo;
 }
@@ -145,12 +163,17 @@ function follow(A,h,initial=false){
     h.blocked=!!(from&&p&&d>1.4&&G.state==='play'&&!los(from,p));
   }
   const space=G.lvl===1||G.north?.zone==='pump'?'tunnel':A.space;
-  const room=space==='tunnel'?.39:space==='room'?.21:G.state==='cine'?.08:.042;
+  const room=G.state==='cine'?.082:space==='tunnel'?.31:space==='room'?.17:.038;
   // Unity through arm's length. At 6, 12 and 24 m the unobstructed direct
   // path is about -4, -8 and -13 dB. Real walls darken and damp the voice.
   const near=1/(1+.15*Math.max(0,d-2));
   const attenuation=near*(h.blocked?.56:1);
-  const cutoff=clamp((h.blocked?2250:17100)/(1+.052*Math.max(0,d-1)),1250,17500);
+  // A caller facing away loses consonant brightness, not intelligibility.
+  // Positions with no actor (e.g. a rescue intercom) have no facing vector.
+  const aim=h.emitter?.aim;
+  const facing=p&&from&&aim&&d>.25 ? clamp(toListener.subVectors(from,p).dot(aim)/d,-1,1) : 1;
+  const top=h.blocked?2250:17100-3300*(1-facing);
+  const cutoff=clamp(top/(1+.052*Math.max(0,d-1)),1250,17500);
   const vol=h.bark ? (A.speaking?.src ? .46 : .82) : 1;
   const wet=room*(h.blocked?1.32:1)*(p?1:.64);
   h.distance=d;h.attenuation=attenuation;
@@ -165,7 +188,7 @@ export function followVoices(A) {
   for(const slot of ['speaking','shout']){
     const h=A[slot];if(!h)continue;
     if(h.emitter?.alive===false||h.emitter?.removed){cancel(A,slot);continue;}
-    follow(A,h);
+    if(h.radio)duck(A,.95);else follow(A,h);
   }
 }
 function begin(A,h,buf) {
@@ -179,8 +202,13 @@ function begin(A,h,buf) {
   const at=t+(h.radio?.085:.012);
   fade.gain.setValueAtTime(0,at);fade.gain.linearRampToValueAtTime(1,at+.006);
   if(h.radio){
-    const out=receiver(c,fade);
-    h.direct=level(c,A.voBus,.46);
+    const channel=level(c,null);
+    fade.connect(channel);
+    const key=h.key=c.createBufferSource();key.buffer=A.squelch;
+    key.connect(channel);key.start(t+.003);
+    key.onended=()=>{key.disconnect();h.key=null;};
+    const out=receiver(c,channel);
+    h.direct=level(c,A.voBus,.54);
     out.connect(h.direct);
     h.attenuation=1; h.distance=0;
     duck(A,.95);
@@ -224,8 +252,15 @@ export function speak(A,id,radio=false,emitter=null,bark=false){
 
 export function fieldCall(A,id,pos){
   if(!A.on||A.shout)return;
-  const variant='abc'[Math.floor(Math.random()*3)];
+  // A soldier keeps the same voice when calling two different warnings.
+  const voices=A.fieldVoices??=new WeakMap();
   const actor=G.humans.find(h=>h.pos===pos);
   const source=actor||pos?.clone();
-  if(source)speak(A,id+'_'+variant,false,source,true);
+  if(!source)return;
+  let variant=voices.get(actor||pos);
+  if(!variant){
+    A.fieldCast=((A.fieldCast??-1)+1)%3;
+    variant='abc'[A.fieldCast]; voices.set(actor||pos,variant);
+  }
+  speak(A,id+'_'+variant,false,source,true);
 }
