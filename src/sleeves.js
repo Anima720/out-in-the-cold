@@ -211,5 +211,5 @@ export function forearm(b, o, wrist, hand, key) {
     keeper.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * p.count).fill(.54), 3));
     b.add(keeper, key, 'keep', loop, 0);
   }
-  if (o.elbow) jacket(b, frame, length, left, 1000 * (o.r0 ?? .041), 1000 * (o.r1 ?? .05));
+  if (o.elbow) jacket(b, frame, length + (o.sleeveTail ?? 0)*1000, left, 1000 * (o.r0 ?? .041), 1000 * (o.r1 ?? .05));
 }

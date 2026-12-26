@@ -13,8 +13,15 @@ const {THREE,beginCast,stepCast,clearCast,buildThrowArm,moveThrowArm,READY,SNATC
   =await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 const cam=new THREE.PerspectiveCamera(50,16/9,.01,12);
 const mat=()=>new THREE.MeshStandardMaterial({vertexColors:true});
-const rig=buildThrowArm({anodized:mat(),chrome:mat(),gloveV:mat(),default:mat()});
+const cloth=mat();
+const rig=buildThrowArm({anodized:mat(),chrome:mat(),gloveV:mat(),default:mat(),sleeve:cloth});
 cam.add(rig.pivot);
+// Inspect the last ring of each cloth tube, even on an ultrawide
+// display. Seeing its far end makes the forearm look detached.
+const edgePoint=new THREE.Vector3();
+const sleeves=[rig.left,rig.right].map(node=>node.children.find(n=>n.name.startsWith('sleeve.'))
+  .children.find(m=>m.material===cloth));
+let edgeHits=[0,0];
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} differs from ${b}`);
 const makeBack=()=>({held:true,rest:false,owner:'player',fuse:1.31,g:new THREE.Group(),vel:new THREE.Vector3()});
 const state={throwArm:rig};
@@ -40,6 +47,15 @@ function check(hz,duration,back=false,hidden=false){
     });
     if(hidden)assert.equal(tags.length,0);
     if(rig.pivot.visible){
+      for(let side=0;side<(rig.right.visible?2:1);side++){
+        const m=sleeves[side],pos=m.geometry.attributes.position;
+        for(let j=pos.count-31;j<pos.count;j++){
+          const p=edgePoint.fromBufferAttribute(pos,j).applyMatrix4(m.matrixWorld);
+          if(p.z>=-cam.near)continue;
+          p.project(cam);
+          if(Math.abs(p.x)<2&&Math.abs(p.y)<1){edgeHits[side]++;break;}
+        }
+      }
       const one=back||t>=READY;
       assert.deepEqual(tags,one?['nade']:['nade','loopPull']);
       assert.equal(rig.ring.visible,!one);
@@ -97,4 +113,5 @@ clearCast(state);
 assert.ok(!grenade.held&&grenade.g.visible&&grenade.owner==='enemy');
 assert.equal(grenade.fuse,1.31);
 assert.ok(RETURN>.206);
+assert.deepEqual(edgeHits,[0,0],'Exposed sleeve end');
 console.log('PASS',count,'casts,',frames,'steps,',swings,'single-wrist frames, 10–240 Hz, cancelled tap, live drop');

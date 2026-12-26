@@ -23,7 +23,9 @@ export function buildThrowArm(vm){
     grip:[{cap:[[0,-.006,0],[0,.006,0],.031]}],
     curl:[[1.5,1.61,.84],[1.52,1.62,.89],[1.58,1.65,.93],[1.6,1.63,.96]],
     spread:.37,thumb:{path:[[-.020,.026,.04],[.012,.0195,.0405],[.026,.011,.03]]},
-    elbow:[-.226,-.185,.258]});
+    // Continue the cloth past the elbow during full extension. The
+    // anatomical anchor, watch and finger contacts stay in place.
+    elbow:[-.226,-.185,.258],sleeveTail:.18});
   rigArm(b,vm,left);
   const k=new Builder();
   // Locate the curved index by its baked fingertip position. This
