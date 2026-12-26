@@ -9,7 +9,8 @@
 #boot > div, .m-title { position:relative; margin-left:var(--left); }
 #boot-msg { color:#bfced6; font-size:13px; letter-spacing:.1em; }
 .boot-track { width:min(31vw,360px); height:2px; background:#deeaff35; overflow:hidden; margin:42px 0 16px; }
-.boot-track i { display:block; width:40%; height:100%; background:var(--flare); animation:scan 2s ease-in-out infinite; }
+.boot-track i { display:block; width:0; height:100%; background:var(--flare); transition:width .22s ease; }
+.boot-track i::after { content:""; display:block; height:100%; width:40%; background:linear-gradient(90deg,transparent,#fff9,transparent); animation:scan 1.7s ease-in-out infinite; }
 @keyframes scan { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
 .menu *, #boot * { box-sizing:border-box; }
 .menu button { font-family:var(--f); cursor:pointer; }
@@ -99,7 +100,8 @@
   .m-title .m-word { font-size:32px; }
 }
 @media (prefers-reduced-motion:reduce) {
-  .m-side, .nav, #boot { transition:none !important; } .boot-track i { animation:none; width:100%; }
+  .m-side, .nav, #boot { transition:none !important; } .boot-track i { transition:none; }
+  .boot-track i::after { animation:none; }
 }
 
 /* Four optional field dispatches. Keep the main interact prompt and subtitles clear. */

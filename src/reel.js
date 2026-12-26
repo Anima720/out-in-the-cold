@@ -1,5 +1,5 @@
 // The credits run on the same clock as the existing epilogue soundtrack.
-// Stills are decoded on demand and never sampled by the gameplay shaders.
+// Decode the plates at boot. They never enter the gameplay texture pool.
 import { G, clamp, smooth } from './core.js';
 import { HUD } from './hud.js';
 import { read } from './preferences.js';
@@ -11,8 +11,15 @@ function preload(k){
   if(images.has(k))return images.get(k);
   const im=new Image(); im.decoding='async';im.alt='';
   im.src=picture(k);images.set(k,im);
-  im.decode?.().catch(()=>{});
   return im;
+}
+// Keep the decoded plates alive across chapter jumps and alternate endings.
+export async function prepareReel(){
+  await Promise.all(Object.keys(window.__STILLS).map(async k=>{
+    const im=preload(k);
+    if(im.decode)await im.decode().catch(()=>{}); // A browser may fall back to decoding at paint.
+    if(!im.complete)await new Promise(done=>{im.onload=im.onerror=done;});
+  }));
 }
 export function setStill(el,k) {
   const im=preload(k);if(im.parentElement!==el)el.replaceChildren(im);
@@ -61,13 +68,13 @@ function create(){
 }
 export function startReel(){
   if(!wrap)create();
-  page=-1;tip.hidden=false;tip.replaceChildren();preload('desk');preload('gulf');
+  page=-1;tip.hidden=false;tip.replaceChildren();
 }
 export function endReel(){
   HUD.credits.classList.remove('on');
   if(tip)tip.hidden=true;
   if(pane)pane.replaceChildren();
-  page=-1;images.clear();G.stillFrame=false;
+  page=-1;G.stillFrame=false;
 }
 function show(row,id,total,roll){
   if(page===id)return;
@@ -100,14 +107,11 @@ export function updateReel(t,start,length,replay){
     if(i===11&&last==='1')row=[row[0],'vigil',...row.slice(2)];
     if(i===11&&last==='2')row=[row[0],'extract',...row.slice(2)];
     if(i===12&&last!=='1')row=[row[0],'relay',...row.slice(2)];
-    if(pages[i+1]&&u>1)preload(pages[i+1][1]);
   }else{
     const [a,z,key,title,line]=captions[i];
     row=[a,key,title,line,[]];u=t-a;d=z-a;id=-i-2;
   }
   show(row,id,pages.length,roll);
-  if(t>35)preload('flight');
-  if(t>42)preload('relay');
   const opacity=smooth(u/(roll?.67:.65))*smooth((d-u)/(roll?.7:.8));
   wrap.style.opacity=opacity.toFixed(3);
   const entrance=still?1:smooth((u-.18)/1.04),exit=still?0:smooth((u-d+1.13)/1.1);

@@ -10,12 +10,14 @@ import { G, THREE, clamp, lerp, smooth } from './core.js';
 import { Builder } from './geom.js';
 import { M, TX } from './mats.js';
 import { W } from './world.js';
-import { Human, clearHumans } from './humans.js';
+import { Human, clearHumans, updateHumans } from './humans.js';
+import { warmScene } from './preflight.js';
+import { renderPost } from './post.js';
 import { HUD } from './hud.js';
-import { startReel, updateReel, endReel } from './reel.js';
-import { play,seekEpilogue, musicMode, playVO, A, loop, stopAllLoops, muffle } from './audio.js';
+import { prepareReel, startReel, updateReel, endReel } from './reel.js';
+import { play, epilogueTime, seekEpilogue, musicMode, playVO, A, loop, stopAllLoops, muffle } from './audio.js';
 import { S, ground5, buildStation, setPower, setUplink, stationInterior } from './station.js';
-import { setIndoor, IN } from './indoor.js';
+import { setIndoor, indoorScene, IN } from './indoor.js';
 import { input, hit } from './input.js';
 import { WP } from './weapon.js';
 
@@ -269,7 +271,7 @@ function setNight() {
   const {root}=rescueSet();
   G.scene.add(root);C.objs.push(root);
   W.sky.visible=false;C.heli=buildHeli();
-  C.heliSnd = loop('heli', { pos: C.heli.g.position, vol: .76, ref: 30, rev: .137 });
+  if(A.on)C.heliSnd = loop('heli', { pos: C.heli.g.position, vol: .76, ref: 30, rev: .137 });
   if (A.windLoop) A.windLoop.setVol(0.45);
 }
 function clearNight() {
@@ -283,6 +285,53 @@ function finish() {
   HUD.hideBig(); HUD.say(null);endReel();C.on=false;
   if(C.replay){G.showTitle();return;}
   if (G.onEpilogueDone) G.onEpilogueDone();
+}
+
+// Pose representative cameras behind the opaque boot cover. No timeline,
+// sound, checkpoint or simulated input is started by these draws.
+export async function prepareEpilogue(progress) {
+  const cam=G.camera, pos=cam.position.clone(), rot=cam.quaternion.clone(), fov=cam.fov;
+  const visible=W.root.visible;
+  saveLook();
+  C.replay=true;
+  W.root.visible=false;
+  async function paint(times, start, label) {
+    function pose(t){
+      poseShot(t);
+      if(C.humans)updateHumans(0);
+    }
+    pose(times[0]);
+    await progress(label+' · 光照',start);
+    await warmScene(async ()=>{
+      for(const [i,t] of times.entries()){
+        await progress(label+' · 镜头 '+(i+1)+' / '+times.length,start+14+i*3);
+        if(i)pose(t);
+        renderPost(0,0,0);
+      }
+    });
+  }
+  try {
+    await progress('正在准备过场画面',32);
+    await prepareReel();
+    await progress('正在装配雷达站',35);
+    // Entering the final checkpoint permanently patches shared materials for
+    // indoor light and snow. Compile those same variants in both films.
+    buildStation();
+    indoorScene();
+    await progress('正在装配城市远景与车辆',38);
+    setDubai();
+    await paint([10,18,23,27,29,36],40,'城市过场');
+    await progress('正在装配雪原与直升机',70);
+    setNight();
+    await paint([45.4,49,51,53.5,56],72,'雪原过场');
+  } finally {
+    restoreLook();
+    C.replay=false;
+    W.root.visible=visible;
+    cam.position.copy(pos);cam.quaternion.copy(rot);cam.fov=fov;
+    cam.updateProjectionMatrix();cam.updateMatrixWorld();
+    G.renderer.clear();
+  }
 }
 
 export function playEpilogue(replay='') {
@@ -302,13 +351,13 @@ export function playEpilogue(replay='') {
   WP.hidden = true;
   muffle(20000, 0.5);
   musicMode('credits');
-  C.m0=A.ctx?A.ctx.currentTime+.03:null;
+  C.stallAt=null;
   if(replay==='flight')jumpTo(39.94);
   else if(replay==='credits')jumpTo(ROLL);
 }
 function jumpTo(target){
   A.stopVoice?.();
-  C.t=target; C.m0=A.ctx?A.ctx.currentTime+.03-target:null;C.lineEnd=0;
+  C.t=target;C.stallAt=null;C.lineEnd=0;
   HUD.hideBig();HUD.say(null);HUD.fade(1,0);
   C.shot=SHOTS.findIndex(s=>s.t>=target);
   if(target>=ROLL){
@@ -321,10 +370,27 @@ function jumpTo(target){
 G.playEpilogue = playEpilogue;
 if (typeof window !== 'undefined') window.__cine = C; // tests: window.__cineFree = true makes __sim drive the timeline
 
+// The audio device keeps running when a GPU or browser stalls. Keep the
+// visible playhead within one frame and seek the score just once, on recovery.
+// The limit also keeps the three short signal notes inside their 180 ms window.
+const MAX_GAP=.16;
+function advanceFilm(rdt){
+  const score=window.__cineFree ? null : epilogueTime();
+  if(score==null){C.t+=rdt;return;}
+  if(C.stallAt==null && score-C.t<=MAX_GAP){
+    C.t=Math.max(C.t,score);
+    return;
+  }
+  C.t+=rdt;
+  if(C.stallAt!=null && score-C.stallAt<=MAX_GAP){
+    seekEpilogue(C.t);
+    C.stallAt=null;
+  }else C.stallAt=score;
+}
+
 export function updateCine(rdt) {
   if (!C.on) return;
-  const synced = !window.__cineFree && C.m0 != null && A.ctx && A.ctx.state === 'running' && A.cues && A.cues.END_CREDITS;
-  C.t = synced ? Math.max(C.t, A.ctx.currentTime - C.m0) : C.t + rdt;
+  advanceFilm(rdt);
   if(C.replay&&hit('Escape')){G.showTitle();return;}
   if(hit('Space')&&C.t>.4){
     if(C.t<39.9)jumpTo(39.94);
@@ -335,8 +401,15 @@ export function updateCine(rdt) {
   while (C.shot < SHOTS.length && C.t >= SHOTS[C.shot].t) SHOTS[C.shot++].fn();
   if(!C.on||G.state!=='cine')return;
   updateReel(C.t,ROLL,ROLL_LEN,C.replay);
+  // The black leader, standalone flight intro and tail have no visible
+  // world. Don't link another lighting variant behind the blackout.
+  if(!C.car&&!C.heli)G.stillFrame=true;
   if (C.lineEnd && C.t > C.lineEnd) { HUD.say(null); C.lineEnd = 0; }
-  const cam = G.camera, t = C.t;
+  poseShot(C.t);
+}
+
+function poseShot(t){
+  const cam = G.camera;
   cam.fov = 50; cam.updateProjectionMatrix();
   const carZ = lerp(240, -150, clamp((t - CAR0) / (CAR1 - CAR0), 0, 1));
   if (C.car) {

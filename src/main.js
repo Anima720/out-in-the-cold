@@ -27,7 +27,7 @@ import { initHUD, updateHUD, HUD } from './hud.js';
 import { startCheckpoint, updateDirector, D, LINES } from './director.js';
 import { clear5 } from './part5.js';
 import { updatePickups, clearPickups } from './pickups.js';
-import { updateCine } from './cine.js';
+import { prepareEpilogue, updateCine } from './cine.js';
 import './cave.js';
 import { NORTH, startNorth, leaveNorth } from './north.js';
 import { updateCrowd } from './crowd.js';
@@ -46,8 +46,14 @@ async function boot() {
   initPacing(params, applyRes);
   prepareAudio();
   const renderer = createRenderer(canvas, Q);
-  await makePBR(renderer, async (name, k) => { bootMsg.textContent = `正在生成材质 ${Math.round(k * 100)}%`; await new Promise((r) => setTimeout(r, 0)); }, { texMax: Q.name === 'low' ? 512 : 1024 });
-  bootMsg.textContent = '正在装配武器与装备……'; await new Promise((r) => setTimeout(r, 0));
+  const fill=document.querySelector('.boot-track i');
+  async function progress(label,percent){
+    bootMsg.textContent=label+'　'+Math.round(percent)+'%';
+    fill.style.width=percent+'%';
+    await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  await makePBR(renderer, (name,k)=>progress('正在生成材质',k*26), { texMax: Q.name === 'low' ? 512 : 1024 });
+  await progress('正在装配武器与装备',28);
   makeTextures();
   initWorld(canvas, Q);
   initInput(canvas);
@@ -70,12 +76,13 @@ async function boot() {
   window.__P = P; window.__input = input; window.__T = T; window.__gorge = gorge; window.__WP = WP; window.__NADES = NADES;
   window.__loadVO = loadVO;
   G.clearDrops = clearPickups;
-  // Only the selected chapter builds its train, terrain and AI. The title is drawn in 2D.
-  G.state = 'title';
   WP.scene.environment = G.scene.environment;
   initPost(renderer, Q, () => (G.state === 'play' && !WP.hidden && !WP.scoped && P.alive ? WP : null));
   PP.noAO.push(FX.add.mesh, FX.alpha.mesh, FX.tracerMesh, FX.decalMesh, W.snow, W.sky);
   HUD.show(false);
+  await prepareEpilogue(progress);
+  await progress('准备就绪',100);
+  G.state = 'title';
   showTitle(Q.name, setQuality, begin);
   document.getElementById('boot').classList.add('done');
   requestAnimationFrame(frame);
@@ -189,6 +196,10 @@ addEventListener('keydown', (e) => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && G.state === 'play' && !G.paused) pause(true);
+  if (G.state === 'cine') {
+    if(document.hidden)suspendAudio();
+    else resumeAudio();
+  }
 });
 
 let clackAcc = 0;
@@ -231,6 +242,7 @@ function tick(rdt, render) {
     updateFX(dt);
     ambience(dt);
   } else if (G.state === 'cine') {
+    if(document.hidden){endFrame();return;}
     updateCine(rdt);
     if(!G.stillFrame){updateWorld(rdt); updateHumans(rdt); updateFX(rdt);}
   } else if (G.state === 'title') {

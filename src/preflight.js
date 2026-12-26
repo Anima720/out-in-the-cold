@@ -121,8 +121,7 @@ function launch(r, vm, key) {
     };
     if(viewmodel)scene.traverse(visit);
     else{
-      for(const view of PP.scene.surfaces)view.restore();
-      PP.scene.surfaces.length=0;
+      clearSurfaces();
       scene.traverseVisible(obj=>{
         visit(obj);
         if((obj.material===W.mat.snow || obj.userData.snowSurface) && !obj.castShadow && obj.geometry.index?.count>48000)
@@ -146,7 +145,7 @@ function launch(r, vm, key) {
   try {
     r.setRenderTarget(PP.scene.rt);
     compile(G.scene,G.camera);
-    compile(vm.scene,vm.cam,true);
+    if(vm)compile(vm.scene,vm.cam,true);
     // The chain writes to linear intermediate buffers, then the display.
     const passes = [PP.scene.resolve, PP.output.material];
     if (PP.bloom.enabled) {
@@ -170,6 +169,56 @@ function launch(r, vm, key) {
     r.setRenderTarget(old);
   }
   return { key, textures:[...textures], programs, links, started:now };
+}
+
+function clearSurfaces(){
+  for(const view of PP.scene.surfaces)view.restore();
+  PP.scene.surfaces.length=0;
+}
+
+function advance(r,job,deadline){
+  while (job.textures.length && performance.now()<deadline) {
+    const t=job.textures.pop();
+    if (!t.image || t.image.complete === false) continue;
+    r.initTexture(t);
+    uploaded.set(t,t.version);
+  }
+  for (const p of job.programs) if (p.isReady()) job.programs.delete(p);
+  if (job.textures.length || (job.programs.size && performance.now()-job.started<10000)) {
+    return job.textures.length ? '装载材质' : '准备光照';
+  }
+  // Program reflection performs synchronous driver queries. Resolve the
+  // uniforms and attributes while the loading screen is still visible.
+  while(job.links.length&&performance.now()<deadline){
+    const p=job.links.pop();
+    p.getUniforms();p.getAttributes();reflected.add(p);
+  }
+  return job.links.length ? '准备光照' : '';
+}
+
+// Boot uses the same program variants, texture uploads and post passes as play.
+// It owns no chapter slot and never advances the live simulation.
+const yieldDriver=()=>new Promise(resolve=>setTimeout(resolve,8));
+export async function warmScene(draw){
+  const r=G.renderer;
+  try {
+    const warm=launch(r,null);
+    while(advance(r,warm,performance.now()+7))await yieldDriver();
+    await draw();
+    // Submission is asynchronous. Wait for the last real draw without gl.finish()
+    // or a readback blocking the loading screen on slower GPUs.
+    const gl=r.getContext(),fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(fence){
+      try {
+        gl.flush();
+        do { await yieldDriver(); }
+        while(!gl.isContextLost() && gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED);
+      } finally { gl.deleteSync(fence); }
+    }
+  } finally {
+    clearSurfaces();
+    releaseDepth();
+  }
 }
 
 export function invalidateStage() {
@@ -197,7 +246,7 @@ export function stage(vm) {
   const r=G.renderer;
   if (!job.programs) {
     note.textContent = '准备光照';
-    job = launch(r, vm, section());
+    job = launch(r, G.state==='cine'?null:vm, section());
   }
   const deadline = performance.now()+7;
   if(G.state==='play'&&G.lvl!==8){
@@ -205,24 +254,8 @@ export function stage(vm) {
       note.textContent='准备装备';return 1;
     }
   }
-  while (job.textures.length && performance.now()<deadline) {
-    const t=job.textures.pop();
-    if (!t.image || t.image.complete === false) continue;
-    r.initTexture(t);
-    uploaded.set(t,t.version);
-  }
-  for (const p of job.programs) if (p.isReady()) job.programs.delete(p);
-  if (job.textures.length || (job.programs.size && performance.now()-job.started<10000)) {
-    note.textContent = job.textures.length ? '装载材质' : '准备光照';
-    return 1;
-  }
-  // Program reflection performs synchronous driver queries. Resolve the
-  // uniforms and attributes while the loading screen is still visible.
-  while(job.links.length&&performance.now()<deadline){
-    const p=job.links.pop();
-    p.getUniforms();p.getAttributes();reflected.add(p);
-  }
-  if(job.links.length){note.textContent='准备光照';return 1;}
+  const pending=advance(r,job,deadline);
+  if(pending){note.textContent=pending;return 1;}
   ready = section(); job = null;
   return -1;
 }

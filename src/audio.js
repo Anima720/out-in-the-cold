@@ -439,6 +439,11 @@ export async function loadMusic(map) {
   if (n && M.mode && M.mode !== 'off') { const m = M.mode; M.mode = ''; musicMode(m); }
   return n;
 }
+const CUE_LEAD=.03;
+export function epilogueTime(){
+  if(A.ctx?.state!=='running'||A.creditsStart==null||!A.musicReady||!A.cues?.END_CREDITS)return null;
+  return A.ctx.currentTime-A.creditsStart-CUE_LEAD;
+}
 export function seekEpilogue(offset){
   if(!A.on||!A.ctx)return;
   A.creditsStart=A.ctx.currentTime-offset;
@@ -446,8 +451,10 @@ export function seekEpilogue(offset){
   if(offset>=A.cues.END_CREDITS.duration){musicMode('off');return;}
   playCue('END_CREDITS',true,offset);
 }
-function playCue(id, fast, offset=0) {
-  if (!offset && cue && cue.id === id && !cue.ended) return;
+function playCue(id, fast, offset) {
+  // An explicit seek to zero must also restart a cue that ran ahead.
+  if (offset===undefined && cue && cue.id === id && !cue.ended) return;
+  offset ??= 0;
   const ctx = A.ctx, t = ctx.currentTime;
   if (cue) {
     const c=cue;
@@ -458,7 +465,7 @@ function playCue(id, fast, offset=0) {
   const buf = id && A.cues[id]; if (!buf) return;
   const g = gain(0, A.musicCue); g.gain.setTargetAtTime(1, t, ONCE.has(id) ? 0.2 : 0.5);
   const once = ONCE.has(id), srcs = [];
-  let next = t + 0.03;
+  let next = t + CUE_LEAD;
   const sched = () => {
     while (next < ctx.currentTime + 1.2) {
       const s = ctx.createBufferSource(); s.buffer = buf; s.connect(g); s.start(next,offset); srcs.push(s);
