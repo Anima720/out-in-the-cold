@@ -1,165 +1,278 @@
-// Clothes and face protection for the night crew. All lengths use the avatar bind
-// space (metres, +Z forward). These two workers share motion, not army equipment.
-import { THREE, clamp } from './core.js';
+// Night-shift rescue workers. All pieces are drafted around their bind-pose
+// joints in metres and joined in one weighted mesh per person.
+import { THREE, V3, lerp, smooth } from './core.js';
+import { KitBuilder, rings, cord, badge, sew } from './kit.js';
 
-export function workLayer(model) {
-  if (model.work) return model.work;
-  const g=model.g.clone(),p=g.attributes.position, bi=g.attributes.skinIndex,wt=g.attributes.skinWeight;
-  // Pull the vest and helmet *on this copy* under the coat and hood. Keep the
-  // original limb weights, elbows, mitts, knees and boots, including their UVs.
-  for(let i=0;i<p.count;i++){
-    let head=0,core=0;
-    for(let k=0;k<4;k++){
-      const j=bi.getComponent(i,k),w=wt.getComponent(i,k);
-      if(j===5) head+=w;
-      if(j<=4)core+=w;
+const TAU = Math.PI * 2, H = Math.PI / 2;
+const { cos, sin, exp } = Math;
+const charcoal = 0x24282a, tape = 0xc0ccb6, nickel = 0x888276;
+const dye = [
+  { shell: 0x29677a, shade: 0x174451, lining: 0x28343c, hat: 0x977144, trim: 0x839290 },
+  { shell: 0xc55727, shade: 0x8f3922, lining: 0x51322b, hat: 0xc47336, trim: 0xebc17e },
+];
+
+// Interpolate the width, depth and centre of the section at an arbitrary height.
+function sample(rows, t) {
+  let i = 1;
+  while (i < rows.length - 1 && t > rows[i][0]) i++;
+  const a = rows[i - 1], b = rows[i], f = (t - a[0]) / (b[0] - a[0]);
+  return [lerp(a[1], b[1], f), lerp(a[2] || 0, b[2] || 0, f), lerp(a[3] || 0, b[3] || 0, f)];
+}
+function columns(lo, hi, step) {
+  const a = [];
+  for (let v = lo; v < hi - .001; v += step) a.push(v);
+  return [...a, hi];
+}
+
+function coat(b, c, operator) {
+  const outline = [
+    [.759, .185, .138], [.767, .215, .153], [.789, .224, .166], [.806, .218, .163],
+    [.884, .212, .158], [.96, .2, .152], [1.017, .197, .146], [1.055, .187, .139],
+    [1.105, .188, .141], [1.147, .201, .15], [1.2, .201, .152], [1.314, .218, .166],
+    [1.394, .224, .155, -.004], [1.442, .223, .134, -.014], [1.479, .207, .121, -.016],
+    [1.509, .157, .111, -.015], [1.53, .1, .083, -.014],
+  ];
+  const point = (y, a, offset = 0) => {
+    const [width, depth, centre] = sample(outline, y);
+    const side = sin(a), front = cos(a);
+    const pinch = sin(5 * a + y * 4) + .5 * sin(8 * a - y * 8) + .4 * cos(13 * a + 2);
+    const ridge = sin(46 * y + 1.17 * sin(3 * a + 8 * y) - 1.5 * side + .47 * cos(9 * a - 3 * y));
+    const crease = exp(-10 * (ridge + .82) ** 2);
+    const wave = .0026 * pinch + (.0041 * ridge - .0033 * crease) * (.42 + .48 * Math.abs(side));
+    const t = smooth((y - .78) / .08) * (1 - smooth((y - 1.45) / .06));
+    const r = (wave + .0034 * sin(83 * y + 6 * a) * side) * t + offset;
+    const ao = (.96 + .054 * ridge - .127 * crease + .039 * pinch) * (.72 + .28 * smooth((y - .76) / .042));
+    return [(width + r) * side, y, (depth + r) * front + centre, ao];
+  };
+  rings(b, 'coat', 30, [.759, .767, .779, ...columns(.789, 1.53, .017)], c.shell, (y, a) => point(y, a));
+  const band = (lo, hi, key, color, d) =>
+    rings(b, key, 32, columns(lo, hi, .012), color, (y, a) => point(y, a, d));
+  // The yoke, belt and high-visibility bands follow the same wrinkles as the shell.
+  band(.769, .8, 'coat', c.lining, .003);
+  band(1.425, 1.524, 'coat', c.shade, .004);
+  band(1.019, 1.079, 'coat', c.lining, .006);
+  band(1.026, 1.071, 'coat', charcoal, .009);
+  band(1.09, 1.137, 'coat', c.shade, .004);
+  band(1.097, 1.13, 'coat:tape', tape, .006);
+  const buckle = (x, y, z, width, height) => {
+    b.boxC(x, y, z, width, height, .014, 'coat:steel', nickel);
+    b.boxC(x, y, z + .008, width - .011, height - .01, .006, 'coat:rubber', charcoal);
+    b.boxC(x, y, z + .011, .015, height - .008, .007, 'coat:steel', nickel);
+  };
+  buckle(0, 1.047, .157, .076, .051);
+  // Stitched webbing. The height and angle of each row are sampled from the
+  // shell so the tape and fabric are deformed by exactly the same spine bones.
+  const strip = (angle, half, y0, y1, color, offset, key = 'coat') => {
+    rings(b, key, 3, columns(y0, y1, .023), color, (y, a) => {
+      const s = a / Math.PI - 1, u = typeof angle === 'function' ? angle(y) : angle;
+      const q = point(y, u + half * s, offset);
+      q[3] *= Math.abs(s) === 1 ? .73 : 1;
+      return q;
+    });
+  };
+  for (const s of [-1, 1]) {
+    for (const rear of [0, Math.PI]) {
+      const path = y => rear + s * (.59 + .093 * smooth((y - 1.32) / .15));
+      strip(path, .11, 1.14, 1.5, c.lining, .006);
+      strip(path, .078, 1.122, 1.503, tape, .009, 'coat:tape');
     }
-    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
-    if(head>.22||y>1.567){
-      p.setXYZ(i,x*.64,1.662+(y-1.662)*.63,z*.41);
-    }else if(core>.18&&y>.82){
-      const f=clamp(core*2,0,1);
-      p.setXYZ(i,x*(1-.23*f),y,z*(1-.48*f));
+    // Bellows pockets angle around the wearer's hips.
+    const x = .105 * s, yaw = .46 * s;
+    b.boxC(x, .907, .138, .127, .153, .043, 'coat', c.shade, -.035, yaw, .03 * s, .01);
+    b.boxC(x + s * .011, .947, .158, .131, .059, .018, 'coat', c.lining, .07, yaw, .03 * s, .004);
+    b.boxC(x + s * .013, .951, .163, .126, .049, .016, 'coat', c.shell, .07, yaw, .03 * s, .003);
+    b.cyl(x + .017 * s, .945, .172, .007, .007, .003, 'coat:steel', nickel, H, 0, -yaw, 10);
+    b.boxC(s * .144, 1.05, .103, .047, .071, .023, 'coat', c.shade, 0, s * .82);
+    b.boxC(s * .17, 1.047, .082, .042, .067, .042, 'coat:rubber', charcoal, 0, s * 1.03);
+  }
+  strip(0, .076, .795, 1.49, c.shade, .005);
+  strip(0, .035, .797, 1.49, charcoal, .009);
+  for (let i = 0; i < 29; i++) {
+    const y = .826 + i * .021, [x, , z] = point(y, 0, .012);
+    if (y > 1.017 && y < 1.081) continue;
+    b.boxC(x, y, z, .008, .005, .003, 'coat:steel', 0x87755b);
+  }
+  b.boxC(0, 1.375, .174, .017, .026, .009, 'coat:steel', nickel, .2);
+  b.boxC(.005, 1.348, .181, .012, .043, .006, 'coat', charcoal, 0, 0, .21);
+  const z = operator ? .174 : .178;
+  b.boxC(-.072, 1.341, z, .129, .046, .015, 'coat', charcoal, 0, -.29, 0, .003);
+  badge(b, 'coat', operator ? 0 : 1, -.075, 1.341, z + .0099, .121, -.29);
+  if (operator) {
+    // Shoulder microphone, coiled lead to the radio on her belt.
+    b.boxC(.113, 1.356, .16, .068, .093, .038, 'coat:rubber', charcoal, .15, .47, -.13, .007);
+    for (let i = 0; i < 5; i++) b.boxC(.121, 1.329 + .009 * i, .177 + i * .001, .045, .004, .004, 'coat:steel', 0x655e54, 0, .47, -.13);
+    b.cyl(.122, 1.384, .185, .004, .004, .003, 'coat:tape', 0x94ce88, H, 0, -.47);
+    b.boxC(.189, 1.025, .088, .073, .136, .054, 'coat:rubber', charcoal, .06, 1.18, 0, .01);
+    const wire = [];
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40;
+      wire.push([.117 + t * .081 + .005 * sin(t * 88), 1.309 - .226 * t,
+        .17 - .069 * t + .031 * sin(t * Math.PI) + .004 * cos(t * 88)]);
+    }
+    cord(b, 'coat:rubber', wire, .0033, 0x242426, 54, 4);
+  } else {
+    // The substitute carries a folded wrench in a belt sleeve.
+    b.boxC(.144, 1.007, .139, .078, .137, .047, 'coat', 0x413e33, .04, .66, 0, .01);
+    b.boxC(.143, 1.11, .137, .022, .158, .015, 'coat:steel', nickel, -.08, .66, .14);
+    b.boxC(.135, 1.18, .128, .051, .028, .022, 'coat:steel', nickel, -.08, .66, .14);
+    b.boxC(.15, 1.203, .119, .019, .04, .02, 'coat:steel', nickel, -.08, .66, .14);
+  }
+}
+
+function sleeves(b, c, model, s) {
+  const left = s === 1, key = left ? 'sleeveL' : 'sleeveR';
+  const A = model.jb[left ? 3 : 4], E = model.jb[left ? 5 : 6], W = model.jb[left ? 7 : 8];
+  const upper = E.clone().sub(A), elbow = upper.length(), lower = W.clone().sub(E);
+  const end = elbow + lower.length();
+  upper.normalize(); lower.normalize();
+  const dir = V3(), f = V3(), r = V3(), pos = V3();
+  const profile = [[-.085, .037], [-.066, .071], [-.029, .094], [.004, .099], [.068, .092],
+    [.13, .084], [.202, .077], [.258, .075], [.285, .071], [.316, .073], [.372, .071], [.445, .065],
+    [end - .065, .063], [end - .04, .058], [end - .032, .05], [end + .013, .046], [end + .022, .037]];
+  const arm = (d, a, offset = 0) => {
+    const [rad] = sample(profile, d);
+    const t = smooth((d - elbow + .07) / .14);
+    dir.copy(upper).lerp(lower, t).normalize();
+    f.set(0, 0, 1).projectOnPlane(dir).normalize(); r.crossVectors(dir, f);
+    const u = a + s * d * 2;
+    const fold = sin(91 * d + 1.56 * sin(u + d * 13) + .87 * cos(3 * u - d * 4));
+    const bunch = .34 + .5 * exp(-((d - elbow) ** 2) * 121) + .39 * smooth((d - .396) / .12);
+    const ease = 1 - smooth((d - (end - .076)) / .047);
+    const roll = bunch * (.0039 * fold - .0043 * exp(-8 * (fold + .83) ** 2)) + .0019 * sin(8 * u + 12 * d);
+    const radius = rad + offset + roll * ease;
+    pos.copy(E).addScaledVector(d < elbow ? upper : lower, d - elbow);
+    pos.addScaledVector(r, sin(a) * radius).addScaledVector(f, cos(a) * radius * .94);
+    return [pos.x, pos.y, pos.z, .93 + 23 * roll * ease, d];
+  };
+  const section = (lo, hi, material, color, offset) =>
+    rings(b, key + material, 18, columns(lo, hi, .012), color, (d, a) => arm(d, a, offset));
+  section(-.084, end + .018, '', c.shell, 0);
+  section(.11, .173, '', c.shade, .0025);
+  section(.119, .162, ':tape', tape, .0045);
+  section(end - .107, end - .038, '', c.shade, .003);
+  section(end - .087, end - .06, ':tape', tape, .005);
+  section(end - .038, end + .022, '', charcoal, .002);
+  section(end - .024, end + .008, ':rubber', 0x45403a, .005);
+  rings(b, key, 18, [[.022,.002], [.023,-.003], [.018,-.018]], charcoal,
+    ([d, r], a) => arm(end + d, a, r));
+  b.sphere(W.x, W.y, W.z, .042, key, 0x3a322c, 1.04, 1.1, 1, 12);
+  const shin = left ? 'lk' : 'rk';
+  const gaiter = (y, a, d) => {
+    const r = .077 + .1 * (y - .13) + .002 * sin(a * 5 + y * 34) + d;
+    return [s * .114 + r * sin(a), y, -.013 + .077 * (y - .11) + r * cos(a) * 1.14];
+  };
+  rings(b, shin, 18, [.123, .147, .177, .21, .247, .274, .299], c.lining, (y, a) => gaiter(y, a, 0));
+  rings(b, shin + ':tape', 18, [.245, .274], tape, (y, a) => gaiter(y, a, .003));
+}
+
+function hood(b, c) {
+  // A low scarf under the jaw, and a heavier folded hood bunched at the back.
+  for (let i = 0; i < 2; i++) {
+    const rows = i ? [[1.425,.16,.148], [1.461,.184,.162], [1.483,.181,.166], [1.501,.169,.146], [1.532,.157,.131], [1.541,.145,.118], [1.516,.107,.092]]
+      : [[1.457,.115,.11], [1.49,.128,.119], [1.506,.123,.127], [1.524,.13,.132], [1.534,.124,.132], [1.552,.124,.13], [1.57,.108,.121], [1.559,.082,.085]];
+    rings(b, 'neck', 32, rows, i ? c.shade : c.lining, ([y, w, d], a, j) => {
+      const f = cos(a), q = sin(a * 3 + .36 * j) + .5 * sin(a * 7 - .4 * j);
+      const dy = i ? -.041 * f + .025 : -.012 * f;
+      return [(w + .005 * q) * sin(a), y + dy + .007 * q, (d + .005 * q) * f - (i ? .055 : -.012),
+        (j === 2 || j === 5 ? .72 : 1) + q * .095];
+    });
+  }
+}
+
+function hair(b, operator) {
+  const dark = operator ? 0x40261d : 0x241e1b, strand = operator ? 0x76402b : 0x352b24;
+  // Open at the forehead. The sides narrow behind the jaw and ear defenders.
+  rings(b, 'head:hair', 36, [[1.563,.077,.075],[1.592,.092,.097],[1.666,.094,.111],
+    [1.713,.095,.119],[1.754,.091,.118],[1.813,.04,.04]], dark, ([y, w, d], a) => {
+    const t = .89 + a * (1 - 1.78 / TAU), wiggle = sin(34 * t + y * 19);
+    return [(w + .0016 * wiggle) * sin(t), y, d * cos(t) + .005, .91 + .17 * wiggle];
+  });
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < (operator ? 9 : 4); i++) {
+      const d = i * .0025, w = i % 3 === 0 ? .006 : .0014;
+      const lock = new THREE.CatmullRomCurve3([
+        V3(s * (.032 + d), 1.758, .107), V3(s * (.057 + d), 1.725, .102 - d * .35),
+        V3(s * (.07 + d), 1.684, .072 + .006 * sin(i)), V3(s * (.065 + d), 1.642, .079 - d),
+        V3(s * (.06 + .014 * sin(i)), operator ? 1.58 - .021 * cos(i) : 1.633, operator ? .087 : .048),
+      ]);
+      const pts = lock.getPoints(11);
+      rings(b, 'head:hair', 5, pts, i % 2 ? dark : strand, (p, a, j) => {
+        const t = j / 11, r = w * (1.07 - .98 * t ** 2);
+        return [p.x + sin(a) * r, p.y, p.z + cos(a) * r, .92 + .26 * cos(a), t];
+      });
     }
   }
-  model.work=g;
+  if (!operator) return;
+  // A short tucked braid, with its ends inside the collar.
+  for (let i = 0; i < 3; i++) {
+    const path = [];
+    for (let j = 0; j <= 21; j++) {
+      const f = j / 21, a = f * TAU * 2.2 + i * TAU / 3;
+      path.push([.027 + .012 * cos(a), 1.65 - .155 * f, -.097 - .073 * f + .01 * sin(a)]);
+    }
+    cord(b, 'head:hair', path, .011, i === 1 ? strand : dark, 26, 6);
+  }
+}
+
+function helmet(b, c, operator) {
+  // Rolled rim, sloping peak and raised ribs on a pressed hard hat.
+  const profile = [[1.724,.102,.126],[1.72,.112,.132],[1.724,.118,.144],[1.729,.117,.143],
+    [1.733,.111,.137],[1.755,.11,.133],[1.78,.107,.129],[1.806,.096,.114],
+    [1.827,.076,.096],[1.841,.049,.066],[1.847,.012,.017],[1.848,.0002,.0002]];
+  const shell = ([y,w,d], a, j) => {
+    const f = cos(a), t = j <= 4 ? smooth((f - .48) / .52) : 0;
+    return [w * sin(a), y + .006 * f - .003 * t, .006 + d * f + .026 * t, j < 2 ? .43 : 1];
+  };
+  rings(b, 'head:steel', 40, profile, c.hat, shell);
+  for (const x of [-.041, 0, .041]) {
+    const pts = [];
+    for (let i = 0; i <= 19; i++) {
+      const a = -.94 + i * .1;
+      const k = x ? .92 : 1;
+      pts.push([x, 1.743 + .106 * k * cos(a), .004 + .134 * k * sin(a)]);
+    }
+    cord(b, 'head:steel', pts, .0056, c.hat, 19, 6);
+  }
+  rings(b, 'head', 36, [1.737, 1.742, 1.757, 1.762], charcoal, (y,a) =>
+    [.113 * sin(a), y + .006 * cos(a), .006 + .139 * cos(a)]);
+  for (const s of [-1, 1]) {
+    for (let j = 0; j < 3; j++) {
+      const a = s * (.66 + j * .49);
+      b.boxC(.114 * sin(a), 1.749 + .006 * cos(a), .006 + .14 * cos(a), .045, .012, .005,
+        'head:tape', c.trim, 0, a);
+    }
+    // Headset on the operator. The mechanic has a torn grey knit liner.
+    b.sphere(.092 * s, 1.659, .012, .054, 'head', charcoal, .37, .96, .78, 13);
+    if (operator) {
+      b.sphere(.107 * s, 1.656, .011, .047, 'head:rubber', 0x4e4840, .4, 1, .84, 14);
+      b.cyl(.122 * s, 1.656, .012, .021, .022, .009, 'head:steel', 0x302f2d, 0, 0, H, 14);
+      b.boxC(.11 * s, 1.704, .015, .009, .07, .023, 'head:steel', 0x69655c, 0, 0, -.13 * s);
+    }
+    cord(b, 'head', [[s * .095, 1.721, .078], [s * .083, 1.674, .064],
+      [s * .066, 1.608, .077], [s * .036, 1.567, .077], [0,1.557,.074]], .0053, charcoal, 15, 5);
+  }
+  if (operator) {
+    cord(b, 'head:rubber', [[.121,1.669,.018],[.113,1.641,.083],[.082,1.607,.127],[.041,1.612,.147]], .0038, charcoal, 19);
+    b.sphere(.037,1.612,.147,.0098,'head:rubber',charcoal,1.51,.94,.96,10);
+  }
+  const h = 1.763, scale = operator ? .72 : .94;
+  b.boxC(0, h, .141, .079 * scale, .064 * scale, .034, 'head:rubber', charcoal, -.068, 0, 0, .008);
+  for (const [z,r,length,finish,color] of [[.16,.032,.029,'rubber',charcoal],[.174,.033,.006,'steel',nickel],
+    [.178,.029,.004,'rubber',charcoal],[.181,.024,.003,'steel',0xb4a387],[.183,.021,.003,operator?'lamp':'rubber',operator?0xffcd7e:0x78837c]])
+    b.cyl(0,h,z,r * scale,r * scale,length,'head:'+finish,color,H,0,0,20);
+  for (let i = 0; i < 8; i++) {
+    const a = TAU * i / 8;
+    b.cyl(.029 * scale * cos(a), h + .029 * scale * sin(a), .178, .0015, .0015, .005, 'head:steel', 0x60584e, H, 0, 0, 6);
+  }
+}
+
+const cache = new Map();
+export function rescueGear(model, operator) {
+  if (cache.has(operator)) return cache.get(operator);
+  const b = new KitBuilder(), c = dye[+operator];
+  coat(b, c, operator); hood(b, c);
+  for (const s of [-1, 1]) sleeves(b, c, model, s);
+  hair(b, operator); helmet(b, c, operator);
+  const g = sew(b, model); cache.set(operator, g);
   return g;
-}
-
-// Smooth cloth rings with small compression folds. The y columns include zipper,
-// waist band and seams so the extra skin follows the waist bending at the hip.
-function loft(b,k,sections,tint,wrinkle=.003) {
-  const points=[],uv=[],idx=[],cs=[],count=32, base=new THREE.Color(tint);
-  for(let i=0;i<sections.length;i++){
-    const [y,width,d,z=0,shade=1]=sections[i];
-    for(let j=0;j<=count;j++) {
-      const a=j/count*Math.PI*2, c=Math.cos(a),s=Math.sin(a);
-      const t=Math.sin(a*5+i*.47)*.71+Math.sin(a*9-i*.41)*.29;
-      const r=1+t*wrinkle*5;
-      points.push(width*s*r,y+t*wrinkle,d*c*r+z);
-      uv.push(j/count*.715,y*.75);
-      const tone=shade*(1+t*.054);
-      cs.push(base.r*tone,base.g*tone,base.b*tone);
-      if(i&&j) {
-        const v=points.length/3-1;
-        idx.push(v-count-2,v-count-1,v,v-count-2,v,v-1);
-      }
-    }
-  }
-  const g=new THREE.BufferGeometry();
-  for(const [a,v,n] of [['position',points,3],['color',cs,3],['uv',uv,2]])g.setAttribute(a,new THREE.Float32BufferAttribute(v,n));
-  g.setIndex(idx);g.computeVertexNormals();
-  // Weld the lighting normal either side of the longitudinal seam.
-  const norm=g.attributes.normal;
-  for(let i=0;i<sections.length;i++){
-    const a=i*(count+1),d=a+count;
-    const v=new THREE.Vector3().fromBufferAttribute(norm,a).add(new THREE.Vector3().fromBufferAttribute(norm,d)).normalize();
-    for(const index of [a,d])norm.setXYZ(index,v.x,v.y,v.z);
-  }
-  b.add(g,k,'keep',null,0);
-}
-function visor(b,dark) {
-  // Curved ski lens. An artificial horizon in the glass reads even in the shade.
-  const p=[],colors=[],indices=[];
-  for(let i=0;i<=6;i++)for(let j=0;j<=24;j++){
-    const a=(j-12)/12, v=i/6-.5;
-    const x=a*.103, y=1.675+v*.061*(1-.29*a*a)+.018*Math.pow(1-Math.abs(a),7)*(.5-v);
-    const z=.154-.067*a*a-.016*v*v;
-    p.push(x,y,z);
-    const c=new THREE.Color((dark?[0x26424d,0x313c40,0x172e36,0x233838,0x739796,0x495d64,0x213844]:
-      [0x382c24,0x483732,0x281e18,0x6a4332,0xcf9753,0x8e673e,0x543f2d])[i]);
-    const f=.84+.4*Math.pow(Math.sin(7*a),6);
-    colors.push(c.r*f,c.g*f,c.b*f);
-    const n=p.length/3-1;
-    if(i&&j)indices.push(n-26,n-25,n,n-26,n,n-1);
-  }
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
-  g.setIndex(indices);g.computeVertexNormals();
-  b.add(g,'h','keep',null,1);
-  const path=(pts,r,color)=>b.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(v=>new THREE.Vector3(...v))),24,r,5,false),'h',color);
-  for(const i of [0,6]){
-    const points=[];
-    for(let j=0;j<=24;j++)points.push(p.slice((i*25+j)*3,(i*25+j)*3+3));
-    path(points,.0058,0x232328);
-  }
-  for(const k of [-1,1]){
-    b.boxC(.106*k,1.677,.082,.014,.062,.023,'h',0x242322,0,.57*k);
-    b.sphere(.106*k,1.661,.018,.054,'h',0x26262a,.42,1,.89,12);
-    b.sphere(.123*k,1.661,.018,.04,'h',0x484139,.34,1,.97,12);
-    b.cyl(.135*k,1.661,.018,.018,.018,.009,'h',0x1a1d21,0,0,Math.PI/2,12);
-  }
-}
-
-export function rescueGear(b,orange) {
-  const shell=orange?0xc85322:0x2b656e, lining=orange?0x693627:0x213642;
-  const tape=0xc1c8af, charcoal=0x28282a;
-  const H=Math.PI/2, helmet=orange?0xefad38:0xa3391c;
-  // Quilted jacket, constricted waist, padded shoulders and turned collar.
-  loft(b,'coat',[
-    [.806,.195,.147,0,.4],[.817,.217,.166,0,.76],[.852,.219,.17,0,1],
-    [.91,.212,.158,0,.76],[.962,.206,.164,0,1],[1.02,.198,.144,0,.81],
-    [1.074,.188,.139,0,.56],[1.119,.199,.153,0,.9],[1.165,.196,.15,0,.75],
-    [1.205,.195,.153,0,1],[1.319,.213,.17,0,.97],[1.388,.215,.166,-.01,.95],
-    [1.441,.201,.143,-.009,.8],[1.49,.17,.136,-.01,.94],[1.511,.087,.116,-.01,.55]
-  ],shell,.006);
-  loft(b,'coat',[[1.041,.198,.15],[1.049,.202,.152],[1.091,.201,.151],[1.099,.196,.149]],charcoal,.001);
-  loft(b,'coat',[[1.093,.206,.16],[1.123,.208,.164]],tape,.001);
-  loft(b,'coat',[[.821,.223,.174],[.837,.224,.174]],lining,.002);
-  b.boxC(0,1.068,.16,.077,.043,.021,'coat',0x585754);
-  b.boxC(0,1.068,.172,.049,.027,.006,'coat',0x292927);
-  for(const a of [-1,1]){
-    const x=a*.103;
-    // Tape curves over the shoulder and returns down the back.
-    for(const sign of [-1,1]){
-      const path=[[1.093,.098,.144],[1.22,.1,.14],[1.326,.105,.155],[1.38,.116,.146],
-        [1.43,.121,.126],[1.468,.123,.109],[1.498,.119,.074],[1.515,.113,.01]];
-      for(let i=1;i<path.length;i++){
-        const [y0,x0,z0]=path[i-1],[y1,x1,z1]=path[i];
-        const angle=Math.atan2(sign*(z1-z0),y1-y0),len=Math.hypot(y1-y0,z1-z0);
-        for(const offset of [0,.006]){
-          b.boxC(a*(x0+x1)/2,(y0+y1)/2,sign*((z0+z1)/2+offset)-.005,.029-offset,len+.006,.008,'coat',
-            offset?tape:lining,angle,0,-a*Math.atan2(x1-x0,len),.0014);
-        }
-      }
-    }
-    b.boxC(x,.931,.147,.122,.148,.046,'coat',lining,-.023,a*.38,0,.011);
-    b.boxC(x,.979,.17,.127,.051,.017,'coat',shell,.11,a*.38,0,.004);
-    b.sphere(x,.973,.182,.008,'coat',0x6c6661,1,1,.5,7);
-    b.boxC(a*.149,1.072,.109,.055,.073,.042,'coat',0x353439,0,a*.67);
-    b.boxC(a*.147,1.084,.133,.042,.019,.02,'coat',0x77726b,0,a*.67);
-    const k=a===1?'lu':'ru',arm=a*.324;
-    b.cyl(arm,1.321,-.023,.085,.077,.067,k,lining,0,0,a*.81,18);
-    b.cyl(arm,1.321,-.023,.086,.079,.029,k,tape,0,0,a*.81,18);
-    const f=a===1?'lf':'rf';
-    for(const d of [-.009,.029])b.cyl(a*(.549+d),1.088-d,.058+.5*d,.062,.061,.024,f,d<0?shell:charcoal,-.46,0,a*.74,16);
-    b.cyl(a*.115,.345,.006,.087,.082,.03,a===1?'lk':'rk',tape,.085,0,0,16);
-  }
-  b.boxC(0,1.261,.161,.018,.294,.014,'coat',charcoal);
-  for(let j=0;j<11;j++)b.boxC(0,1.145+j*.024,.17,.007,.004,.003,'coat',0xa49b85);
-  b.boxC(-.045,1.354,.173,.061,.078,.013,'coat',charcoal);
-  // 17 for Anya. A missing number on the substitute's blank tag.
-  if(orange){
-    for(const [x,y,w,h] of [[-.059,1.356,.007,.047],[-.063,1.377,.012,.006],[-.035,1.377,.02,.006],[-.035,1.354,.006,.045]])
-      b.boxC(x,y,.181,w,h,.003,'coat',0xd4d7bd,0,0,x===-.035&&w<.01?-.29:0);
-  }else b.boxC(-.045,1.355,.182,.037,.009,.002,'coat',0xcecbac);
-  // Protective hood and scarf. The folds taper into a balaclava below the goggles.
-  loft(b,'n',[[1.411,.15,.133,0,.65],[1.471,.166,.156],[1.501,.157,.153],[1.535,.149,.151],[1.552,.126,.135]],lining,.006);
-  b.sphere(0,1.667,.011,.115,'h',0x2a2926,.94,1.24,1.11,22);
-  loft(b,'h',[[1.52,.116,.115,.026,.55],[1.548,.13,.133,.025],[1.57,.112,.122,.023,.62],
-    [1.604,.111,.114,.029],[1.615,.102,.107,.033,.64],[1.641,.104,.111,.032],[1.654,.089,.114,.03,.76]],orange?0x63342b:0x424a50,.006);
-  visor(b,orange);
-  b.add(new THREE.SphereGeometry(.125,28,14,0,Math.PI*2,0,Math.PI*.505),'h',helmet,
-    new THREE.Matrix4().makeScale(1,1.06,1.18).setPosition(0,1.728,.008));
-  for(const [y,r,h,c] of [[1.737,.128,.025,0x292a2d],[1.716,.134,.012,helmet],[1.71,.136,.006,lining]])
-    b.add(new THREE.CylinderGeometry(r,r+.003,h,28),'h',c,new THREE.Matrix4().makeScale(1,1,1.22).setPosition(0,y,.008));
-  for(const dx of [-.052,0,.052])b.sphere(dx,1.845-Math.abs(dx)*.22,.017,.016,'h',helmet,.71,1,4.65,14);
-  for(const a of [-1,1]){
-    b.boxC(.09*a,1.737,.117,.041,.014,.01,'h',tape,0,a*.84);
-    b.cyl(.117*a,1.731,.082,.008,.008,.021,'h',0x807e72,0,0,H,8);
-  }
-  for(const [z,r,len,c] of [[.157,.036,.051,charcoal],[.18,.037,.009,0x656155],[.187,.029,.007,0x242421],[.192,.026,.003,0xccb786]])
-    b.cyl(0,1.754,z,r,r,len,'h',c,H,0,0,22);
-  b.sphere(0,1.754,.194,.019,'h',0xfff2c7,1,1,.33,14);
 }

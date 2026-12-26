@@ -1,6 +1,7 @@
 """Optional dispatches, once-only rewards, reload and actual finale send. Uses controlled positions and god mode."""
 from qa_browser import game, frame
 from runtime import SHOTS
+from test_north import HELPERS
 
 def main():
     with game(params='q=low&god=1') as (pg,ev):
@@ -79,5 +80,14 @@ def main():
         assert pg.locator('[data-panel=log] .reply').is_visible()
         snap('journal')
         print('PASS manual transmission, cinematic handoff, rescue reply and score')
+        # The same saved report must shorten the actual triangulation task.
+        pg.reload()
+        pg.wait_for_function('window.__ready')
+        ev("__begin(8,'ridge2');__sim(.15)")
+        ev(HELPERS)
+        assert ev("__G.north.guided && __G.north.phase==='surveyA'")
+        ev("walkTo(0,-4);walkTo(1.83,-8.25);walkTo(7.3,-19);walkTo(8.8,-25.52);scanTo('KeyD',52.5)")
+        assert ev("__G.north.phase==='mast'&&localStorage.tiema_northStep==='mast2'")
+        print('PASS verified main story transmission bypasses second bearing after reload')
 if __name__=='__main__':
     main()

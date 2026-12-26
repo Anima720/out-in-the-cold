@@ -682,7 +682,7 @@ export function updateWorld(dt) {
   W.sky.position.copy(cam.position);
   W.sky.material.uniforms.uT.value += dt;
   const fogK = clamp((W.fogDensity - 0.003) / 0.009, 0, 1);
-  W.sky.material.uniforms.uNight.value = G.lvl===8?1:0;
+  W.sky.material.uniforms.uNight.value = G.north?.night ?? 0;
   W.sky.material.uniforms.uPolar.value = G.state === 'cine' || G.state === 'end' ? 0 : G.lvl === 3 ? .94 : G.lvl === 5 ? .55 : .32;
   W.sky.material.uniforms.uFog.value = 0.55 + fogK * 0.45;
   if (W.mtn) { W.mtn.position.set(cam.position.x, 0, cam.position.z); W.mtn.material.uniforms.vis.value = 0.86 - fogK * 0.33; }

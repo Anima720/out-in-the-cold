@@ -344,7 +344,12 @@ G.onBridgeHit = () => bridgeHit();
 G.onMount = () => { if (D.phase === 'gunready' || D.phase === 'clear') { HUD.setPrompt(null); enterTurret(false); } };
 G.onHindHurt = () => {};
 G.onPlayerShot = () => { G.lastShotT = G.t; };
-G.onPlayerDeath = () => { afterReal(2.2, () => fail('你阵亡了。', '提示：躲到掩体后面，等画面边缘的红色褪去再出来。')); musicMode('silence'); };
+G.onPlayerDeath = () => {
+  afterReal(2.2,()=>G.north?
+    fail('救援中断',G.north.zone==='pump'?'等蒸汽消散再穿行，贴墙绕开排气口。':'沿着亮灯的路标前进。'):
+    fail('你阵亡了。', '提示：躲到掩体后面，等画面边缘的红色褪去再出来。'));
+  musicMode('silence');
+};
 G.onNearBlast = (d) => { muffle(500, 0.05); play('ring', { vol: 0.35 * (1 - d / 6), noSlow: true, rev: 0 }); afterReal(1.6, () => { if (!D.slow) muffle(20000, 0.6); }); };
 
 // a line from the long history of war on every failure screen (all public-domain sources; Chinese renderings our own)

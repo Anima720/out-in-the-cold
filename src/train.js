@@ -478,13 +478,18 @@ export function buildPassingTrain() {
     buildTrain(true);
     for (const c of T.cars)group.add(c.group);
     group.add(T.wheels);
-    const wheels=T.wheels,axles=T.wheelInfo;
+    const wheels=T.wheels,axles=T.wheelInfo,cars=T.cars;
+    const frames=cars.map(()=>new THREE.Matrix4());
     const m=new THREE.Matrix4(),q=new THREE.Quaternion(),scale=new THREE.Vector3(1,1,1);
     const pos=new THREE.Vector3(),x=new THREE.Vector3(1,0,0);
     const roll=d=>{
       q.setFromAxisAngle(x,-d/.44);let j=0;
+      for(const c of cars){
+        c.group.updateMatrix();c.inner.updateMatrix();
+        frames[c.idx].multiplyMatrices(c.group.matrix,c.inner.matrix);
+      }
       for(const a of axles)for(const sx of [-.76,.76]){
-        pos.set(sx,a.pos.y,a.pos.z);wheels.setMatrixAt(j++,m.compose(pos,q,scale));
+        pos.set(sx,a.pos.y,a.pos.z);wheels.setMatrixAt(j++,m.compose(pos,q,scale).premultiply(frames[a.car]));
       }
       wheels.instanceMatrix.needsUpdate=true;
     };

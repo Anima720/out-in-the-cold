@@ -20,7 +20,7 @@ function banner(show) {
     document.body.append(badge);
   }
   badge.hidden = !show;
-  if (show) badge.querySelector('b').textContent = labels[G.lvl] || '行动准备';
+  if (show) badge.querySelector('b').textContent = G.north?.location || labels[G.lvl] || '行动准备';
 }
 
 function launch(r, vm, key) {
@@ -77,16 +77,17 @@ export function invalidateStage() {
   if (badge) badge.hidden = true;
 }
 
+const section=()=>G.north?'north-'+G.north.zone:G.lvl;
 export function needsStage() {
-  return (G.state === 'play' || G.state === 'cine') && ready !== G.lvl;
+  return (G.state === 'play' || G.state === 'cine') && ready !== section();
 }
 
 // 1 holds the loading display. -1 draws the first fully prepared frame with dt=0.
 export function stage(vm) {
   if (!needsStage()) return 0;
   if (G.paused) { if (badge) badge.hidden = true; return 1; }
-  if (!job || job.key !== G.lvl) {
-    job = {key:G.lvl};
+  if (!job || job.key !== section()) {
+    job = {key:section()};
     banner(true);
     note.textContent = '准备场景';
     return 1;
@@ -95,7 +96,7 @@ export function stage(vm) {
   const r=G.renderer;
   if (!job.programs) {
     note.textContent = '准备光照';
-    job = launch(r, vm, G.lvl);
+    job = launch(r, vm, section());
   }
   const deadline = performance.now()+7;
   while (job.textures.length && performance.now()<deadline) {
@@ -109,7 +110,7 @@ export function stage(vm) {
     note.textContent = job.textures.length ? '装载材质' : '准备光照';
     return 1;
   }
-  ready = G.lvl; job = null;
+  ready = section(); job = null;
   return -1;
 }
 

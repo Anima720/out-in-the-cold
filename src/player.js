@@ -154,6 +154,7 @@ const SURF = { metal: 'metal', wood: 'wood', concrete: 'concrete', ore: 'gravel'
 function surfAt(x, z, y) {
   const s = supportAt(x, z, 0.15, y + 0.15, 0.35);
   if (s.box && s.y > y - 0.3) return SURF[s.box.mat] || 'concrete';
+  if (G.north?.zone==='pump')return 'metal';
   if (G.lvl === 1) return 'gravel';
   if (G.groundFn) return 'snow';
   const g = groundMat(x, z); return g === 'metal' ? 'metal' : g === 'gravel' ? 'gravel' : 'snow';
@@ -193,7 +194,7 @@ let spaceT = 0;
 const _sd = new THREE.Vector3(), _so = new THREE.Vector3();
 function updateSpace(dt, cam) {
   if ((spaceT -= dt) > 0) return; spaceT = 0.3;
-  if (G.lvl === 1) { AU.space = 'tunnel'; return; }
+  if (G.lvl === 1 || G.north?.zone==='pump') { AU.space = 'tunnel'; return; }
   _so.copy(cam.position);
   const roof = rayBoxes(_so, _sd.set(0, 1, 0), 9, true);
   let walls = 0; if (roof) for (let k = 0; k < 4; k++) { _sd.set(Math.cos(k * 1.5708 + 0.4), 0, Math.sin(k * 1.5708 + 0.4)); if (rayBoxes(_so, _sd, 12, true)) walls++; }
@@ -218,9 +219,9 @@ export function updatePlayer(dt) {
   P.kneeLock = Math.max(0,P.kneeLock-dt);
   P.kneeT = Math.max(0,P.kneeT-dt);
   if (!key('ShiftLeft')) P.kneeLatch = false;
-  const free = active && P.grounded && !P.lockLook && !P.mounted && !P.mantle && !P.scriptMove && !P.slide && !P.jumped && !P.prone;
+  const free = active && !G.north && P.grounded && !P.lockLook && !P.mounted && !P.mantle && !P.scriptMove && !P.slide && !P.jumped && !P.prone;
   if (!free) P.kneeT=0;
-  const ads = active && P.kneeT<.32 && input.rmb && !P.sprinting && !busy() && !P.mounted;
+  const ads = active && !G.north && P.kneeT<.32 && input.rmb && !P.sprinting && !busy() && !P.mounted;
   // ---- look
   if (!P.lockLook && G.state === 'play' && !G.paused) {
     const s = 0.0021 * input.sens * (ads ? (adsFov() < 40 ? 0.42 : 0.62) : 1) * (P.mounted ? 0.75 : 1);
@@ -281,7 +282,7 @@ export function updatePlayer(dt) {
     if (_w.lengthSq() > 0) _w.normalize();
     P.sprinting = active && !P.kneeT && !P.kneeLatch && key('ShiftLeft') && key('KeyW') && !ads && P.grounded && WP.reloadT < 0;
     if (P.sprinting) P.crouched = false;
-    const speed = (P.sprinting ? 7.4 : P.crouched ? 2.3 : ads ? 2.9 : 4.7) * (curDef().move || 1);
+    const speed = (P.sprinting ? 7.4 : P.crouched ? 2.3 : ads ? 2.9 : 4.7) * (G.north ? G.north.move : curDef().move || 1);
     if (P.scriptMove) {
       const sm = P.scriptMove, tz = sm.zf ? sm.zf() : sm.z, dx = sm.x - P.pos.x, dz = tz - P.pos.z, dd = Math.hypot(dx, dz);
       const sp = dd > 0.4 ? Math.min(sm.speed, dd * 2.5) : 0;
@@ -348,7 +349,7 @@ export function updatePlayer(dt) {
     if(!active||input.lmb||input.rmb||P.sprinting||P.kneeT>0) WP.checkT=-1;
     WP.adsT = damp(WP.adsT, ads ? 1 : 0, 14, dt);
     WP.sprintT = damp(WP.sprintT, P.sprinting ? 1 : 0, 9, dt);
-    if (active) {
+    if (active && !G.north) {
       const D = curDef();
       if ((D.auto ? input.lmb : input.lmbPressed) && WP.cool <= 0 && !busy() && P.kneeT<.36 && WP.sprintT < 0.35) {
         if (WP.ammo > 0) fireWeapon(P);
@@ -397,9 +398,14 @@ export function updatePlayer(dt) {
   P.roll = damp(P.roll, P.slide ? Math.sin(G.t * 9) * 0.06 : P.kneeT ? -.065 * prefs.shake/100 : 0, 8, dt);
   cam.rotation.set(P.pitch + P.recoilP + (sh > 0.0005 ? rr(-1, 1) * sh * 0.01 : 0), P.yaw + P.recoilY, strafeRoll + P.roll - P.leanOff * 0.5);
   // fov
-  const fovT = (P.mounted ? 66 : lerp(prefs.fov, adsFov(), WP.adsT)) + WP.sprintT * 4 + P.fovKick;
+  const fovT = G.north?.vision || (P.mounted ? 66 : lerp(prefs.fov, adsFov(), WP.adsT)) + WP.sprintT * 4 + P.fovKick;
   P.fovKick = damp(P.fovKick, 0, 4, dt);
   if (Math.abs(cam.fov - fovT) > 0.01) { cam.fov = damp(cam.fov, fovT, 16, dt); cam.updateProjectionMatrix(); }
+  if(G.north?.shot){
+    const s=G.north.shot;
+    cam.position.copy(s.eye);cam.lookAt(s.target);
+    cam.fov=s.fov;cam.updateProjectionMatrix();
+  }
   updateViewmodel(dt, P);
   updateSpace(dt, cam); npcSteps(dt);
   updateWUI(ubLine(), WP.ubOn && WP.cur === WP.prim, !!P.tbNade, WP.m && WP.m.optic === 'x2' && WP.cur === WP.prim && !P.mounted ? clamp((WP.adsT - 0.55) / 0.45, 0, 1) : 0);

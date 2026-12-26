@@ -347,8 +347,8 @@ export function animateNorth(dt,run) {
   S.t+=dt;
   const on=run.power?1:0;
   S.forest.userData.refresh(G.camera.position.x,G.camera.position.z);
-  const left=run.phase==='escort'&&!run.detour;
-  S.lampGlow.visible=S.lamp17.visible=left||run.phase==='choice';
+  const left=run.lampLeft;
+  S.lampGlow.visible=S.lamp17.visible=left;
   S.lampGlow.material.opacity=(.72+.073*Math.sin(S.t*12))*(left?1.13:.82);
   const amber=.08+on*(.92+.036*Math.sin(8*S.t));
   S.a.intensity=(run.open?23:32)*amber; S.b.intensity=run.fused?43:29;
@@ -366,7 +366,7 @@ export function animateNorth(dt,run) {
   S.wheel.rotation.z=run.turn*6.283*1.4;
   for(const key of ['power','fuse']){
     const lever=S[key+'Lever'];
-    const f=(key==='power'?run.power:run.fused)?1:run.phase===key?run.hold/.86:0;
+    const f=(key==='power'?run.power:run.fused)?1:run.phase===key?run.hold:0;
     const target=.87-1.74*Math.min(1,f);
     lever.rotation.x=dt?damp(lever.rotation.x,target,17,dt):target;
   }

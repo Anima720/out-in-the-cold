@@ -1,0 +1,90 @@
+import { G, V3, angDiff, fwdYaw, smooth } from './core.js';
+import { P } from './player.js';
+import { Human } from './humans.js';
+import { FX } from './fx.js';
+import { LAND } from './north-set.js';
+import { dist } from './north-action.js';
+
+export function worker(name,x,z) {
+  const h=new Human('us',{name,head:name==='ANYA'?'head_grinch':name==='KOLYA'?'head_helmet':'head_truck',invuln:true});
+  h.noWeapon=true; h.noCrowd=true; h.pos.set(x,0,z); h.yaw=Math.PI; h.aim.set(0,0,1);
+  h.grounded=true; h.onGround=true;
+  return {h,path:[],speed:2.6,grips:{L:V3(),R:V3()},breath:name==="ANYA"?.61:1.22};
+}
+export function walk(actor,path,speed=2.6){
+  actor.path=path.map(([x,z])=>[x,z]);
+  actor.speed=speed;
+}
+function actorStep(a,dt) {
+  const run=G.north;
+  const h=a.h;if(h.hidden)return;
+  const p=h.pos, next=a.path[0];
+  const dx=(next?next[0]:P.pos.x)-p.x,dz=(next?next[1]:P.pos.z)-p.z;
+  const r=Math.hypot(dx,dz);
+  if(h.name!=='ANYA'||!['hatch','valve','rise'].includes(run.phase)||next)
+    h.yaw+=angDiff(h.yaw,Math.atan2(-dx,-dz))*Math.min(1,dt*7);
+  fwdYaw(h.yaw,h.aim);
+  h.vel.set(0,0,0);
+  if(next){
+    if(run.phase==='escort'&&Math.hypot(p.x-P.pos.x,p.z-P.pos.z)>13&&p.z<P.pos.z)return;
+    const limp=h.name==='KOLYA' ? .87+.13*Math.sin(G.real*9.2) : 1;
+    const speed=Math.min(a.speed*limp,r/Math.max(.001,dt));
+    if(r<.08)a.path.shift();
+    else {
+      h.vel.set(dx*speed/r,0,dz*speed/r);
+      p.addScaledVector(h.vel,dt);
+    }
+  }
+}
+export function poseCrew(n,dt) {
+  actorStep(n.anya,dt);actorStep(n.kolya,dt);
+  const a=n.anya,k=n.kolya,h=a.h,c=k.h;
+  for(const actor of [a,k]){
+    const body=actor.h;
+    body.grips=null;
+    if(!body.hidden&&(actor.breath-=dt)<0){
+      actor.breath=actor.path.length?1.05:actor===a?2.34:1.76;
+      const nose=V3().copy(body.pos).addScaledVector(body.aim,.217);
+      nose.y+=1.59-.47*body.crouch;
+      FX.smoke(nose,{vx:body.aim.x*.49,vy:.245,vz:body.aim.z*.49,alpha:.16,size:.13,
+        grow:2.1,life:.82,wind:.06,color:0xe7e8ea});
+    }
+  }
+  if(n.phase==='choice'&&n.met&&!a.path.length){
+    const b=h.grips=a.grips, f=h.aim,p=h.pos;
+    const t=n.elapsed;
+    const hand=(pt,forw,side,y)=>pt.set(p.x+f.x*forw-side*f.z,p.y+y,p.z+f.z*forw+side*f.x);
+    const m=Math.sin(t*3.7)*.019;
+    const radio=smooth((t-1.6)/.5)*(1-smooth((t-4.2)/.7));
+    const gesture=smooth((t-6)/.7)*(1-smooth((t-9.6)/.66));
+    hand(b.R,.23+gesture*.16,.112+.17*gesture,1.17+gesture*.184+m);
+    hand(b.L,.24+.02*radio,-.095-.041*radio,1.015+radio*.54-m);
+    h.aim.y=.042*Math.sin(4.1*t)-.16*radio;
+    if(gesture)h.aim.lerp(V3(.9,.04,-.435),.68*gesture).normalize();
+  }
+  if(['hatch','valve','rise'].includes(n.phase)&&!a.path.length){
+    n.reel=(n.reel||0)+(n.phase==='hatch'&&dist(LAND.wheel)>=11.5?0:
+      n.phase==='valve'?0:n.phase==='rise'?8.04:4.58)*dt;
+    h.yaw+=angDiff(h.yaw,.61)*Math.min(1,dt*13);
+    h.aim.set(-.57,-.46,-.69).normalize();
+    h.crouchT=.97+.03*Math.sin(n.reel);
+    h.grips=a.grips;
+    h.grips.R.set(10.259,.778+.205*Math.cos(n.reel),-17.46+.205*Math.sin(n.reel));
+    h.grips.L.set(9.983,.833,-17.32);
+  }
+  if(n.phase==='rise'){
+    const t=n.elapsed,u=smooth((t-.16)/2.99),exit=smooth((t-2.44)/1.01);
+    const step=u*6.283*3.5,pull=Math.sin(step);
+    c.yaw=Math.PI+.05; c.aim.set(.024,.24-.51*exit,1).normalize();
+    c.pos.set(9.29,-1.79*(1-u)+Math.sin(2*step)*.03*(1-exit),-17.577+exit*.99);
+    c.crouchT=.29+.58*smooth((t-1.97)/.67)-.87*smooth((t-3.3)/.79);
+    c.climbLift=.31*pull*(1-exit);
+    if(t<3.31){
+      c.grips=k.grips;
+      for(const s of [-1,1]){
+        const side=s<0?c.grips.R:c.grips.L;
+        side.set(c.pos.x+.261*s,Math.min(.355,c.pos.y+1.465+s*pull*.236),-17.151+exit*.55);
+      }
+    }
+  }else c.climbLift=0;
+}

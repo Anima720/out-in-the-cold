@@ -11,36 +11,42 @@ import { playAccent, stopAccent } from './fieldmix.js';
 const dispatches = [
   {
     level:1, place:'坍塌', hint:'值班室的咖啡杯旁', time:'04:46', sender:'夜班长', subject:'点名',
-    text:'灯架上挂着十七盏灯，车上却只有十六个人。安雅把她那盏塞给了我，说北线的路她摸黑也能走。',
+    text:'夜班十七个人，十六个交灯上了东岗的车。安雅去泵房了。我的灯摔坏了，她把十七号塞给了我。',
     pos:[7.83,.826,-62.11], angle:.23,
   },{
     level:3, place:'升井', hint:'提升机房大门右边，绿色箱子上', time:'05:12', sender:'安雅', subject:'敲门',
-    text:'北线的门冻住了。我每隔一分钟敲三下暖气管。爸爸听得懂。小时候他下夜班，就这样敲门。',
+    text:'主井还有三个人在等罐笼。科利亚已经交班了，又折回来替我守排水闸。爸，听见暖气管响，记得回三下。',
     pos:[5.965,.703,-4.65], angle:-.34,
   },{
-    level:2, place:'铁马', hint:'从车尾向前，第一只左侧矮木箱上', time:'06:07', sender:'列车司机', subject:'十四号道岔',
-    text:'经过十四号道岔，老头非让我停车。他拿扳手敲了三下。我们关了引擎。雪底下也响了三下。',
+    level:2, place:'铁马', hint:'从车尾向前，第一只左侧矮木箱上', time:'06:07', sender:'货场调度', subject:'十四号道岔',
+    text:'十四号，检修车还压着道岔。岔线有落石，只能上北桥。货场这边看不清信号，正线通了就用灯闪三下。',
     pos:[-.974,2.226,16.915], angle:.36,
   },{
     level:5, place:'最后阵地', hint:'雷达站内，铺着地图的木桌上', time:'07:28', sender:'报务员', subject:'捎封电报',
-    text:'维修队没收到坐标。谁能发报，替我把道岔的位置捎出去。告诉他们带一把镐，两壶热茶。',
+    text:'桥塌了，矿区中继也断了。东站还有应急信标。谁能发报，请把十四号的坐标和这封报修单一起发给山外。',
     pos:[3.879,.956,1.577], angle:2.7,
   },
 ];
 function reply() {
   const last=read('northLast');
-  if(last==='2')return '道岔站更正了名册。十七盏灯，十八个人。科利亚的名字写在一张车票上。';
-  if(last==='1')return '十七个人都到了。夜班长还守着十四号的频率，等科利亚回电。';
-  return '十七个人，到齐了。安雅没肯喝茶。她一直问司机，车上还有没有一个空位。';
+  if(last==='2')return '东岗补报一人。科利亚，上一班的闸工。车票背面有他的签名。十八个人都到了。北坡的灯，今晚留给你们。';
+  if(last==='1')return '十七个人都到了。南井队找到窗前那盏灯了。格栅下面有人回了三下。我们还在听。';
+  return '十七个人的夜班名册，最后一栏一直空着。谢谢你们捎出那封报修单。北坡的三盏灯会亮到搜救机进山。';
 }
 export function northMenu() {
   const resume=read('northStep'), seen=Number(read('northEndings'))&3;
-  const step={start:'道岔电箱',knock:'回敲暗号',choice:'门口的抉择',fuse:'泵房供电',escort1:'护送安雅',escort2:'护送两人'}[resume];
-  return `<section class="north-brief"><small>独立支线　/　07:46</small><h3>十四号道岔</h3>
-    <p>最后一班车已开走，雪下的暖气管又响了三声。接过夜班长的矿灯，去信号房找他的女儿。</p>
+  const step={
+    start:'十四号道岔',cart:'检修车',signal:'三次灯号',wire:'桥断之后',power:'北线泵站',knock:'管道回声',
+    choice:'信号房',window:'窗台',fuse:'绞车',intake:'地下检修廊',locker:'格栅',valve:'泄压井',
+    escort1:'护送安雅',escort2:'护送两人',ridge1:'北坡',ridge2:'北坡',mast1:'中继塔',mast2:'中继塔',
+    radio1:'山顶电台',radio2:'山顶电台',
+  }[resume];
+  return `<section class="north-brief"><small>平行战役　/　06:07　北线</small><h3>十四号道岔</h3>
+    <p>货场的列车快开了，检修车还卡在正线上。你是夜班长维克托。女儿安雅没上撤离车，只把十七号矿灯留给了你。</p>
     <div class="north-actions">${step&&resume!=='start'?`<button data-north="${resume}">继续 · ${step}</button>`:''}
-    <button data-north="start">${seen||step?'从头开始':'进入支线'}　›</button></div>
-    <small>${received?'已收到主线坐标 · 维修队提前抵达':'无需收齐电报 · 独立存档'}　/　结局 ${seen===3?2:seen?1:0} / 2</small></section>`;
+    <button data-north="start">${seen||step?'从头开始':'进入支线'}　›</button>
+    ${seen&&resume!=='choice'?'<button data-north="choice">回到抉择</button>':''}</div>
+    <small>${received?'主线已发报 · 可在一号台核实方位':'可直接进入 · 进度单独保存'}　/　结局 ${seen===3?2:seen?1:0} / 2</small></section>`;
 }
 const mask=Number(read('dispatches'));
 let found=Number.isInteger(mask)&&mask>=0&&mask<16?mask:0;
@@ -56,8 +62,8 @@ export function journal() {
     return `<li class="${have?'kept':''}"><div><time>${d.time}</time>${d.place}　/　${have?d.sender:'未收录'}</div>
       <p>${have?d.text:d.hint}</p></li>`;
   }).join('');
-  return `<div class="journal">${northMenu()}<p>主线中靠近琥珀色收信机，按 <kbd>B</kbd> 收录电报。四封收齐后，在雷达站手动发送坐标，为救援队开路。</p>
-    <ol>${log}</ol>${received?`<div class="reply"><b>08:17　北线回电</b>${reply()}</div>`:found===15?'<p>坐标已附上。等你在雷达站按下发送键。</p>':''}</div>`;
+  return `<div class="journal">${northMenu()}<p>主线中靠近琥珀色收信机，按 <kbd>B</kbd> 收录电报。四封收齐后，在雷达站手动发送坐标，把报修单捎到山外，帮维克托确认雷达站。</p>
+    <ol>${log}</ol>${received||read("northLast")?`<div class="reply"><b>08:17　北线回电</b>${reply()}</div>`:found===15?'<p>坐标已附上。等你在雷达站按下发送键。</p>':''}</div>`;
 }
 
 // Keep the completion tied to the real send key. Choosing a chapter or skipping a film cannot create it.

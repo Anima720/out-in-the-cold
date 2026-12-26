@@ -199,13 +199,15 @@ function tick(rdt, render) {
     updateWorld(dt);
     if (G.lvl === 2) updateTrain(dt);
     updatePlayer(dt);
-    updateOrder(P,render);
-    updateAI(dt);
-    updateVehicles(dt);
-    updateNades(dt);
-    updateCrowd(dt);
+    if(!G.north){
+      updateOrder(P,render);
+      updateAI(dt);
+      updateVehicles(dt);
+      updateNades(dt);
+      updateCrowd(dt);
+    }
     updateHumans(dt);
-    updatePickups();
+    if(!G.north)updatePickups();
     updateSignal(dt,P,WP,WDEF,!G.north && !(G.lvl===5 && D.p5?.ph==='finale'));
     updateFX(dt);
     ambience(dt);
