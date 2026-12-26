@@ -5,7 +5,8 @@ import { M, TX } from './mats.js';
 import { W } from './world.js';
 import { Human, J, clearHumans } from './humans.js';
 import { HUD } from './hud.js';
-import { musicMode, playVO, A, loop, stopAllLoops, muffle } from './audio.js';
+import { startReel, updateReel, endReel } from './reel.js';
+import { seekEpilogue, musicMode, playVO, A, loop, stopAllLoops, muffle } from './audio.js';
 import { S, ground5, buildStation } from './station.js';
 import { input, hit } from './input.js';
 import { WP } from './weapon.js';
@@ -41,7 +42,13 @@ export function restoreLook() {
   for (const o of C.objs) G.scene.remove(o);
   C.objs.length = 0;
   if (C.heliSnd) { C.heliSnd.stop(); C.heliSnd = null; } C.heli = null; W.sky.visible = true;
-  HUD.root.classList.remove('letterbox'); HUD.credits.classList.remove('on');
+  HUD.root.classList.remove('letterbox'); endReel();
+  if(C.replay){
+    G.groundFn=null;
+    if(S.root)S.root.visible=false;
+    if(W.root)W.root.visible=true;
+    clearHumans();C.humans=C.car=C.traffic=null;
+  }
   C.on = false;
 }
 G.cineRestore = restoreLook;
@@ -291,23 +298,6 @@ function buildHeli() {
   return { g, rotor, tail, beacon, tailW, bl, spot, cone };
 }
 
-// ---------- credits ----------
-const CREDITS = `
-<h2>弃于寒冬</h2>
-<p style="letter-spacing:.5em">OUT IN THE COLD</p>
-<p><em>一部《使命召唤：现代战争 3》非官方同人战役</em></p>
-<h3>主演</h3>
-<p>睡魔 <em>Metal 0-1</em></p><p>特拉克 <em>Metal 0-2</em></p><p>格林奇 <em>Metal 0-3</em></p>
-<p>约翰·普莱斯 上尉</p><p>尤里</p><p>俄军高级将领</p><p>尼科莱</p>
-<h3>出品 · 剧本 · 关卡构思</h3><p>Anima720</p>
-<h3>程序 · 模型 · 特效 · 音效</h3><p>Claude <em>Anthropic</em></p>
-<h3>战役配乐</h3><p>《Beneath the White Sky》 <em>Gemini 生成</em></p>
-<h3>片尾曲</h3><p>Hans Zimmer &amp; Lorne Balfe — Opening Credits <em>《使命召唤：现代战争 2》原声</em></p>
-<h3>技术参考</h3><p>three.js</p><p>wquguru / fable52-fps-repro <em>MIT</em></p>
-<h3>特别感谢</h3><p>Infinity Ward · Sledgehammer Games · Raven Software</p><p>以及所有在 2011 年冬天打通「Down the Rabbit Hole」的玩家</p>
-<p class="fin">本作为粉丝自制、非商业、非官方作品。<br>《使命召唤》及相关角色版权归 Activision 所有。</p>
-<p class="fin" style="font-size:18px;color:var(--bone)">Metal 0-1，完毕。</p>`;
-
 // ---------- line helper (subtitles + optional VO) ----------
 const LN = {
   E_PRICE_01: ['PRICE', "This one's for Metal.", '这一枪，替 Metal 打。'],
@@ -323,9 +313,9 @@ function line(id) {
 // ---------- timeline ----------
 const NIGHT = 45, BLACK = 57, ROLL = 57.8, ROLL_LEN = 130, CAR0 = 14, CAR1 = 40;
 const SHOTS = [
-  { t: 0, fn: () => { HUD.bigCard('三个月后', '', 3.6); } },
-  { t: 4.0, fn: () => { setDubai(); HUD.fade(0, 2.5); } },
-  { t: 6.5, fn: () => HUD.bigCard('迪拜', '阿拉伯联合酋长国', 5) },
+  { t: 0, fn: () => { HUD.hideBig(); HUD.fade(1,0); } },
+  { t: 6, fn: () => { setDubai(); HUD.fade(0,2.1); } },
+  { t: 10.65, fn: () => HUD.bigCard('迪拜','阿拉伯联合酋长国',4.7) },
   { t: 15.5, fn: () => HUD.hideBig() },
   { t: 28.5, fn: () => line('E_PRICE_01') },
   { t: 35, fn: () => HUD.bigCard('绿洲酒店', '马卡洛夫最后的落脚点', 5) },
@@ -336,7 +326,7 @@ const SHOTS = [
   { t: NIGHT + 6.6, fn: () => line('E_NIKO_02') },
   // track 0:57: hard cut to black the moment he has said it, straight into the credits
   { t: BLACK, fn: () => { HUD.fade(1, 0.01, '#000'); HUD.say(null); C.lineEnd = 0; if (C.heliSnd) { C.heliSnd.stop(); C.heliSnd = null; } if (A.windLoop) A.windLoop.setVol(0); clearNight(); } },
-  { t: ROLL, fn: () => { HUD.hideBig(); HUD.credits.classList.add('on'); C.rollT0 = C.t; } },
+  { t: ROLL, fn: () => { HUD.hideBig(); C.rollT0=ROLL; } },
   { t: ROLL + ROLL_LEN + 0.5, fn: () => { HUD.credits.classList.remove('on'); } },
   { t: ROLL + ROLL_LEN + 1.5, fn: () => HUD.bigCard('完', '感谢游玩', 0) },
   { t: 197.5, fn: () => finish() },
@@ -372,32 +362,58 @@ function finish() {
   G.state = 'end';
   stopAllLoops();
   if (document.pointerLockElement) document.exitPointerLock();
-  HUD.hideBig(); HUD.say(null);
+  HUD.hideBig(); HUD.say(null);endReel();C.on=false;
+  if(C.replay){G.showTitle();return;}
   if (G.onEpilogueDone) G.onEpilogueDone();
 }
 
-export function playEpilogue() {
-  saveLook();
+export function playEpilogue(replay='') {
+  saveLook();C.replay=!!replay;
+  if(document.pointerLockElement)document.exitPointerLock();
+  if(replay){
+    G.lvl=9;G.groundFn=ground5;G.v=G.s=0;
+    if(W.root)W.root.visible=false;
+  }
   C.t = 0; C.on = true; C.shot = 0; C.lineEnd = 0; C.rollT0 = null; C.car = null; C.humans = null; C.heli = null; C.heliSnd = null;
   G.state = 'cine';
   HUD.show(false); HUD.root.classList.add('letterbox');
   HUD.objective(null); HUD.setPrompt(null); HUD.setUpload(null); HUD.say(null);
-  HUD.credits.querySelector('.roll').innerHTML = CREDITS;
+  startReel();
   WP.hidden = true;
   muffle(20000, 0.5);
-  musicMode('credits'); C.m0 = A.ctx ? A.ctx.currentTime + 0.03 : null; C.skipped = false;
+  musicMode('credits');
+  C.m0=A.ctx?A.ctx.currentTime+.03:null;
+  if(replay==='flight')jumpTo(39.94);
+  else if(replay==='credits')jumpTo(ROLL);
+}
+function jumpTo(target){
+  C.t=target; C.m0=A.ctx?A.ctx.currentTime+.03-target:null;C.lineEnd=0;
+  HUD.hideBig();HUD.say(null);HUD.fade(1,0);
+  C.shot=SHOTS.findIndex(s=>s.t>=target);
+  if(target>=ROLL){
+    if(C.heliSnd){C.heliSnd.stop();C.heliSnd=null;}
+    if(A.windLoop)A.windLoop.setVol(0);
+    clearNight();clearHumans();C.car=C.humans=C.traffic=null;
+  }
+  seekEpilogue(target);
 }
 G.playEpilogue = playEpilogue;
 if (typeof window !== 'undefined') window.__cine = C; // tests: window.__cineFree = true makes __sim drive the timeline
 
 export function updateCine(rdt) {
   if (!C.on) return;
-  const synced = !window.__cineFree && !C.skipped && C.m0 != null && A.ctx && A.ctx.state === 'running' && A.cues && A.cues.END_CREDITS;
+  const synced = !window.__cineFree && C.m0 != null && A.ctx && A.ctx.state === 'running' && A.cues && A.cues.END_CREDITS;
   C.t = synced ? Math.max(C.t, A.ctx.currentTime - C.m0) : C.t + rdt;
-  if (hit('Space') && C.t > ROLL + 2 && C.t < ROLL + ROLL_LEN) { // skip the roll -> the end card
-    C.skipped = true; C.t = ROLL + ROLL_LEN + 0.4; C.shot = SHOTS.findIndex((s) => s.t >= C.t);
+  if(C.replay&&hit('Escape')){G.showTitle();return;}
+  if(hit('Space')&&C.t>.4){
+    if(C.t<39.9)jumpTo(39.94);
+    else if(C.t<ROLL)jumpTo(ROLL);
+    else if(C.t<ROLL+ROLL_LEN)jumpTo(ROLL+ROLL_LEN+.4);
+    else{finish();return;}
   }
   while (C.shot < SHOTS.length && C.t >= SHOTS[C.shot].t) SHOTS[C.shot++].fn();
+  if(!C.on||G.state!=='cine')return;
+  updateReel(C.t,ROLL,ROLL_LEN,C.replay);
   if (C.lineEnd && C.t > C.lineEnd) { HUD.say(null); C.lineEnd = 0; }
   const cam = G.camera, t = C.t;
   cam.fov = 50; cam.updateProjectionMatrix();
@@ -450,12 +466,6 @@ export function updateCine(rdt) {
       cam.lookAt(_l.set(-2.6, 5.0, 0.2)); cam.fov = 42;
     }
     cam.updateProjectionMatrix();
-  }
-  if (C.rollT0 !== null && HUD.credits.classList.contains('on')) {
-    const roll = HUD.credits.querySelector('.roll');
-    const total = roll.offsetHeight + innerHeight;
-    const k = clamp((C.t - C.rollT0) / ROLL_LEN, 0, 1);
-    roll.style.transform = `translateY(${-k * total}px)`;
   }
   if (C.humans) for (const h of C.humans) h.vel.set(0, 0, 0);
   if (C.traffic && C.car) for (const c of C.traffic) {

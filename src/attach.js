@@ -1,4 +1,5 @@
 import { G, THREE } from './core.js';
+import { microSight, windowSight, prismSight } from './optic-shop.js';
 import { Builder, mat4 } from './geom.js';
 
 // Weapon attachments (package W): optics (red dot / holographic / 2x ACOG) and underbarrels (M203 / GP-25 grenade
@@ -13,23 +14,6 @@ export const OPT = {
   holo: { len: 0.07, eye: 0.16, fov: 50, bot: 0.033 },
   x2: { len: 0.15, eye: 0.068, fov: 31, bot: 0.025 },
 };
-
-function flip(g) { // inward-facing copy (inner wall of a tube)
-  g = g.index ? g.toNonIndexed() : g;
-  for (const k of ['position', 'normal', 'uv']) {
-    const a = g.attributes[k]; if (!a) continue; const s = a.itemSize, r = a.array;
-    for (let i = 0; i < a.count; i += 3) for (let c = 0; c < s; c++) { const t = r[(i + 1) * s + c]; r[(i + 1) * s + c] = r[(i + 2) * s + c]; r[(i + 2) * s + c] = t; }
-  }
-  const n = g.attributes.normal.array; for (let i = 0; i < n.length; i++) n[i] = -n[i];
-  return g;
-}
-// hollow tube along z centred at (x,y,z): outer wall, optional inner wall, rear (+z) and front rings
-function tube(b, x, y, z, rIn, rOut, L, key, inner = true, seg = 28) {
-  b.add(new THREE.CylinderGeometry(rOut, rOut, L, seg, 1, true), key, 0xffffff, mat4(x, y, z, H));
-  if (inner) b.add(flip(new THREE.CylinderGeometry(rIn, rIn, L, seg, 1, true)), key, 0xffffff, mat4(x, y, z, H));
-  b.add(new THREE.RingGeometry(rIn, rOut, seg), key, 0xffffff, mat4(x, y, z + L / 2));
-  b.add(new THREE.RingGeometry(rIn, rOut, seg), key, 0xffffff, mat4(x, y, z - L / 2, 0, Math.PI));
-}
 
 // ---------- reticles (canvas textures, drawn white/black; colour comes from the material so it can be HDR for bloom)
 function canvas(N) { const c = document.createElement('canvas'); c.width = c.height = N; return [c, c.getContext('2d')]; }
@@ -67,10 +51,8 @@ function acogTex(lines) {
 let RM = null;
 function mats(VM) {
   if (RM) return RM;
-  const glass = (c, o = 0.16) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.03, metalness: 0.1, transparent: true, opacity: o, envMapIntensity: 2.2, depthWrite: false });
   const hdr = (map, c) => new THREE.MeshBasicMaterial({ map, color: c, transparent: true, depthWrite: false, fog: false }); // normal blend: stays red over snow
   RM = { ...VM,
-    lensR: glass(0xb6a6d8), lensH: glass(0xa6d2c0, 0.13), lensA: glass(0x86aed8, 0.1),
     retDot: hdr(dotTex(), new THREE.Color(2.6, 0.07, 0.04)), retHolo: hdr(holoTex(), new THREE.Color(2.3, 0.08, 0.05)),
     retAcog: new THREE.MeshBasicMaterial({ map: acogTex(true), transparent: true, depthWrite: false, fog: false }),
     retChev: hdr(acogTex(false), new THREE.Color(2.6, 0.5, 0.06)),
@@ -82,64 +64,18 @@ function mats(VM) {
 }
 function plane(w, h, mat, x, y, z, order) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.position.set(x, y, z); m.renderOrder = order; return m; }
 
-// riser from the optic body down to the mount (stretched per host)
-function riser(g, R, w, len, z = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1, len), R.gun); m.position.set(0, 0, z); g.add(m); g.userData.riser = m; return m;
+function buildRedDot(R) {
+  const len=OPT.reddot.len;
+  return microSight(R,plane(.017,.017,R.retDot,0,0,-len/2+.006,11),len);
+}
+function buildHolo(R) {
+  return windowSight(R,plane(.024,.024,R.retHolo,0,0,-.012,11),OPT.holo.len);
+}
+function buildACOG(R) {
+  return prismSight(R,plane(.03,.03,R.retAcog,0,0,0,11),
+    plane(.03,.03,R.retChev,0,0,-.0005,12),OPT.x2.len);
 }
 
-function buildRedDot(R) { // Aimpoint T-1 style micro dot on a riser
-  const g = new THREE.Group(), b = new Builder(), L = OPT.reddot.len;
-  tube(b, 0, 0, 0, 0.0128, 0.0165, L, 'gun');
-  tube(b, 0, 0, L / 2 - 0.004, 0.0128, 0.0174, 0.008, 'gun', false, 28);                    // end bands (open rings)
-  tube(b, 0, 0, -L / 2 + 0.005, 0.0128, 0.0177, 0.009, 'gun', false, 28);
-  b.cyl(0.019, 0.003, 0.004, 0.0085, 0.0085, 0.012, 'gun', 0xffffff, 0, 0, H, 14);          // brightness turret
-  b.cyl(0, 0.0195, 0.006, 0.0075, 0.0075, 0.009, 'gun', 0xffffff, 0, 0, 0, 14);             // windage cap
-  b.boxC(0, -0.0145, 0, 0.022, 0.008, 0.04, 'gun', 0, 0, 0, 0, 0.002);
-  b.build(R, g, { cast: false });
-  const ret = plane(0.02, 0.02, R.retDot, 0, 0, -L / 2 + 0.006, 11); g.add(ret);
-  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.0128, 28), R.lensR); lens.position.z = -L / 2 + 0.004; lens.renderOrder = 10; g.add(lens);
-  riser(g, R, 0.024, 0.036);
-  return { g, ret };
-}
-
-function buildHolo(R) { // EOTech EXPS-style: window with hood, side buttons, rail base
-  const g = new THREE.Group(), b = new Builder(), L = OPT.holo.len, WW = 0.03, WH = 0.024, T = 0.0045;
-  b.boxC(0, -WH / 2 - 0.006, 0.0, WW + 0.012, 0.012, L, 'poly', 0, 0, 0, 0, 0.003);       // body under the window
-  for (const s of [-1, 1]) b.boxC(s * (WW / 2 + T / 2), 0.001, -0.004, T, WH + 0.006, L - 0.012, 'poly', 0, 0, 0, 0, 0.0015);
-  b.boxC(0, WH / 2 + T / 2, -0.004, WW + 2 * T, T, L - 0.012, 'poly', 0, 0, 0, 0, 0.0015);  // hood
-  b.boxC(0, WH / 2 + T + 0.002, -0.004, 0.01, 0.004, 0.02, 'poly', 0, 0, 0, 0, 0.001);
-  for (const s of [-1, 1]) b.boxC(s * 0.007, -WH / 2 - 0.004, L / 2 + 0.002, 0.008, 0.006, 0.006, 'gunW', 0, 0, 0, 0, 0.001); // buttons
-  b.boxC(WW / 2 + T + 0.004, -0.002, 0.008, 0.007, 0.012, 0.022, 'poly', 0, 0, 0, 0, 0.002); // side knob
-  b.boxC(0, -WH / 2 - 0.016, 0.0, 0.026, 0.01, L * 0.8, 'gun', 0, 0, 0, 0, 0.002);
-  b.build(R, g, { cast: false });
-  const ret = plane(0.024, 0.024, R.retHolo, 0, 0, -0.012, 11); g.add(ret);
-  for (const z of [-L / 2 + 0.004, L / 2 - 0.012]) { const l = plane(WW, WH, R.lensH, 0, 0, z, 10); g.add(l); }
-  riser(g, R, 0.026, 0.05);
-  return { g, ret };
-}
-
-function buildACOG(R) { // Trijicon TA31 style 4x-looking body used as a 2x: ocular bell, tube, objective bell, fibre optic
-  const g = new THREE.Group(), b = new Builder(), L = OPT.x2.len;
-  tube(b, 0, 0, L / 2 - 0.018, 0.0165, 0.0205, 0.036, 'gun', false);   // ocular (no inner wall: the eye sees through)
-  tube(b, 0, 0, -0.005, 0.0145, 0.0165, 0.08, 'gun', false);
-  tube(b, 0, 0, -L / 2 + 0.02, 0.0165, 0.021, 0.04, 'gun', false);     // objective bell
-  tube(b, 0, 0, L / 2 - 0.0015, 0.0168, 0.0215, 0.003, 'poly', false, 28);                 // rubber eyepiece rim
-  b.boxC(0, 0.021, -0.012, 0.016, 0.01, 0.06, 'gun', 0, 0, 0, 0, 0.002);    // elevation housing / fibre mount
-  b.cyl(0.019, 0.0, -0.005, 0.008, 0.008, 0.012, 'gun', 0xffffff, 0, 0, H, 14);
-  b.cyl(0, 0.022, -0.005, 0.008, 0.008, 0.01, 'gun', 0xffffff, 0, 0, 0, 14);
-  b.boxC(0, -0.021, 0.0, 0.03, 0.008, 0.07, 'gun', 0, 0, 0, 0, 0.002);
-  b.build(R, g, { cast: false });
-  // eyepiece rim seen from the eye: a dark ring so the ADS view has a crisp housing edge
-  const rim = new THREE.Mesh(new THREE.RingGeometry(0.0168, 0.0215, 32), R.dull); rim.position.z = L / 2 + 0.0002; g.add(rim);
-  const fib = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.07, 8), R.fiber); fib.rotation.x = H; fib.position.set(0, 0.0275, -0.012); g.add(fib);
-  const ret = plane(0.03, 0.03, R.retAcog, 0, 0, 0.0, 11); g.add(ret);
-  const chev = plane(0.03, 0.03, R.retChev, 0, 0, -0.0005, 12); g.add(chev);
-  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.0165, 28), R.lensA); lens.position.z = -L / 2 + 0.004; lens.renderOrder = 10; g.add(lens);
-  riser(g, R, 0.03, 0.07);
-  return { g, ret };
-}
-
-// ---------- underbarrels (origin = handguard bottom centre; axis -z)
 function buildM203(R, gp) {
   const g = new THREE.Group(), b = new Builder(), bb = new Builder(), Y = -0.026, L = gp ? 0.19 : 0.21, Z = gp ? -0.045 : -0.035;
   // the barrel is its own group: the M203's slides forward to open the breech (the GP-25 is loaded from the muzzle)

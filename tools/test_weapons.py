@@ -33,6 +33,34 @@ async def main():
         await ev("__begin(10)"); await ev("__sim(1.0)")
         await out("start", WS)
         if MODE == "logic":
+            inspection=await ev("""(()=>{
+              const W=__WP,go=()=>{__input.pressed.add('KeyI');__sim(.85)};
+              go();const inspect=W.checkT>0&&W.m.g.rotation.y>.8;
+              __input.rmb=true;__sim(.48);const sight=W.checkT<0&&W.adsT>.97;
+              __input.rmb=false;__sim(.45);go(); const old=W.ammo;
+              __input.lmb=__input.lmbPressed=true;__sim(.03);__input.lmb=false;
+              const shot=W.checkT<0&&W.ammo<old;__sim(.4);go();
+              __input.pressed.add('KeyR');__sim(.15);
+              const reload=W.checkT<0&&W.reloadT>=0; __sim(3.2);
+              __wpn.giveWeapon('pkm',80,200); __sim(.9);
+              let overlap=0,trays=0,boxes=0;
+              for(const ammo of [80,0]){
+                W.ammo=ammo;W.reserve=150;
+                __input.pressed.add('KeyR');
+                for(let j=0;j<315;j++){
+                  __sim(1/60);const g=W.m;
+                  const tray=g.pk.coverHand.visible, box=g.rl.outer.visible;
+                  if(tray) trays++;
+                  if(box) boxes++;
+                  if(Number(tray)+Number(box)+Number(g.lh.userData.anim.visible)>1)overlap++;
+                }
+              }
+              return {inspect,sight,shot,reload,overlap,trays,boxes};
+            })()""")
+            print('inspect/PKM',inspection)
+            assert all(inspection[k] for k in ('inspect','sight','shot','reload','trays','boxes')),inspection
+            assert inspection['overlap']==0,inspection
+            await ev("__begin(10); __sim(1)")
             # every weapon key: give it (with attachments), fire, check sight data
             r = await ev("""(()=>{ const out=[]; const give=window.__wpn.giveWeapon, roll=__G.rollAtt;
               for (const k of ['m4','ak','ak12','smg','saiga','svd','pkm','pistol','rpg']) {

@@ -345,6 +345,7 @@ export function updatePlayer(dt) {
     cam.position.set(P.pos.x, P.camY + P.eyeY + P.landDip, P.pos.z);
     updateLean(dt, active, cam);
     // ---- weapon
+    if(!active||input.lmb||input.rmb||P.sprinting||P.kneeT>0) WP.checkT=-1;
     WP.adsT = damp(WP.adsT, ads ? 1 : 0, 14, dt);
     WP.sprintT = damp(WP.sprintT, P.sprinting ? 1 : 0, 9, dt);
     if (active) {
@@ -352,6 +353,10 @@ export function updatePlayer(dt) {
       if ((D.auto ? input.lmb : input.lmbPressed) && WP.cool <= 0 && !busy() && P.kneeT<.36 && WP.sprintT < 0.35) {
         if (WP.ammo > 0) fireWeapon(P);
         else if (input.lmbPressed) { play('dry', { vol: 0.6 }); startReload(); }
+      }
+      if (hit('KeyI') && !busy() && !WP.hidden && !input.lmb && !input.rmb && !P.sprinting && WP.cool<=0){
+        if(WP.checkT>=0) WP.checkT=-1;
+        else { WP.checkT=0;play('rustle',{vol:.23}); }
       }
       if (hit('KeyR')) startReload();
       if (hit('Digit1')) switchTo(WP.prim);

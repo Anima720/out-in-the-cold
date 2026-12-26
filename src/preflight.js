@@ -85,7 +85,7 @@ export function needsStage() {
 export function stage(vm) {
   if (!needsStage()) return 0;
   if (G.paused) { if (badge) badge.hidden = true; return 1; }
-  if (job?.key !== G.lvl) {
+  if (!job || job.key !== G.lvl) {
     job = {key:G.lvl};
     banner(true);
     note.textContent = '准备场景';

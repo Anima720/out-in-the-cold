@@ -5,6 +5,7 @@
 // fingers flex toward the palm, and with `grip` primitives each joint closes until its phalanx touches the grip, so
 // fingers wrap what they hold instead of passing through it. Right hand: thumb on hand-local -X; the left is the mirror.
 import { THREE, clamp } from './core.js';
+import { gauntletMaterial, gloveSkin, knuckles } from './gauntlet.js';
 import { HAND } from './handmesh.js';
 import { TX, TILE, stdMat } from './mats.js';
 
@@ -17,7 +18,7 @@ export function gloveMats() {
   TILE.gloveV = TILE.glove;
   const sl = stdMat(TX.camoUS, { env: 1.1, vc: true }); sl.name = 'sleeve';
   return (GM = { sleeve: sl, glove: gm(0x6c5e4a, 0.92, 1.0), gloveP: gm(0x8a7b66, 1, 0.9), gloveD: gm(0x24231f, 0.58, 1.25),
-    gloveV: gm(0xffffff, 0.9, 1.0) }); // the hand mesh: shell / suede / rubber come in as vertex colours
+    gloveV: gauntletMaterial() }); // the hand mesh: shell / suede / rubber come in as vertex colours
 }
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -61,7 +62,7 @@ function handMesh() {
   const jPad = HAND.names.map((nm) => (nm.startsWith('thumb') ? padOf(nm) * 0.95 : padOf(nm)));
   // glove panels, worked out on the bare rest hand in each finger's own frame: suede palm and finger pads, a black rubber
   // knuckle guard across the MCP row and a rubber pad on the back of each proximal phalanx, coyote shell elsewhere
-  const shell = new THREE.Color(0x5d5141), suede = new THREE.Color(0x857661), rubber = new THREE.Color(0x232220), cc = new THREE.Color();
+  const shell = new THREE.Color(0xa28e6b), suede = new THREE.Color(0x9e8c72), rubber = new THREE.Color(0x534d45), cc = new THREE.Color();
   const ss = (a, b2, x) => { const t = clamp((x - a) / (b2 - a), 0, 1); return t * t * (3 - 2 * t); };
   const fr = fingers.map((c) => { const B = bind0[c[1]]; return { o: V().setFromMatrixPosition(B), x: V().setFromMatrixColumn(B, 0), y: V().setFromMatrixColumn(B, 1), z: V().setFromMatrixColumn(B, 2), L: V().setFromMatrixPosition(bind0[c[2]]).distanceTo(V().setFromMatrixPosition(B)), j: c[1] }; });
   const col = new Float32Array(vn * 3), pos = new Float32Array(vn * 3), nrm = new Float32Array(vn * 3), p = V(), nn = V(), d = V(), iS = V(1 / SCALE.x, 1 / SCALE.y, 1 / SCALE.z);
@@ -318,7 +319,8 @@ export function hand(b, o) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(outP, 3)); g.setAttribute('normal', new THREE.BufferAttribute(outN, 3));
   g.setAttribute('color', new THREE.BufferAttribute(H.col, 3)); g.setIndex(new THREE.BufferAttribute(list, 1));
-  b.add(g, k.v || 'gloveV', 'keep', m);
+  b.add(gloveSkin(g,mirror), k.v || 'gloveV', 'keep', m,0);
+  knuckles(b,H,P,m,mirror,outP,k.d);
   const tips = H.fingers.map((c) => { const t = V().setFromMatrixPosition(P[c[4]]); if (mirror) t.x = -t.x; return t.applyMatrix4(m); });
   const thumbTip = V().setFromMatrixPosition(P[H.thumb[3]]); if (mirror) thumbTip.x = -thumbTip.x; thumbTip.applyMatrix4(m);
   // gauntlet cuff with a strap, then the sleeve. With an elbow given, both follow the forearm (wrist -> elbow), not the hand,

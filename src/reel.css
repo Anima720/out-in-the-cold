@@ -1,0 +1,58 @@
+/* Chapter inserts and song-synchronised end titles. The images stay still.
+   Lettering, the level meter and the timing marks move on the music clock. */
+#ui.letterbox :is(.hitm,.vign,.blood,.ftag,.scope,.dmg,.threat) { display:none; }
+#ui .credits { z-index:2; background:transparent; color:#eef4ef; }
+#ui.letterbox .sub { z-index:5; bottom:13.3vh; }
+#ui .reel { position:absolute;inset:0;background:#05090c;overflow:hidden;isolation:isolate; }
+.reel-art,.reel-shade,.reel-grain { position:absolute;inset:0; }
+.reel-art img { display:block;width:100%;height:100%;object-fit:cover;object-position:center; }
+.reel-shade {
+  background:linear-gradient(90deg,rgba(3,8,13,.95),rgba(3,8,13,.73) 29%,rgba(3,8,13,.15) 72%,transparent),
+    linear-gradient(0deg,#04080c 1%,transparent 35%,transparent 68%,rgba(4,9,13,.27));
+}
+.reel-insert .reel-shade {background:radial-gradient(ellipse at 29% 71%,rgba(3,8,13,.78),transparent 50%);}
+.reel-insert.art-gulf .reel-shade {background:linear-gradient(0deg,#261309d9,transparent 65%);}
+.reel-roll .reel-art img {filter:saturate(.79);}
+.reel-grain {inset:-10%;opacity:.18;mix-blend-mode:screen;will-change:transform;
+  background-image:radial-gradient(ellipse at 59% 80%,#b3daff57,transparent 25%),
+  radial-gradient(circle at 32px 45px,#e9f2f4 0,transparent 1.27px),radial-gradient(circle at 17px 5px,#ffe7c4 0,transparent 1.7px);
+  background-size:100% 100%,113px 187px,253px 138px;}
+.reel-print { position:absolute;left:3vw;top:10vh;opacity:.035;font:bold 65vh/1.1 Arial,sans-serif;letter-spacing:-.1em; }
+.reel-type {position:absolute;left:10vw;top:24vh;bottom:22vh;display:flex;flex-direction:column;justify-content:center;
+  align-items:flex-start;gap:clamp(12px,2.8vh,38px);width:65vw;text-shadow:0 3px 20px #0009;will-change:transform,opacity;}
+.reel-top {display:flex;align-items:center;gap:1.1vw;color:#f4c17a;font-family:Consolas,monospace;font-size:clamp(11px,1vw,19px);font-weight:700;letter-spacing:.24em;}
+.reel-top span {font-size:1.6em;color:#e4823e;}
+.reel-top i {display:block;width:6.4vw;height:1px;background:linear-gradient(90deg,#eeb668,transparent);transform-origin:0;transform:scaleX(var(--enter,1));}
+.reel-type strong {font-weight:900;font-size:clamp(34px,min(6vw,10vh),152px);line-height:1.13;letter-spacing:.073em;
+  color:#fbf7ef;background:linear-gradient(177deg,#fffefa 32%,#bbc4c4 88%);background-clip:text;-webkit-text-fill-color:transparent;text-shadow:none;filter:drop-shadow(0 4px 14px #07101599);}
+.reel-list {font-size:clamp(13px,min(1.6vw,2.68vh),32px);letter-spacing:.09em;font-weight:500;line-height:1.85;color:#e4e7e3;}
+.reel-list>div {opacity:clamp(0,calc(var(--enter,1)*2 - var(--n)*.24),1);}
+.reel-roll.reel-cover .reel-list div:first-child {font:600 clamp(13px,1.22vw,28px)/2.3 Consolas,monospace;letter-spacing:.32em;}
+.reel-insert .reel-type {top:50vh;bottom:17vh;gap:1.6vh;}
+.reel-insert .reel-top,.reel-insert .reel-index,.reel-insert .reel-time,.reel-insert .reel-signal {display:none;}
+.reel-insert .reel-type strong { font-size:clamp(24px,min(3.64vw,7vh),88px);letter-spacing:.23em; }
+.reel-insert .reel-list {color:#f4d0a3;letter-spacing:.24em;}
+.reel-index,.reel-time,.reel-signal {position:absolute;bottom:16vh;}
+.reel-index {left:10vw;display:flex;gap:1.4vw;align-items:center;font:12px Consolas,monospace;letter-spacing:.2em;color:#d6deda;}
+.reel-index i {width:4vw;height:1px;background:#c6c6bb85;}
+.reel-index b {font-size:clamp(11px,.88vw,19px);letter-spacing:.21em;color:#f9ca85;}
+.reel-index small {opacity:.66;font-size:clamp(9px,.68vw,15px);}
+.reel-time {left:10vw;right:9vw;bottom:14vh;height:1px;background:#dce4e334;}
+.reel-time span {display:block;transform-origin:left;background:#efaa62;height:100%;box-shadow:0 0 5px #e8964e91;}
+.reel-signal {right:9vw;height:5.1vh;width:19vw;display:flex;align-items:stretch;gap:.18vw;}
+.reel-signal i {background:#efede3;flex:1;opacity:.71;transform-origin:center;transition:transform 85ms linear;}
+.reel-signal i:nth-child(11n) {background:#ff9c42;}
+#ui .reel-key { z-index:5;right:5vw;bottom:3.7vh;font-size:clamp(11px,1.6vh,19px);letter-spacing:.13em;color:#bbbebc; }
+.reel-key kbd {color:#e3e6e3;border:1px solid #a8b3b47a;border-radius:3px;margin:0 .8em 0 1.6em;box-shadow:none;padding:.15em .55em;background:none;}
+.archive-film {display:flex;justify-content:space-between;gap:16px;border-top:1px solid #d0bf9455;margin-top:16px;padding-top:12px;}
+.archive-film button {border:0;color:#efc687;background:transparent;cursor:pointer;font-size:clamp(12px,1.74vh,18px);font-weight:bold;letter-spacing:.05em;}
+.archive-film button:hover,.archive-film button:focus-visible {color:#fff;}
+@media(max-width:680px) {
+  .reel-type {width:84vw;left:7.2vw;gap:2vh;}
+  .reel-type strong {font-size:clamp(22px,6.75vw,54px);}
+  .reel-top {letter-spacing:.12em;}
+  .reel-list {font-size:clamp(11px,2.93vw,16px);line-height:1.7;}
+  .reel-index small {display:none;}
+  .reel-signal {width:28vw;}
+  .reel-insert .reel-type strong {font-size:clamp(21px,4.85vw,40px);}
+}

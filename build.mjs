@@ -12,7 +12,10 @@ const r = await esbuild.build({
 });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const cover = fs.readFileSync('assets/art/threshold.webp').toString('base64');
-const lobby = fs.readFileSync('src/lobby.css', 'utf8').replace('/*COVER*/', () => cover);
+const lobby = fs.readFileSync('src/lobby.css', 'utf8').replace('/*COVER*/', () => cover)
+  + '\n' + fs.readFileSync('src/reel.css','utf8');
+const stills=Object.fromEntries(['span','desk','relay','gulf','flight','vigil','lamps'].map(key=>
+  [key,fs.readFileSync(`assets/art/epilogue/${key}.webp`).toString('base64')]));
 const tpl = fs.readFileSync('template.html', 'utf8').replace('/*LOBBY*/', () => lobby);
 const vo = {};
 // voice-over disabled for now (subtitles only); set WITH_VO=1 to embed
@@ -32,7 +35,7 @@ if (fs.existsSync('assets/tex')) for (const f of fs.readdirSync('assets/tex').so
   tex[n] = { c: rd('_c.jpg'), n: rd('_n.jpg'), r: rd('_r.jpg') };
 }
 const anim = fs.existsSync('assets/motion/anims.json') ? fs.readFileSync('assets/motion/anims.json', 'utf8') : 'null'; // motion-capture clips (Rocketbox, MIT)
-const html = tpl.replace('/*VO*/', () => 'window.__VO=' + JSON.stringify(vo) + ';window.__MUSIC=' + JSON.stringify(mus) + ';window.__SFX=' + JSON.stringify(sfx) + ';window.__AV=' + JSON.stringify(av) + ';window.__AVANIM=' + anim + ';window.__TEX=' + JSON.stringify(tex) + ';').replace('/*SCRIPT*/', () => js);
+const html = tpl.replace('/*VO*/', () => 'window.__STILLS=' + JSON.stringify(stills) + ';window.__VO=' + JSON.stringify(vo) + ';window.__MUSIC=' + JSON.stringify(mus) + ';window.__SFX=' + JSON.stringify(sfx) + ';window.__AV=' + JSON.stringify(av) + ';window.__AVANIM=' + anim + ';window.__TEX=' + JSON.stringify(tex) + ';').replace('/*SCRIPT*/', () => js);
 fs.mkdirSync('dist', { recursive: true });
 fs.writeFileSync('dist/index.html', html);
 console.log('built dist/index.html', (html.length / 1024).toFixed(0) + ' KB');

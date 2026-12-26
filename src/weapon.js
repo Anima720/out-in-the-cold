@@ -2,6 +2,8 @@ import { G, THREE, rr, clamp, damp, lerp, smooth } from './core.js';
 import { fireRocket } from './vehicles.js';
 import { Builder, TEX, mat4, rbox } from './geom.js';
 import { M, TX, stdMat } from './mats.js';
+import { carbine } from './carbine.js';
+import { armoryMaterials } from './armory.js';
 import { hand, gloveMats } from './hands.js';
 import { IN } from './indoor.js';
 import { W as WLD } from './world.js';
@@ -23,7 +25,7 @@ function segm(b, A, B, r0, r1, key, color = 0xffffff, seg = 12) {
 const H = Math.PI / 2;
 // viewmodel materials: US multicam sleeves + coyote gloves with suede palms and black rubber guards (filled in initWeapon, after the PBR textures exist)
 let VM = M;
-function vmMats() { return { ...M, ...gloveMats(), shell: new THREE.MeshStandardMaterial({ color: 0xb08a3c, metalness: 1, roughness: 0.35 }) }; } // brass for belts
+function vmMats() { return { ...M, ...gloveMats(), ...armoryMaterials(), shell: new THREE.MeshStandardMaterial({ color: 0xb08a3c, metalness: 1, roughness: 0.35 }) }; } // brass for belts
 
 // hands on a rifle: right hand round the pistol grip (grip centre (0,-0.078,0.13), raked 0.3 rad), left hand under the handguard
 // around z=-0.27. The left hand + forearm go into their own builder `lb` (own group) so an underbarrel can move them onto the tube.
@@ -35,9 +37,11 @@ function rifleHands(b, fy = 0, lb = b, rb = b, hz = -0.25, trig = [0.001, -0.044
     curl: [[0.55, 0.75, 0.35], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9], [1.6, 1.75, 0.9]], spread: -0.4,
     thumb: { dir: [-0.3, -0.62, -0.72], bend: [0.1, 0.35, 0.3] }, elbow: [0.11, -0.3, 0.5] });
   // left: handguard across the palm, fingers up the far side, thumb along the near side
-  const L = hand(lb, { side: 'L', tag: 'rifleL', grip: b.prims, palm: [-0.006, -0.032 - fy, hz], fwd: [0.95, 0.2, -0.22], up: [0.05, -1, 0.06],
+  const rotate=(x,y,z)=>[x*.799-y*(-.601),-.601*x+.799*y,z];
+  const L = hand(lb, { side: 'L', tag: 'rifleL', grip: b.prims,
+    palm:rotate(-.006,-.031-fy,hz), fwd:rotate(.95,.2,-.22), up:rotate(.05,-1,.06),
     curl: [[1.4, 1.5, 0.8], [1.45, 1.55, 0.8], [1.45, 1.55, 0.8], [1.45, 1.5, 0.8]], spread: -0.3,
-    thumb: { dir: [-0.85, -0.35, -0.4], bend: [0.0, 0.15, 0.1] }, elbow: [-0.4, -0.37, 0.22] });
+    thumb: { dir:[-.85,-.58,-.17],bend:[0,.15,.1] }, elbow:[-.385,-.34,.201] });
   R.lw = new THREE.Vector3().setFromMatrixPosition(L.m).toArray();          // where the support wrist ended up (reload swings start here)
   return R;
 }
@@ -295,74 +299,13 @@ function buildPKM() {
 // RIS quad rail, straight 30-round STANAG magazine, collapsible stock. Same grip/handguard spots as the AK
 // so the shared hands fit; sight line SY, rear aperture at z=RZ, front post tip exactly on the sight line.
 function buildM4() {
-  const g = new THREE.Group(), b = new Builder(), lb = new Builder(), SY = 0.072, RZ = 0.095, FZ = -0.365;
-  // upper receiver + Picatinny rail
-  b.boxC(0, 0.007, 0.0, 0.04, 0.034, 0.25, 'gun', 0, 0, 0, 0, 0.004);
-  b.boxC(0, 0.0265, 0.0, 0.024, 0.006, 0.245, 'gun', 0, 0, 0, 0, 0.001);
-  for (let i = 0; i < 15; i++) b.boxC(0, 0.0305, -0.112 + i * 0.0155, 0.026, 0.004, 0.0075, 'gun', 0, 0, 0, 0, 0.0008);
-  b.boxC(0, 0.019, 0.132, 0.016, 0.008, 0.024, 'gun', 0, 0, 0, 0, 0.002);                       // charging handle
-  b.boxC(0, 0.019, 0.142, 0.05, 0.008, 0.01, 'gun', 0, 0, 0, 0, 0.002);
-  b.boxC(0.021, 0.008, 0.085, 0.012, 0.022, 0.034, 'gun', 0, 0, 0, 0, 0.004);                    // forward assist
-  b.cyl(0.029, 0.008, 0.09, 0.008, 0.008, 0.012, 'gunW', 0xffffff, 0, 0, H, 10);
-  b.boxC(0.0205, 0.005, 0.0, 0.002, 0.016, 0.06, 'poly', 0xffffff, 0, 0, 0, 0);                    // ejection port cover
-  b.boxC(0.023, 0.016, 0.05, 0.008, 0.012, 0.014, 'gun', 0, 0, 0, 0, 0.002);                     // brass deflector
-  // lower receiver, magwell, trigger guard, controls
-  b.boxC(0, -0.03, 0.015, 0.042, 0.042, 0.21, 'gun', 0, 0, 0, 0, 0.005);
-  b.boxC(0, -0.062, -0.058, 0.048, 0.05, 0.074, 'gun', 0, 0, 0, 0, 0.005);
-  for (const s of [-1, 1]) b.boxC(s * 0.0245, -0.072, -0.058, 0.002, 0.012, 0.07, 'gun', 0, 0, 0, 0, 0.001);
-  b.boxC(0, -0.072, 0.055, 0.01, 0.006, 0.09, 'gun', 0, 0, 0, 0, 0.002);
-  b.boxC(0, -0.061, 0.012, 0.008, 0.026, 0.006, 'gun', 0, 0, 0, 0, 0.001);
-  b.boxC(0, -0.06, 0.05, 0.005, 0.022, 0.005, 'gunW', 0xffffff, -0.25, 0, 0, 0.0015);              // trigger
-  b.boxC(-0.0225, -0.028, 0.075, 0.004, 0.008, 0.024, 'gunW', 0xffffff, 0, 0, 0, 0.0015);          // selector
-  b.boxC(-0.0225, -0.04, -0.035, 0.004, 0.022, 0.008, 'gunW', 0xffffff, 0, 0, 0, 0.0015);          // bolt catch
-  b.cyl(0.0235, -0.04, -0.012, 0.0055, 0.0055, 0.005, 'gunW', 0xffffff, 0, 0, H, 10);              // mag release
-  b.boxC(0, -0.078, 0.13, 0.03, 0.108, 0.044, 'poly', 0xffffff, -0.3, 0, 0, 0.011);                 // pistol grip
-  // buffer tube + collapsible stock
-  b.cyl(0, 0.0, 0.255, 0.0155, 0.0155, 0.27, 'gun', 0xffffff, H, 0, 0, 14);
-  b.cyl(0, 0.0, 0.132, 0.02, 0.02, 0.014, 'gunW', 0xffffff, H, 0, 0, 10);
-  b.boxC(0, -0.004, 0.345, 0.042, 0.05, 0.15, 'poly', 0xffffff, 0, 0, 0, 0.012);
-  b.boxC(0, -0.044, 0.385, 0.038, 0.05, 0.1, 'poly', 0xffffff, 0.3, 0, 0, 0.01);
-  b.boxC(0, -0.022, 0.43, 0.046, 0.115, 0.022, 'poly', 0xffffff, 0, 0, 0, 0.008);
-  b.boxC(0, -0.026, 0.29, 0.012, 0.01, 0.05, 'poly', 0xffffff, 0, 0, 0, 0.003);
-  // RIS quad rail, delta ring, handguard cap
-  const HZ = -0.235, HL = 0.2;
-  b.cyl(0, 0, -0.131, 0.029, 0.029, 0.014, 'gun', 0xffffff, H, 0, 0, 18);
-  b.boxC(0, 0, HZ, 0.046, 0.046, HL, 'gun', 0, 0, 0, 0, 0.008);
-  for (const [rx, ry] of [[0, 0.0265], [0, -0.0265], [0.0265, 0], [-0.0265, 0]]) {
-    b.boxC(rx, ry, HZ, rx ? 0.007 : 0.022, ry ? 0.007 : 0.022, HL - 0.004, 'gun', 0, 0, 0, 0, 0.001);
-    for (let i = 0; i < 12; i++) b.boxC(rx * 1.13, ry * 1.13, HZ - 0.085 + i * 0.0155, rx ? 0.004 : 0.024, ry ? 0.004 : 0.024, 0.0075, 'gun', 0, 0, 0, 0, 0.0006);
-  }
-  b.cyl(0, 0, -0.339, 0.026, 0.026, 0.01, 'gun', 0xffffff, H, 0, 0, 16);
-  // barrel, A-frame front sight base, A2 birdcage
-  b.cyl(0, 0, -0.43, 0.0095, 0.0095, 0.2, 'gun', 0xffffff, H, 0, 0, 14);
-  b.cyl(0, 0, FZ, 0.017, 0.017, 0.03, 'gun', 0xffffff, H, 0, 0, 14);
-  b.boxC(0, 0.024, FZ, 0.02, 0.036, 0.022, 'gun', 0, 0, 0, 0, 0.003);
-  b.boxC(0, 0.047, FZ, 0.013, 0.02, 0.016, 'gun', 0, 0, 0, 0, 0.002);
-  b.boxC(0, SY - 0.017, FZ, 0.024, 0.006, 0.014, 'gun', 0, 0, 0, 0, 0.001);
-  for (const s of [-1, 1]) b.boxC(s * 0.0095, SY - 0.006, FZ, 0.004, 0.026, 0.012, 'gun', 0, 0, 0, 0, 0.001);
-  b.boxC(0, SY - 0.009, FZ, 0.003, 0.018, 0.003, 'gun', 0, 0, 0, 0, 0);                            // post: tip on the sight line
-  b.boxC(0, -0.024, FZ - 0.006, 0.008, 0.02, 0.018, 'gun', 0, 0, 0, 0, 0.002);                     // bayonet lug
-  b.cyl(0, 0, -0.545, 0.0115, 0.0115, 0.05, 'gun', 0xffffff, H, 0, 0, 14);
-  for (const a of [0.75, 1.57, 2.4]) b.boxC(Math.cos(a) * 0.0105, Math.sin(a) * 0.0105, -0.55, 0.004, 0.004, 0.03, 'poly', 0xffffff, 0, 0, 0, 0);
-  b.cyl(0, 0, -0.5705, 0.0062, 0.0062, 0.002, 'poly', 0xffffff, H, 0, 0, 12);
-  // flip-up rear sight (own group, pivot on the rail so it folds flat under an optic): clamp, tower, aperture ring, wings
-  const rb = new Builder(), ry = 0.031;
-  rb.boxC(0, 0.036 - ry, 0, 0.03, 0.01, 0.034, 'gun', 0, 0, 0, 0, 0.002);
-  rb.boxC(0, 0.051 - ry, 0, 0.018, 0.022, 0.01, 'gun', 0, 0, 0, 0, 0.002);
-  rb.add(new THREE.TorusGeometry(0.0068, 0.0018, 8, 22), 'gun', 0xffffff, mat4(0, SY - ry, 0));
-  for (const s of [-1, 1]) rb.boxC(s * 0.0115, SY - 0.012 - ry, 0, 0.003, 0.024, 0.01, 'gun', 0, 0, 0, 0, 0.001);
-  const rs = new THREE.Group(); rb.build(VM, rs, { cast: false }); rs.position.set(0, ry, RZ); g.add(rs);
-  const rhb = new Builder(), HS = rifleHands(b, -0.002, lb, rhb, -0.25, [0.001, -0.064, 0.0445], [0.0185, -0.073, 0.14], [1, 0.02, 0.35]); // the AR trigger sits further ahead of the grip
-  b.build(VM, g, { cast: false });
-  const lh = leftHand(g, lb), rh = leftHand(g, rhb);
-  // straight 30-round STANAG magazine
-  const mag = new THREE.Group(), mb = new Builder();
-  mb.boxC(0, -0.15, -0.06, 0.026, 0.18, 0.066, 'gunW', 0xffffff, 0, 0, 0, 0.004);
-  for (const s of [-1, 1]) mb.boxC(s * 0.0135, -0.16, -0.06, 0.002, 0.14, 0.028, 'gunW', 0xffffff, 0, 0, 0, 0.001);
-  mb.boxC(0, -0.243, -0.061, 0.031, 0.012, 0.074, 'poly', 0xffffff, 0, 0, 0, 0.004);
-  mb.build(VM, mag, { cast: false }); mag.userData.prims = mb.prims; g.add(mag);
-  return reloadRig({ g, mag, lh, rh, rs, mount: { y: 0.0325, cy: 0.084, z: -0.012 }, ubm: { y: -0.03, z: -0.245 }, magY0: 0, sightY: SY, rearZ: RZ, muzzle: new THREE.Vector3(0, 0, -0.575), eject: new THREE.Vector3(0.026, 0.006, 0.0),
-    hip: [0.12, -0.135, -0.3], adsZ: -0.2, sprint: [0.07, -0.19, -0.28] }, HS.lw, { bolt: 'm4' });
+  const g=new THREE.Group(), lb=new Builder(), rb=new Builder();
+  const {rs,mag,boltG,grip}=carbine(VM,g);
+  const hands=rifleHands({prims:grip},-.001,lb,rb,-.224,[.001,-.064,.0445],[.0185,-.073,.14],[1,.02,.35]);
+  return reloadRig({g,mag,rs,boltG,lh:leftHand(g,lb),rh:leftHand(g,rb),
+    mount:{y:.0325,cy:.084,z:-.012},ubm:{y:-.03,z:-.245},magY0:0,
+    sightY:.072,rearZ:.085,muzzle:new THREE.Vector3(0,0,-.575),eject:new THREE.Vector3(.026,.006,0),
+    hip:[.121,-.139,-.272],adsZ:-.2,sprint:[.07,-.19,-.28]},hands.lw,{bolt:'m4'});
 }
 
 // АКС-74У: AK receiver, short plum handguard, front sight block, cylindrical booster, skeleton folding stock.
@@ -710,6 +653,8 @@ export function initWeapon() {
   WP.hemi = new THREE.HemisphereLight(0xdde6ef, 0x5d636a, 0.55); scene.add(WP.hemi);
   WP.sun = new THREE.DirectionalLight(0xfff1e2, 1.6); scene.add(WP.sun); scene.add(WP.sun.target);
   WP.fill = new THREE.PointLight(0xbcd2ff, 0.25, 1.6, 2); WP.fill.position.set(-0.37, 0.34, 0.15); cam.add(WP.fill);
+  WP.rim=new THREE.DirectionalLight(0xa8d1ff,1.6);
+  WP.rim.position.set(2,2.15,-3.9);scene.add(WP.rim);
   WP.flashLight = new THREE.PointLight(0xffb060, 0, 2.5, 2); scene.add(WP.flashLight);
   const root = new THREE.Group(); cam.add(root);
   WP.root = root;
@@ -750,6 +695,8 @@ export function resetWeapons() {
   for (const k of Object.keys(DEF)) if (!WP.st[k]) WP.st[k] = { ammo: 0, reserve: 0 };
   WP.att = { m4: { ...ATT0.m4 } }; WP.ub = null; WP.ubOn = false; WP.togT = -1; WP.tb = null;
   WP.cool = WP.dCool = WP.adsT = WP.bloom = WP.kick = WP.sprintT = WP.flashT = WP.swayX = WP.swayY = 0;
+  WP.checkT=-1; WP.checkMix=WP.checkPose=WP.sideLag=WP.fallLag=WP.landing=0;
+  WP.cyc=9;
   WP.hasIgla = false; WP.prim = 'm4'; WP.launch = null;
   WP.nades = 3; WP.reloadT = -1; WP.sw = null; WP.throwT = -1; WP.meleeT = -1; WP.heat = 0; WP.overheated = false;
   if (WP.models) equip(WP.prim, true);
@@ -960,10 +907,14 @@ export function updateViewmodel(dt, p) {
     const ind = IN.cam || 0, sk = clamp(WLD.sun.intensity / 1.9, 0, 1.2), hk = clamp(WLD.hemi.intensity / 0.6, 0.35, 1.3);
     // no sun to borrow (mine, the cage shaft): a dim warm key stands in for the work lamps so the gun still reads as metal, not a cut-out
     const dark = 1 - Math.min(1, sk / 0.35);
-    W.hemi.intensity = 0.55 * Math.max(hk, 0.5) * lerp(1, 0.42, ind);
+    W.hemi.intensity = .69 * Math.max(hk, .74) * lerp(1, .71, ind);
+    W.rim.intensity=1.24+.33*ind+.67*dark;
+    W.rim.color.set(G.north?0x88c4ff:dark>.5?0xffb070:0xc5e3ff);
+    W.fill.color.set(G.north?0xc0d8ff:dark>.42?0xffd4a5:0xd9e8ff);
     W.sun.intensity = Math.max(1.18 * sk * (1 - ind * 0.78), 0.87 * dark);
     W.sun.color.setRGB(1, lerp(0.88, 0.62, dark), lerp(0.76, 0.38, dark)); // linear: 0xfff1e2 -> lamp amber
-    W.scene.environmentIntensity = (G.scene.environmentIntensity ?? 1) * lerp(1, 0.4, ind); W.fill.intensity = 0.48 + (1 - Math.min(1, sk)) * 0.19 + ind * 0.12;
+    W.scene.environmentIntensity = Math.max(.58,(G.scene.environmentIntensity ?? 1) * lerp(1,.65,ind));
+    W.fill.intensity=.68+(1-Math.min(1,sk))*.21+ind*.04;
   }
   // Cant the complete gun/optic around the eye's view axis, not the weapon's grip origin.
   W.root.rotation.z = W.inspect ? 0 : -(p.leanOff || 0) * 0.3 * (1 - W.adsT);   // hip: gun cants with the lean; ADS: rigid with the eye so sight/reticle stay on the crosshair
@@ -973,8 +924,9 @@ export function updateViewmodel(dt, p) {
   if (W.overheated && W.heat < 0.35) W.overheated = false;
   const ads = W.adsT, spr = W.sprintT;
   W.kick = damp(W.kick, 0, 14, dt);
-  W.swayX = damp(W.swayX, clamp(-p.lookDX * 0.0009, -0.04, 0.04), 8, dt);
-  W.swayY = damp(W.swayY, clamp(p.lookDY * 0.0009, -0.04, 0.04), 8, dt);
+  const perFrame=.0009 * clamp(1/Math.max(dt*60,.2),.45,2.4);
+  W.swayX = damp(W.swayX, clamp(-p.lookDX * perFrame, -0.04, 0.04), 8, dt);
+  W.swayY = damp(W.swayY, clamp(p.lookDY * perFrame, -0.04, 0.04), 8, dt);
   const bobA = p.bobAmt * (1 - ads * 0.85);
   const bx = Math.sin(p.bobPhase * Math.PI * 2) * 0.012 * bobA, by = -Math.abs(Math.cos(p.bobPhase * Math.PI * 2)) * 0.012 * bobA;
   const breathe = Math.sin(G.real * 1.6) * 0.0015 * (1 - ads * 0.7);
@@ -984,6 +936,23 @@ export function updateViewmodel(dt, p) {
   let x = lerp(hip[0], 0, ads) - ubh * (0.012 + W.ubK * 0.018), y = lerp(hip[1], -mdl.sightY, ads) + ubh * (0.028 + W.ubK * 0.035), z = lerp(hip[2], mdl.adsZ - mdl.rearZ, ads);
   x = lerp(x, sp[0], spr); y = lerp(y, sp[1], spr); z = lerp(z, sp[2], spr);
   let rx = spr * -0.3, ry = spr * 0.62, rz = spr * 0.32 + W.ubK * 0.3 * (1 - ads * 0.8);
+  if(W.cur==='m4'){
+    const low=(1-ads)*(1-spr);
+    ry+=.092*low;rx+=.012*low;rz-=.026*low;
+  }
+  // The stock follows the shoulder before the barrel catches up. Dampen the
+  // vertical response separately so that touching down has a brief rebound.
+  const free=(1-ads)*(W.hidden||busy()||p.mantle?0:1);
+  W.sideLag=damp(W.sideLag,clamp(p.vel.x*Math.cos(p.yaw)-p.vel.z*Math.sin(p.yaw),-5.2,5.2),8.5,dt);
+  W.fallLag=damp(W.fallLag,clamp(p.vel.y,-7,6),8,dt);
+  W.landing=damp(W.landing,p.landDip,12,dt);
+  const step=p.bobPhase*Math.PI*2;
+  x+=free*(-.0022*W.sideLag+spr*.009*Math.cos(step-.4));
+  y+=free*(-.0022*W.fallLag+.31*p.landDip-.36*W.landing);
+  z+=free*.011*spr*Math.cos(2*step-.43);
+  rx+=free*(.0065*W.fallLag+.6*p.landDip-.78*W.landing+.024*spr*Math.sin(step*2));
+  ry+=free*(.006*W.sideLag-.015*Math.sin(step-.3)*p.bobAmt);
+  rz+=free*(-.012*W.sideLag+(.013+spr*.029)*Math.cos(step)*p.bobAmt);
   if (p.kneeT>0) {
     const lower=Math.sin(Math.PI*p.kneeT/.55)*(1-ads);
     rz-=lower*.26; x-=.021*lower; y-=.013*lower;
@@ -1116,14 +1085,14 @@ export function updateViewmodel(dt, p) {
       const TE = E ? 0.92 : 0.86, r = keys([[0, 0], [0.1, 1], [TE, 1], [Math.min(0.99, TE + 0.08), 0]], u);
       rx += r * K.rot[0]; ry += r * K.rot[1]; rz += r * K.rot[2]; x += r * K.dp.x; y += r * K.dp.y; z += r * K.dp.z;
       // feed cover
-      const ca = keys([[0.13, 0], [0.24, 1], [0.69, 1], [0.775, 0]], u) * 1.3;
+      const ca = keys([[0.13, 0], [0.24, 1], [0.704, 1], [0.775, 0]], u) * 1.3;
       K.cover.rotation.x = -ca; rx -= jolt(0.78, 0.05) + jolt(0.25, 0.015);
       // the hand on the cover: carried with the latch as it swings, approaching and leaving from the upper left
-      const CHv = (u > 0.04 && u < 0.34) || (u > 0.6 && u < 0.86);
+      const CHv = (u >= 0.074 && u < 0.278) || (u >= 0.662 && u < 0.84);
       K.coverHand.visible = CHv;
       if (CHv) {
-        const off = u < 0.5 ? keysV([[0.04, [-0.1, -0.22, 0.12]], [0.12, [0, 0, 0]], [0.255, [0, 0, 0]], [0.34, [-0.1, -0.2, 0.12]]], u)
-          : keysV([[0.6, [-0.1, -0.2, 0.12]], [0.68, [0, 0, 0]], [0.8, [0, 0, 0]], [0.86, [-0.1, -0.22, 0.12]]], u);   // in and out from below
+        const off = u < 0.5 ? keysV([[0.074, [-0.13, -0.24, 0.12]], [0.12, [0, 0, 0]], [0.234, [0, 0, 0]], [0.278, [-0.16, -0.42, 0.16]]], u)
+          : keysV([[0.662, [-0.16, -0.42, 0.16]], [0.704, [0, 0, 0]], [0.788, [0, 0, 0]], [0.84, [-0.1, -0.24, 0.12]]], u);   // in and out from below
         const L0 = _rv1.set(K.CV[0], K.CV[1] + 0.012, K.CV[2] + K.CL - 0.004);
         _aq.setFromAxisAngle(_XA, -ca); const La = _rv2.set(0, 0.012, K.CL - 0.004).applyQuaternion(_aq).add(_rv3.fromArray(K.CV));
         _aq.setFromAxisAngle(_XA, -ca * 0.45);
@@ -1132,16 +1101,16 @@ export function updateViewmodel(dt, p) {
       }
       // support hand off the bipod legs and back
       if (LA) {
-        const away = smooth(clamp(u / 0.1, 0, 1)) * (1 - smooth(clamp((u - (TE - 0.04)) / 0.09, 0, 1)));
+        const away = smooth(clamp(u / 0.074, 0, 1)) * (1 - smooth(clamp((u - (E ? 0.88 : 0.84)) / 0.084, 0, 1)));
         armTo(LA, RL.le, RL.law, _rv2.copy(RL.law).addScaledVector(RL.drop, away));
         LA.visible = away < 0.97;
       }
       // the box hand: off the old box, back with a full one, then lays the belt on the tray
-      const D0 = [-0.06, -0.3, 0.12], T1 = 0.3, T6 = 0.555;
-      const d = keysV([[0.24, D0], [T1, [0, 0, 0]], [0.33, [0, -0.006, 0]], [0.43, [-0.08, -0.42, 0.14]], [0.47, [-0.08, -0.42, 0.14]], [0.53, [0.004, -0.05, 0.004]], [T6, [0, 0, 0]],
-        [0.575, [0, 0, 0]], [0.61, [-0.012, 0.115, 0.05]], [0.635, [-0.016, 0.118, 0.05]], [0.7, [-0.08, -0.3, 0.12]]], u);
-      const q = keysV([[T1, [0, 0, 0]], [0.36, [-0.2, 0, 0.1]], [0.5, [0.15, 0, -0.05]], [T6, [0, 0, 0]], [0.575, [0, 0, 0]], [0.61, [0.1, -0.2, -0.55]], [0.635, [0.1, -0.2, -0.55]], [0.7, [0, 0, 0]]], u);
-      const showOuter = u > 0.24 && u < 0.7;
+      const D0 = [-0.06, -0.3, 0.12], T1 = 0.32, T6 = 0.555;
+      const d = keysV([[0.278, D0], [T1, [0, 0, 0]], [0.33, [0, -0.006, 0]], [0.43, [-0.08, -0.42, 0.14]], [0.47, [-0.08, -0.42, 0.14]], [0.53, [0.004, -0.05, 0.004]], [T6, [0, 0, 0]],
+        [0.575, [0, 0, 0]], [0.61, [-0.012, 0.115, 0.05]], [0.635, [-0.016, 0.118, 0.05]], [0.662, [-0.1, -0.33, 0.12]]], u);
+      const q = keysV([[T1, [0, 0, 0]], [0.36, [-0.2, 0, 0.1]], [0.5, [0.15, 0, -0.05]], [T6, [0, 0, 0]], [0.575, [0, 0, 0]], [0.61, [0.1, -0.2, -0.55]], [0.635, [0.1, -0.2, -0.55]], [0.662, [0, 0, 0]]], u);
+      const showOuter = u >= 0.278 && u < 0.662;
       RL.outer.visible = showOuter;
       if (showOuter) {
         RL.clone.visible = u >= T1 && u < T6;
@@ -1247,6 +1216,7 @@ export function updateViewmodel(dt, p) {
       const fam = PI ? 'pistol' : RL.bolt === 'm4' ? 'ar' : 'ak', fs = (n) => (A.b?.[`${n}_${fam}`] ? `${n}_${fam}` : n); // recorded foley when loaded
       if (W.rsnd === 0 && u > T2) { W.rsnd = 1; play(fs('magout'), { vol: 0.75, rev: 0.1 }); }
       if (W.rsnd === 1 && u > T6 - 0.012) { W.rsnd = 2; play(fs('magin'), { vol: 0.85, rev: 0.1 }); }
+      if(E&&W.cur==='m4')W.boltZ=.054*(1-smooth((u-T6-.053)/.031));
       const tBolt = PI ? T6 + 0.05 : AKB ? T6 + 0.19 : T6 + 0.07;
       if (W.rsnd === 2 && E && u > tBolt) { W.rsnd = 3; play(fam === 'ak' && A.b?.rack_ak ? 'rack_ak' : fs('bolt'), { vol: 0.75, rev: 0.1 }); if (!AKB && !PI) rx -= 0.05; }
     } else if (mdl.rk) {
@@ -1299,7 +1269,7 @@ export function updateViewmodel(dt, p) {
   // the action cycles with each shot: AK carrier and knob run back, the pistol slide recoils and locks back on the last round
   W.cyc = (W.cyc ?? 9) + dt;
   const cyc = W.cyc < 0.065 ? Math.sin(clamp(W.cyc / 0.065, 0, 1) * Math.PI) : 0;
-  if (mdl.boltG) mdl.boltG.position.z = W.boltZ != null ? W.boltZ : cyc * 0.075;
+  if (mdl.boltG) mdl.boltG.position.z = W.boltZ ?? (W.cur==='m4' ? (W.ammo===0?.054:cyc*.054) : cyc*.075);
   if (mdl.slide) {
     const lock = W.slideLock != null ? W.slideLock : W.cur === 'pistol' && W.ammo === 0 && W.cyc > 0.03;
     mdl.slide.position.z = lock ? 0.026 : cyc * 0.028;
@@ -1309,6 +1279,28 @@ export function updateViewmodel(dt, p) {
   const sv = mdl.optic === 'x2' && W.cur === W.prim && W.adsT > 0.86 && !busy() && !W.hidden;
   mdl.g.visible = !sv; W.attm.scope.visible = sv;
   if (sv) W.attm.scope.position.set(W.swayX * 0.5 + bx * 0.3, W.swayY * 0.5 + by * 0.3 + breathe, W.kick * 0.01);
+  // Inspection has no gameplay lock. Both grips stay attached to the moving
+  // receiver. A turn of the supporting wrist brings the upper rail into view.
+  if (W.hidden||p.mantle||p.downed||busy()||G.north) W.checkT=-1;
+  if (W.checkT>=0){
+    W.checkT+=dt; W.checkPose=W.checkT;
+    W.checkMix=smooth(W.checkT/.53)*smooth((3.58-W.checkT)/.57);
+    if(W.checkT>=3.58) W.checkT=-1;
+  }else{
+    W.checkMix=damp(W.checkMix,0,(W.cool>0||busy()||ads>.01)?38:19,dt);
+  }
+  if(W.checkMix>.0002){
+    const t=W.checkPose, mix=W.checkMix*(1-ads);
+    const pistol=W.cur==='pistol', long=W.cur==='igla'||W.cur==='rpg'||W.cur==='pkm'||W.cur==='svd';
+    const roll=smooth((t-1.35)/.67)-smooth((t-2.7)/.55);
+    const lift=Math.sin((t-.35)*1.85), ease=Math.sin(t*2.2);
+    x=lerp(x,(pistol?-.002:long?.099:.075)+roll*(pistol?.001:.057)+ease*.013,mix);
+    y=lerp(y,(pistol?.007:long?-.057:-.03)+lift*.018+roll*.03,mix);
+    z=lerp(z,(pistol?-.42:long?-.64:-.512)+roll*(pistol?.035:.062)+.018*ease,mix);
+    rx=lerp(rx,.192+.043*ease-.14*roll,mix);
+    ry=lerp(ry,1.068+.076*lift-.26*roll,mix);
+    rz=lerp(rz,.096+(pistol?.45:.49)*roll+.048*ease,mix);
+  }
   if (W.inspect) { const q = W.inspect; x = q[3]; y = q[4]; z = q[5]; rx = q[0]; ry = q[1]; rz = q[2]; } // test hook: fixed pose
   { const ub = W.ubOn && W.cur === W.prim && mdl.ub; if (W._fub !== ub) { W._fub = ub; W.flash.position.copy(ub ? mdl.ubMuzzle : mdl.muzzle); } }
   const kz = W.cur === 'pistol' ? 0.045 : 0.035, kr = W.cur === 'pistol' ? 0.09 : 0.045;

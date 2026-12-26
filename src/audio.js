@@ -434,8 +434,15 @@ export async function loadMusic(map) {
   if (n && M.mode && M.mode !== 'off') { const m = M.mode; M.mode = ''; musicMode(m); }
   return n;
 }
-function playCue(id, fast) {
-  if (cue && cue.id === id && !cue.ended) return;
+export function seekEpilogue(offset){
+  if(!A.on||!A.ctx)return;
+  A.creditsStart=A.ctx.currentTime-offset;
+  if(!A.musicReady||!A.cues?.END_CREDITS)return;
+  if(offset>=A.cues.END_CREDITS.duration){musicMode('off');return;}
+  playCue('END_CREDITS',true,offset);
+}
+function playCue(id, fast, offset=0) {
+  if (!offset && cue && cue.id === id && !cue.ended) return;
   const ctx = A.ctx, t = ctx.currentTime;
   if (cue) { const c = cue; c.g.gain.cancelScheduledValues(t); c.g.gain.setTargetAtTime(0, t, fast ? 0.05 : 0.6); setTimeout(() => c.stop(), 4000); }
   cue = null; A.scoreName=id;
@@ -445,7 +452,7 @@ function playCue(id, fast) {
   let next = t + 0.03;
   const sched = () => {
     while (next < ctx.currentTime + 1.2) {
-      const s = ctx.createBufferSource(); s.buffer = buf; s.connect(g); s.start(next); srcs.push(s);
+      const s = ctx.createBufferSource(); s.buffer = buf; s.connect(g); s.start(next,offset); srcs.push(s);
       if (srcs.length > 4) srcs.shift();
       next = once ? Infinity : next + buf.duration - 0.03;
     }
@@ -462,12 +469,15 @@ function playCue(id, fast) {
 export function musicMode(mode) {
   if (!A.on) return;
   mixMode(A,mode);
+  if(mode==='credits') A.creditsStart ??= A.ctx.currentTime;
+  else A.creditsStart=null;
   if (A.musicReady && Object.keys(A.cues).length) {
     M.mode = mode;
     for (const k of Object.keys(M.layers)) M.layers[k].gain.setTargetAtTime(0, A.ctx.currentTime, 0.2);
     const id = (CUEMAP[mode] || []).find((k) => A.cues[k]) || null;
     if (id && cue && cue.id === id && !ONCE.has(id)) return; // already playing
-    playCue(id, mode === 'silence');
+    if(id==='END_CREDITS')seekEpilogue(Math.max(0,A.ctx.currentTime-A.creditsStart));
+    else playCue(id, mode === 'silence');
     return;
   }
   M.mode = mode;

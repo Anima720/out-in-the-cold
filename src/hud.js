@@ -44,12 +44,23 @@ export function initHUD() {
     const N = { 0: '北', 45: '东北', 90: '东', 135: '东南', 180: '南', 225: '西南', 270: '西', 315: '西北' };
     for (let d = -360; d <= 720; d += 15) { const k = ((d % 360) + 360) % 360; h += `<span class="${N[k] !== undefined ? 'c' : ''}" style="left:${(d + 360) * 4}px">${N[k] ?? k}</span>`; }
     st.innerHTML = h; HUD.compStrip = st; HUD.compTgt = HUD.comp.querySelector('.tgt'); }
-  HUD.credits = $('div', 'credits', ui, '<div class="roll"></div>');
+  HUD.credits = $('div', 'credits', ui);
   HUD.toastEl = $('div', 'toast', ui);
   HUD.ftag = $('div', 'ftag', ui);
   HUD.scope = $('div', 'scope', ui, '<div class="scope-ret"><i></i><i></i><b></b></div>'); HUD.scopeRet = HUD.scope.firstChild;
   HUD.threat = $('div', 'threat', ui, '<b></b><i></i><span></span>'); HUD.thS = HUD.threat.querySelector('span'); HUD.thA = HUD.threat.querySelector('b');
   initMinimap(ui);
+  // Read widths after layout. Synchronous clientWidth reads after mutating
+  // ammo text used to force the browser to lay out the whole HUD each frame.
+  if(typeof ResizeObserver!=='undefined'){
+    HUD.sizes=new ResizeObserver(entries=>{
+      for(const e of entries) if(e.contentRect.width>0){
+        if(e.target===HUD.comp) HUD.stripW=e.contentRect.width;
+        if(e.target===MM.el) MM.width=e.contentRect.width;
+      }
+    });
+    HUD.sizes.observe(HUD.comp);HUD.sizes.observe(MM.el);
+  }
   HUD.hitT = 0; HUD.dmgList = []; HUD.mk = null; HUD.lk = null; HUD.th = null;
   G.hud = HUD;
 }
@@ -143,6 +154,7 @@ export function updateHUD(dt) {
     if (HUD._bigT > 0 && (HUD._bigT -= dt) <= 0) HUD.big.classList.remove('on');
     if (HUD._toT > 0 && (HUD._toT -= dt) <= 0) HUD.toastEl.classList.remove('on');
   }
+  if (G.state==='cine') return;
   const aiming = G.state === 'play' && !P.mounted && WP.adsT > 0.6;
   if (HUD._ads !== aiming) { HUD._ads = aiming; HUD.root.classList.toggle('ads', aiming); }
   // ammo / heat
@@ -150,7 +162,10 @@ export function updateHUD(dt) {
     HUD.amN.textContent = '∞'; HUD.amR.textContent = ''; HUD.amW.textContent = 'DShK 12.7mm';
     HUD.heat.style.display = 'block'; HUD.heatI.style.width = `${WP.heat * 100}%`; HUD.heat.classList.toggle('hot', WP.overheated);
   } else {
-    HUD.amN.textContent = WP.ammo; HUD.amR.textContent = `/ ${WP.reserve}`; HUD.amW.textContent = WP.reloadT >= 0 ? '换弹中…' : curDef().name;
+    const mag=String(WP.ammo), bag=`/ ${WP.reserve}`, name=WP.reloadT>=0?'换弹中…':curDef().name;
+    if(HUD.amN.textContent!==mag)HUD.amN.textContent=mag;
+    if(HUD.amR.textContent!==bag)HUD.amR.textContent=bag;
+    if(HUD.amW.textContent!==name)HUD.amW.textContent=name;
     HUD.heat.style.display = 'none';
     HUD.amN.classList.toggle('low', WP.ammo <= 8);
   }
@@ -170,7 +185,7 @@ export function updateHUD(dt) {
       HUD.ftag.style.transform = `translate(${((_v3.x + 1) / 2) * innerWidth}px, ${((1 - _v3.y) / 2) * innerHeight}px) translate(-50%, -100%)`; }
     else HUD.ftag.style.opacity = '0'; }
   // compass + objective bearing
-  { const hd = ((-P.yaw * 180) / Math.PI % 360 + 360) % 360, w = HUD.comp.clientWidth || 560;
+  { const hd = ((-P.yaw * 180) / Math.PI % 360 + 360) % 360, w = HUD.stripW || HUD.comp.clientWidth || 560;
     HUD.compStrip.style.transform = `translateX(${w / 2 - (hd + 360) * 4}px)`;
     if (HUD.mk) { const dx = HUD.mk.pos.x - P.pos.x, dz = HUD.mk.pos.z - P.pos.z; let b = (Math.atan2(dx, -dz) * 180) / Math.PI - hd; b = ((b + 540) % 360) - 180;
       HUD.compTgt.style.display = Math.abs(b) < 66 ? 'block' : 'none'; HUD.compTgt.style.left = `${w / 2 + b * 4}px`; }
@@ -193,7 +208,7 @@ export function updateHUD(dt) {
   // crosshair spread
   const spr = P.mounted ? 10 : 8 + (1 - WP.adsT) * (14 + WP.bloom * 30 + (P.moving ? 10 : 0));
   HUD.cross.style.setProperty('--s', `${spr}px`);
-  HUD.cross.style.opacity = P.mounted ? 0.9 : String(clamp(1 - WP.adsT * 1.6 - WP.sprintT, 0, 1));
+  HUD.cross.style.opacity = WP.checkT>=0 ? '0' : P.mounted ? 0.9 : String(clamp(1 - WP.adsT * 1.6 - WP.sprintT, 0, 1));
   HUD.hitT -= dt;
   HUD.hitm.style.opacity = HUD.hitT > 0 ? '1' : '0';
   // health feedback
@@ -216,7 +231,7 @@ export function updateHUD(dt) {
     HUD.marker.style.transform = `translate(${x}px, ${y}px)`;
     const d = G.camera.position.distanceTo(HUD.mk.pos);
     HUD.markerT.textContent = `${HUD.mk.label ? HUD.mk.label + ' ' : ''}${Math.round(d)}米`;
-    HUD.marker.style.opacity = d < 2.5 ? '0' : '1';
+    HUD.marker.style.opacity = d < 2.5 || WP.checkT>=0 ? '0' : '1';
   } else HUD.marker.style.opacity = '0';
   if (HUD.lk && G.state === 'play') {
     _v.copy(HUD.lk.pos).project(G.camera);
@@ -301,7 +316,7 @@ function updateMinimap(dt) {
   if (!show) return;
   MM.acc += dt; if (MM.acc < 0.05) return; MM.acc = 0;
   const cv = MM.cv, g = MM.ctx, P = G.player;
-  const css = MM.el.clientWidth || 176, dpr = Math.min(2, devicePixelRatio || 1), S = Math.round(css * dpr);
+  const css = MM.width || MM.el.clientWidth || 176, dpr = Math.min(2, devicePixelRatio || 1), S = Math.round(css * dpr);
   if (cv.width !== S) { cv.width = cv.height = S; MM.size = S; MM.font = `700 ${Math.round(9 * dpr)}px sans-serif`; }
   const key = (G.lvl || 0) * 1e6 + G.boxes.length;
   if (key !== MM.key) { MM.key = key; buildFoot(); }

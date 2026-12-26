@@ -21,7 +21,7 @@ const KEYS = [
   ['W A S D', '移动'], ['Shift', '冲刺'], ['C', '蹲伏'], ['空格', '跳跃 / 攀爬'],
   ['Q / E', '左右探身'], ['左 / 右键', '射击 / 瞄准'], ['R', '换弹'], ['F', '互动 / 近战'],
   ['1 / 2 / 3', '切换武器'], ['X', '下挂武器'], ['G', '投掷 / 掷回'], ['4', '阔剑地雷'],
-  ['T', '指定 / 取消集火'], ['冲刺 + C', '滑铲'], ['B', '收录电报'], ['V', '近战'], ['F3', '帧率和分辨率'], ['F11', '全屏'], ['Esc', '暂停 / 返回'],
+  ['T', '指定 / 取消集火'], ['冲刺 + C', '滑铲'], ['B', '收录电报'], ['V', '近战'], ['I', '检视武器'], ['F3', '帧率和分辨率'], ['F11', '全屏'], ['Esc', '暂停 / 返回'],
 ];
 const group = (title, tag, values, active) => `<div class="option"><span>${title}</span><div class="seg">${values.map(([k, label]) =>
   `<button data-${tag}="${k}" aria-pressed="${active === k}">${label}</button>`).join('')}</div></div>`;
@@ -91,7 +91,9 @@ export function showTitle(q, setQuality, begin) {
   const diff = `<div class="diffs">${Object.entries(DIFF).map(([k,d],i) =>
     `<button class="diff" data-go="${k}" aria-pressed="${G.diffKey===k}"><b>${d.name}<i>${'▰'.repeat(i+1)}</i></b><span>${NOTES[k]}</span></button>`).join('')}</div>`;
   const chapters = `<div class="chapters">${CHAPTERS.map(([k,n,t,d]) =>
-    `<button class="chap" data-k="${k}"><small>${n}</small><b>${t}</b><span>${d}</span></button>`).join('')}</div>`;
+    `<button class="chap" data-k="${k}"><small>${n}</small><b>${t}</b><span>${d}</span></button>`).join('')}</div>
+    <div class="archive-film"><button data-film="full">重看尾声　›</button>
+    <button data-film="flight">搜救彩蛋　›</button><button data-film="credits">演职员表　›</button></div>`;
   HUD.showMenu('title', `<canvas class="flurries" aria-hidden="true"></canvas><div class="m-title">
     <div class="m-eyebrow"><i></i>西伯利亚　/　钻石矿区</div>
     <h1 class="m-word">弃于寒冬<span class="m-subtitle">OUT IN THE COLD</span></h1>
@@ -109,6 +111,7 @@ export function showTitle(q, setQuality, begin) {
   ${panel('chap','章节选择',chapters,`<span class="chap-diff">${G.diff.name}</span>`)}
   ${panel('log','留灯人',journal(),`<span class="chap-diff">夜班电报　${countSignals()} / 4</span>`)}
   ${panel('set','设置与按键',settings(q))}`, {
+    '[data-film]': e=>G.replayFilm(e.currentTarget.dataset.film),
     '[data-north]': e => begin(8,e.currentTarget.dataset.north),
     '[data-p]': e => select(e.currentTarget.dataset.p), '[data-close]': closePanel,
     '[data-go]': e => { G.setDiff(e.currentTarget.dataset.go); begin(10); },

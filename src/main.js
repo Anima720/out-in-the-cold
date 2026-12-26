@@ -23,7 +23,7 @@ import { updateAI } from './ai.js';
 import { updateVehicles } from './vehicles.js';
 import { initHUD, updateHUD, HUD } from './hud.js';
 import { startCheckpoint, updateDirector, D, LINES } from './director.js';
-import './part5.js';
+import { clear5 } from './part5.js';
 import { updatePickups, clearPickups } from './pickups.js';
 import { updateCine } from './cine.js';
 import './cave.js';
@@ -57,6 +57,7 @@ async function boot() {
   G.onRetry = (k, step) => { HUD.hideMenu(); begin(k, step); };
   G.saveCk = (k) => { if (window.__ready && CHECKPOINT.has(k)) save('ck', k); };
   G.showTitle = goHome;
+  G.replayFilm = replayFilm;
   if (params.god) P.god = true;
   // test hooks
   window.__THREE = THREE; window.__M = M;
@@ -131,14 +132,28 @@ function startAmbience() {
   A.windLoop = loop('wind', { vol: 0 });
 }
 
+function beginSound(){
+  if (!A.ctx) { if (initAudio()) { startAmbience(); loadAllVO(window.__VO).then((n) => { window.__voLoaded = n; }); loadMusic(window.__MUSIC).then((n) => { window.__musicLoaded = n; }); loadSFX(window.__SFX).then((n) => { window.__sfxLoaded = n; }); } }
+  if (A.on && !A.loops.has(A.trainLoop)) startAmbience();
+  resumeAudio();
+}
+function replayFilm(which){
+  invalidateStage();leaveNorth();clearInput();G.cineRestore?.();
+  G.leaveCave?.();G.leavePart5?.();clear5();
+  for(const c of T.cars)c.group.visible=false;
+  if(T.wheels)T.wheels.visible=false;
+  if(T.dshk)T.dshk.yaw.visible=false;
+  input.enabled=false;G.paused=false;HUD.hideMenu();
+  beginSound();if(A.trainLoop)A.trainLoop.setVol(0);
+  G.playEpilogue(which);
+}
+
 function begin(k,step) {
   if (!CHECKPOINT.has(k)&&k!==NORTH) return;
   leaveNorth();
   clearInput();
   if (G.cineRestore) G.cineRestore();
-  if (!A.ctx) { if (initAudio()) { startAmbience(); loadAllVO(window.__VO).then((n) => { window.__voLoaded = n; }); loadMusic(window.__MUSIC).then((n) => { window.__musicLoaded = n; }); loadSFX(window.__SFX).then((n) => { window.__sfxLoaded = n; }); } }
-  if (A.on && !A.loops.has(A.trainLoop)) startAmbience();
-  resumeAudio();
+  beginSound();
   requestLock(canvas);
   input.enabled = true;
   HUD.hideMenu();
@@ -196,13 +211,13 @@ function tick(rdt, render) {
     ambience(dt);
   } else if (G.state === 'cine') {
     updateCine(rdt);
-    updateWorld(rdt); updateHumans(rdt); updateFX(rdt);
+    if(!G.stillFrame){updateWorld(rdt); updateHumans(rdt); updateFX(rdt);}
   } else if (G.state === 'title') {
     updateTitle(rdt); endFrame(); return;
   }
   updateHUD(rdt);
   updateListener(G.camera);
-  if (render && !needsStage()) {
+  if (render && !G.stillFrame && !needsStage()) {
     if (PP.composer) renderPost(rdt, G.state === 'play' ? clamp(1 - P.health / 60, 0, 1) : 0, G.state === 'play' ? clamp((1 - G.timeScale) * 1.3, 0, 1) : 0);
     else {
       const r = G.renderer;
