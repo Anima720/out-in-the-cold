@@ -180,12 +180,12 @@ function skyLight(kit,scene){
   const fogColor=new T.Color(0x8495ab);
   scene.fog=new T.FogExp2(fogColor,.022);
   scene.background=fogColor;
-  scene.environmentIntensity=.62;
+  scene.environmentIntensity=.53;
   const sun=new T.DirectionalLight(0xffd3a5,3.36);
-  sun.position.copy(sunDir);
-  const fill=new T.DirectionalLight(0xbddfff,1.15);
+  sun.name='Battery key';sun.position.copy(sunDir);
+  const fill=new T.DirectionalLight(0xbddfff,.87);
   fill.position.set(-.38,.64,.5);
-  scene.add(sun,fill,new T.HemisphereLight(0xc1dfff,0x768698,1.28));
+  scene.add(sun,fill,new T.HemisphereLight(0xc1dfff,0x768698,1.17));
   const uniforms={
     top:{value:new T.Color(0x293e65)},bot:{value:fogColor},sunDir:{value:sunDir},
     lattice:W.sky?.material.uniforms.lattice||{value:kit.own(cloudLattice())},
@@ -248,7 +248,7 @@ function snowfield(kit,scene){
     vertexColors:true,roughness:.86,envMapIntensity:.48,
     map:TX.snow?.map||kit.spray,normalMap:TX.snow?.normalMap||null,normalScale:new T.Vector2(.82,.82)
   }));
-  scene.add(new T.Mesh(g,mat));
+  const floor=new T.Mesh(g,mat);floor.name='Boreal snowfield';scene.add(floor);
 }
 
 function treeline(kit,scene){

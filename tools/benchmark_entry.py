@@ -29,6 +29,7 @@ CASES = {
     'daybreak': ('90',''),
     'blackout': ('90',''),
     'deck': ("90,'sortie'",''),
+    'gunline': ('90','place(1.45,4.3,-3.05,0,-.27);__sim(.25)'),
     'barrage': ('90','place(1.45,4.3,-3.05,0,-.27);__sim(.25)'),
     'support': ('90','place(1.45,4.3,-3.05,0,-.27);__sim(.25)'),
     'pilot': ('90',''),
@@ -74,9 +75,13 @@ Object.assign(window,{
       if(name==='blackout'&&frame===72){
         s.phase='combat';s.wave=25;s.sent=32;s.timer=90;
       }
-      if(frame===5&&['watch','barrage','support'].includes(name))tap('Enter');
-      if(name==='barrage'){
-        for(const [n,k] of [[24,'field'],[105,'naval']])if(frame===n){
+      if(frame===5&&['watch','barrage','gunline','support'].includes(name))tap('Enter');
+      if(name==='barrage'||name==='gunline'){
+        // Barrage changes feeds in flight. Gunline instead covers all
+        // six field salvos before observing the full naval cut at 120 Hz.
+        if(name==='gunline'&&frame===20)__input.down.add('KeyZ');
+        if(name==='gunline'&&frame===915)__input.down.delete('KeyZ');
+        for(const [n,k] of [[24,'field'],[name==='gunline'?484:105,'naval']])if(frame===n){
           const ok=s.battery.call(k,new __THREE.Vector3(1,0,-18));
           if(ok)__events.push(k);
         }

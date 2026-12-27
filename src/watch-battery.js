@@ -31,14 +31,20 @@ export function batteries(s,ground){
   const missions=[];
   // Both camera units belong to the exercise. Reuse them between orders
   // so confirming a mark never builds a ship or links an ocean shader.
-  const films=new Map(),queue=Object.keys(tubes);
+  const films=new Map(),queue=Object.keys(tubes),shared={};
+  let quality=G.renderQuality||G.quality;
   let film=null,live=null;
   function stage(kind){
     if(!kind||!tubes[kind])return;
-    if(!films.has(kind))films.set(kind,batteryFilm(kind,tubes[kind]));
+    if(!films.has(kind))films.set(kind,batteryFilm(kind,tubes[kind],shared));
     return films.get(kind);
   }
   function prepare(r){
+    const q=G.renderQuality||G.quality;
+    if(q!==quality){
+      quality=q;
+      queue.splice(0,queue.length,...Object.keys(tubes));
+    }
     if(!queue.length)return '';
     const kind=queue.shift();
     stage(kind)?.prime(r);
@@ -49,7 +55,7 @@ export function batteries(s,ground){
   function dispose(){
     clear();queue.length=0;
     for(const unit of films.values())unit?.dispose();
-    films.clear();
+    films.clear();shared.view?.dispose();shared.view=null;
   }
   function call(kind,target){
     if(s.phase!=='combat'||missions.some(m=>m.kind===kind))return false;

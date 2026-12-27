@@ -137,9 +137,7 @@
 .watch-map-panel h2 { font-size:1.36em; }
 .battery-film {
   position:absolute; left:1.4vw; bottom:2vh; z-index:4; width:min(41vw,72vh);
-  aspect-ratio:16/9; pointer-events:none; outline:1px solid #b3dbdd82;
-  box-shadow:0 4px 19px #000b, inset 0 1em 3em #00132360;
-  background:linear-gradient(#001018a8,transparent 18%,transparent 85%,#00101850);
+  aspect-ratio:16/9; pointer-events:none;
   color:#edf8fb; text-shadow:0 1px 3px #000; font-size:clamp(10px,1.6vh,18px);
   text-align:left; letter-spacing:.06em;
 }

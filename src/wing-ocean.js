@@ -57,6 +57,9 @@ void main(){
 const water=weather+`
 varying vec3 wp;
 varying vec3 slope;
+#ifdef GUNLINE
+  uniform vec4 pressure[3];
+#endif
 float trail(vec2 p,float size,float noise){
   p/=size;
   float off=abs(p.x)-3.-max(p.y+47.,0.)*.102;
@@ -86,6 +89,25 @@ void main(){
   float pools=pow(max(0.,cos(.257*rays.y)),5.);
   c+=hit*smoothstep(.043,.154,refl.y)*(1.-smoothstep(100.,153.,abs(rays.y)))*
      mix(vec3(.013,.081,.131),vec3(.284,.126,.037),pools)*(.47+w.y);
+  #ifdef GUNLINE
+    // Use the ignition positions, not the recoiling barrels. The flash
+    // travels with the reflection vector. Pressure reaches the surface
+    // later and kicks a thin, broken scarf of spray off the swells.
+    float wash=0.;
+    for(int i=0;i<3;i++){
+      float age=pressure[i].w;
+      if(age<0.||age>.68)continue;
+      vec3 delta=pressure[i].xyz-wp;
+      float range=max(1.,length(delta));
+      float cover=smoothstep(9.,18.,wp.x);
+      float glint=max(0.,dot(refl,delta/range));
+      float profile=pow(glint,29.)*.51+pow(glint,194.)*2.5+pow(glint,540.)*5.3;
+      float lit=exp(-age*7.4)*cover*min(1.,644./(range*range));
+      c+=vec3(1.,.349,.076)*lit*(.18+profile);
+      float front=abs(range-age*123.+w.x*.68);
+      wash+=cover*(1.-smoothstep(.46,4.8,front))*(1.-smoothstep(.155,.57,age));
+    }
+  #endif
   float bow=max(0.,p.y+99.);
   float curl=abs(p.x)-min(13.5,.7+bow*.44)-bow*.082;
   float churn=(1.-smoothstep(1.,8.+.025*bow,abs(curl+w.x*3.7)))*smoothstep(-104.,-82.,p.y);
@@ -94,6 +116,9 @@ void main(){
   ${escorts.map(([x,z,k])=>'churn+=trail(p-vec2('+x.toFixed(1)+','+z.toFixed(1)+'),'+k.toFixed(3)+',w.x);').join('\n  ')}
   float foam=smoothstep(.201,.81,fractal(p*vec2(.39,.17)-wind*.51)+r.x*.172);
   float crest=smoothstep(.57,.89,wp.y+16.+w.x*.371);
+  #ifdef GUNLINE
+    c=mix(c,vec3(.364,.47,.55),min(.91,wash*(.15+.79*foam+.21*crest)));
+  #endif
   c=mix(c,vec3(.217,.372,.491),clamp((churn*1.39+.43*crest)*foam,0.,1.));
   c=mix(c,fog,smoothstep(246.,1640.,dist));
 `+finish;
@@ -114,7 +139,7 @@ void main(){
 }
 `;
 
-export function buildOcean(kit,scene,gunline=false){
+export function buildOcean(kit,scene,gunline=false,pressure=null){
   const rnd=mulberry32(31767),data=Uint8Array.from({length:128*128*4},()=>rnd()*256);
   const field=kit.own(new T.DataTexture(data,128,128));
   field.wrapS=field.wrapT=T.RepeatWrapping;
@@ -131,20 +156,24 @@ export function buildOcean(kit,scene,gunline=false){
   const attr=shape.attributes.position;
   const curve=x=>x*(126+2974*x*x*x*x);
   for(let i=0;i<attr.count;i++)attr.setXYZ(i,curve(attr.getX(i)),-16,curve(attr.getZ(i))-127);
-  const sea=new T.Mesh(shape,kit.own(new T.ShaderMaterial({uniforms,fragmentShader:water,vertexShader:surge})));
+  if(pressure)uniforms.pressure={value:pressure};
+  const sea=new T.Mesh(shape,kit.own(new T.ShaderMaterial({
+    uniforms,defines:pressure?{GUNLINE:1}:{},fragmentShader:water,vertexShader:surge
+  })));
   sea.name='swell and bow wake';scene.add(sea);
   scene.fog=new T.FogExp2(0x3e5471,.00223);
   scene.background=new T.Color(0x3e5471);
   if(gunline)scene.fog.density=.00142;
   const light=new T.DirectionalLight(0xa4d6ff,2.41);
+  if(gunline)light.name='Battery key';
   light.position.copy(moon);light.position.y+=.17;
   const rim=new T.DirectionalLight(0xffbc81,1.29);
   rim.position.set(-.66,.248,.85);
-  if(gunline)rim.position.set(.86,.47,-.38);
+  if(gunline){rim.position.set(.86,.47,-.38);rim.intensity=.86;}
   const work=new T.PointLight(0xffbb78,99,19,2);
   work.position.set(5.63,5.15,-7.07);
   const thrust=new T.PointLight(0xff7230,0,14,2);
-  scene.add(light,rim,work,thrust,new T.HemisphereLight(0xa8d5ff,0x626e84,1.48));
+  scene.add(light,rim,work,thrust,new T.HemisphereLight(0xa8d5ff,0x626e84,gunline?1.15:1.48));
   return function update(t,camera,plane,power){
     uniforms.seconds.value=t;dome.position.copy(camera.position);
     thrust.position.set(0,-.18,9.433).applyQuaternion(plane.quaternion).add(plane.position);

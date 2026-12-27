@@ -7,11 +7,13 @@ import { buildOcean } from './wing-ocean.js';
 import { plumeMap } from './plume.js';
 import { billboards } from './wing-fx.js';
 import { howitzers } from './watch-howitzers.js';
+import { BatteryView,keyLight } from './battery-optics.js';
 import { battleship } from './watch-battleship.js';
 
 const {sin,cos,exp,max,sqrt}=Math;
 function offshore(kit,scene,camera){
-  const sea=buildOcean(kit,scene,true),rig=battleship(kit,scene),ship=rig.root;
+  const pressure=Array.from({length:3},()=>new T.Vector4(0,0,0,-1));
+  const sea=buildOcean(kit,scene,true,pressure),rig=battleship(kit,scene),ship=rig.root;
   const aim=V3();
   function pose(t){
     const shock=[.95,1.27,1.59].reduce((j,k)=>max(j,t<k?0:exp(-10*(t-k))),0);
@@ -42,7 +44,7 @@ function offshore(kit,scene,camera){
     ship.updateMatrixWorld(true);
     return rig.pose(t);
   }
-  return {pose,dispose:rig.dispose};
+  return {pose,pressure,dispose:rig.dispose};
 }
 
 // Lock the cloud origin at ignition. Later recoil and roll move the gun
@@ -59,10 +61,11 @@ function discharge(kit,scene,camera,rig,spec){
   ash.generateMipmaps=true;ash.minFilter=T.LinearMipmapLinearFilter;
   ash.magFilter=T.LinearFilter;ash.needsUpdate=true;
   const flame=billboards({...kit,glow:ash},scene,camera,72,true);
-  const haze=billboards({...kit,mist:ash},scene,camera,238);
+  const haze=billboards({...kit,mist:ash},scene,camera,288);
   const lamp=new T.PointLight(0xff9947,0,k*15,1.8);
   scene.add(lamp);
   const rnd=mulberry32(28831),temp=V3(),shade=new T.Color();
+  const velocity=V3(),right=V3(),up=V3(),shock=new T.Vector4();
   const rounds=Array.from({length:spec.pattern.length},(_,i)=>{
     const at=spec.fire+i*spec.interval;
     const {pos,dir}=rig.pose(at)[i%3];
@@ -73,9 +76,13 @@ function discharge(kit,scene,camera,rig,spec){
   });
   function pose(t){
     const barrels=rig.pose(t);lamp.intensity=0;
+    right.setFromMatrixColumn(camera.matrixWorld,0);
+    up.setFromMatrixColumn(camera.matrixWorld,1);
+    shock.set(0,0,0,0);
     fire.begin();flame.begin();haze.begin();
     for(const {pos,dir,at,smoke,id} of rounds){
       const age=t-at;
+      if(naval)rig.pressure[id].set(pos.x,pos.y,pos.z,age);
       if(age<0||age>2.16)continue;
       const kick=exp(-12*age),travel=k*(.32+2.52*(1-exp(-5.3*age)));
       temp.copy(pos).addScaledVector(dir,travel);
@@ -99,10 +106,31 @@ function discharge(kit,scene,camera,rig,spec){
           temp.x-=dir.z*cos(a)*r;temp.z+=dir.x*cos(a)*r;temp.y+=sin(a)*r;
           flame.add(temp,s*k*(.6+age*2.2),kick*(.78+s),j%3===0?0xff3906:0xff771c,a-age*4);
         }
-        // The first few metres of the luminous projectile.
-        for(let j=0;j<8;j++){
-          temp.copy(pos).addScaledVector(dir,max(0,age*176-j*.095)*k);
-          fire.add(temp,k*(.33-.017*j),1.62,0xffe3a2);
+        if(!naval){
+          // Lateral vents on the brake split the flame into two short,
+          // opposing cones. They emerge behind the moving muzzle face.
+          const span=.13+1.91*smooth(age/.164);
+          for(const s of [-1,1])for(let j=0;j<8;j++){
+            const f=j/8,r=smoke[j+(s>0?9:0)];
+            temp.copy(neck).addScaledVector(dir,-.24+f*.36);
+            temp.z+=s*span*f;temp.y+=(r.b-.48)*span*f*.55;
+            flame.add(temp,(.17+.79*f)*r.s,kick*1.43,j%2?0xffac4c:0xff601c,r.spin);
+          }
+        }
+        // A continuous luminous streak, projected onto the camera plane.
+        // A shot along the optical axis contracts to a hot dot.
+        velocity.copy(dir).multiplyScalar(k*176);
+        const sx=velocity.dot(right),sy=velocity.dot(up);
+        const long=Math.hypot(sx,sy);
+        temp.copy(pos).addScaledVector(velocity,age);
+        fire.add(temp,k*.246,2.61,0xfff8c9);
+        temp.addScaledVector(velocity,-Math.min(age*.5,.0027));
+        fire.add(temp,k*.242,1.87,0xffdf88,Math.atan2(sy,sx),1+long*.041/k);
+        temp.copy(pos).addScaledVector(dir,.63*k);
+        const d=-temp.applyMatrix4(camera.matrixWorldInverse).z;
+        if(d>.24){
+          temp.applyMatrix4(camera.projectionMatrix);
+          shock.set(temp.x*.5+.5,temp.y*.5+.5,k*camera.projectionMatrix.elements[5]/(2*d),age);
         }
       }
       const puff=sqrt(age),spread=travel*.2+puff*k;
@@ -115,6 +143,17 @@ function discharge(kit,scene,camera,rig,spec){
         shade.setRGB(.155+b*.18+kick,.167+b*.19+kick*.42,.18+b*.21);
         haze.add(temp,(.34+puff*2.8)*s*k,opacity*.52,shade,spin+age*(s-1));
       }
+      if(!naval&&age<1.5){
+        for(let j=0;j<14;j++){
+          const f=j%7/7,r=smoke[j];
+          temp.copy(pos).addScaledVector(dir,.19+age*.31+f*.68);
+          temp.z+=(j<7?-1:1)*(.282+f*(.52+2.78*smooth(age/.42)));
+          temp.y+=age*.79+(r.b-.45)*.76;
+          temp.x+=age*.78;
+          shade.setRGB(.234+kick*1.52,.259+kick*.49,.282);
+          haze.add(temp,(.352+puff*1.34)*r.s,opacity*.43,shade,r.spin+age*.631);
+        }
+      }
       // Blast pressure scours the snow, or strikes the water under the muzzle.
       const base=naval?-15.78:.12;
       for(let j=0;j<14;j++){
@@ -124,11 +163,12 @@ function discharge(kit,scene,camera,rig,spec){
       }
     }
     fire.end();flame.end();haze.end();
+    return {barrels,shock,flash:Math.min(1,lamp.intensity/(naval?1950:69))};
   }
   return pose;
 }
 
-export function batteryFilm(kind,spec){
+export function batteryFilm(kind,spec,shared){
   if(!G.hud?.root||!G.renderer?.render)return null;
   const naval=kind==='naval',kit=aircraftKit();
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(40,16/9,.11,4500);
@@ -136,57 +176,26 @@ export function batteryFilm(kind,spec){
   scene.environmentIntensity=.44;
   const rig=naval?offshore(kit,scene,camera):howitzers(kit,scene,camera);
   const pose=discharge(kit,scene,camera,rig,spec);
-  const quality=G.renderQuality||G.quality,low=quality==='low',high=quality==='high';
-  const height=low?396:high?810:648;
-  const buffer=kit.own(new T.WebGLRenderTarget(height*16/9,height,{
-    type:low?T.UnsignedByteType:T.HalfFloatType,samples:low?0:2
-  }));
-  const panel=new T.Scene(),flat=new T.OrthographicCamera(-1,1,1,-1,0,1);
-  const tile=new T.Vector4();
-  const material=kit.own(new T.ShaderMaterial({
-    uniforms:{feed:{value:buffer.texture},tile:{value:tile}},
-    depthTest:false,depthWrite:false,
-    vertexShader:`
-      uniform vec4 tile;
-      varying vec2 st;
-      void main(){
-        st=uv;
-        gl_Position=vec4(tile.xy+tile.zw*position.xy,0.,1.);
-      }`,
-    fragmentShader:`
-      uniform sampler2D feed;
-      varying vec2 st;
-      void main(){
-        vec2 p=st-.5;
-        vec3 c=texture2D(feed,st).rgb;
-        c*=1.08-.72*dot(p,p);
-        // Cool the unlit metal while retaining warm deck and work lights.
-        c=max(c-.007,vec3(0.))*vec3(.93,1.,1.065);
-        gl_FragColor=vec4(c,1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
-        gl_FragColor.rgb+=(grain-.5)*.019;
-      }`
-  }));
-  const plane=new T.Mesh(kit.own(new T.PlaneGeometry(2,2)),material);
-  plane.frustumCulled=false;panel.add(plane);
+  const keySun=keyLight(scene,kit,naval);
+  const view=shared.view??=new BatteryView(G.renderer);
   const label=document.createElement('div');
   label.className='battery-film';label.dataset.kind=kind;
   label.innerHTML='<b>'+(naval?'北海舰队　/　战列舰 27':'雪线阵地　/　野战炮连')+'</b><span>按住 Z 放大</span>';
   let captured=-1;
-  const period=1/(low?18:high?48:32);
-  // Link the lit barrels, smoke and terrain while the map is paused. A
-  // first frame without smoke would still stall at the very first shot.
   function prime(r){
-    const target=r.getRenderTarget();
+    const target=r.getRenderTarget(),clear=r.autoClear;
+    const q=G.renderQuality||G.quality;
+    captured=-1;
     try{
-      pose(spec.fire+.09);
-      r.setRenderTarget(buffer);
+      view.setQuality(q);
+      keySun.setup(q,r);
+      const t=spec.fire+.09;
+      const frame=pose(t);
+      r.setRenderTarget(view.target);
       r.compile(scene,camera);
-      r.clear();r.render(scene,camera);
-    }finally{r.setRenderTarget(target);}
-    r.compile(panel,flat);
+      view.capture(r,scene,camera,keySun,t,frame);
+      view.prime(r);
+    }finally{r.setRenderTarget(target);r.autoClear=clear;}
   }
   function hide(){label.remove();}
   function start(){captured=-1;label.hidden=true;G.hud.root.append(label);}
@@ -197,17 +206,15 @@ export function batteryFilm(kind,spec){
     label.classList.toggle('wide',key('KeyZ'));
     const rect=label.getBoundingClientRect();
     if(!rect.width)return;
-    tile.set((rect.left+rect.right)/innerWidth-1,1-(rect.top+rect.bottom)/innerHeight,
-      rect.width/innerWidth,rect.height/innerHeight);
+    if(!view.target)prime(r);
     const previous=r.getRenderTarget(),clear=r.autoClear;
     try{
       r.autoClear=false;
-      if(t-captured>=period){
-        pose(t);
-        r.setRenderTarget(buffer);r.clear();r.render(scene,camera);
+      if(t-captured>=view.period){
+        view.capture(r,scene,camera,keySun,t,pose(t));
         r.setRenderTarget(previous);captured=t;
       }
-      r.render(panel,flat);
+      view.blit(r,rect);
     }finally{
       if(r.getRenderTarget()!==previous)r.setRenderTarget(previous);
       r.autoClear=clear;

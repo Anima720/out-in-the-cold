@@ -86,6 +86,35 @@ export function openingFocus(u,cam,t,h,bird){
   }
 }
 
+// A gun camera can cut much faster than the player's camera. Do not
+// interpolate across an edit. Within a shot, rack over actual moving
+// muzzle depths and leave the currently discharging barrel sharp.
+export function batteryFocus(u,cam,h,naval,t,barrels){
+  const m=cam.matrixWorldInverse;
+  const muzzle=i=>Math.max(1.8,-v.copy(barrels[i].pos).applyMatrix4(m).z);
+  const blend=(a,b,q)=>1/((1-q)/muzzle(a)+q/muzzle(b));
+  if(naval){
+    if(t<.78||t>=2.08){
+      const mid=-v.set(0,1,-4).applyMatrix4(m).z;
+      iris(u,h,mid,1.62,3.8);
+    }else{
+      const a=t<1.35?0:1;
+      const mix=smooth((t-(a?1.35:1.028))/.194);
+      const turret=-v.set(0,-3,-65).applyMatrix4(m).z;
+      iris(u,h,blend(a,a+1,mix)*.79+turret*.21,5.72,7.25);
+    }
+  }else if(t<.56){
+    iris(u,h,blend(0,1,.74),2.38,4.6);
+  }else if(t<1.12){
+    iris(u,h,muzzle(0),6.72,7.6);
+  }else if(t<2.102){
+    iris(u,h,blend(1,2,smooth((t-1.428)/.318)),5.27,6.15);
+  }else{
+    const a=t<2.864?0:1;
+    iris(u,h,blend(a,a+1,smooth((t-(a?2.864:2.416))/.273)),3.76,5.14);
+  }
+}
+
 export const lensGLSL=`
   uniform vec4 aperture;
   // Arguments are expressed in active viewport pixels. With adaptive
