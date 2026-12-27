@@ -4,10 +4,10 @@
 
 ## 风暴前线
 
-- `src/front-album.js` 区分六幅战役背景和小队留影。当前发行包没有人物照片，入口隐藏。请勿将场景图用作人物相册的缺省图片。角色沿用仓库中已有的 Rocketbox 派生模型。
+- `src/front-album.js` 区分六幅战役背景和小队留影。`assets/art/portraits/index.json` 列出六张彩色任务照和题注，采用背影、侧拍及远景。角色沿用仓库中已有的 Rocketbox 派生模型。
 - `src/storm-front.js` 维护五个阶段、雷达采样、干扰和维修。第 20 波的电台静默保留呼叫库存。第 25 波在飞行中保留 20 秒整备时间。`storm-yard.js` 负责设备碰撞和维修，`storm-cover.js`、`storm-hoist.js` 处理掩体与吊架。
 - `src/relief-orders.js`、`relief-care.js` 和 `relief-members.js` 处理队员任务和战绩。轻按 T 集火，按住 0.27 秒开启指挥轮盘。主战役保持轻按集火。`src/rifle-rest.js` 让两种模式共用依托和后坐。
-- `npm test` 包括设施、队员、射手和补给测试。浏览器用 `python tools/test_front_interface.py` 检查菜单、架枪、战地补给和返回主线，另跑 `python tools/test_storm_yard.py`。前者仅在隔离测试页内使用三块色卡检查相册翻页。
+- `npm test` 包括设施、队员、射手和补给测试。浏览器用 `python tools/test_front_interface.py` 检查菜单、架枪、战地补给和返回主线，另跑 `python tools/test_storm_yard.py`。前者直接检查打包的十二幅图片、色彩、四种尺寸的相册布局、翻页和难度标签。
 - `python tools/test_front_patrol.py 8` 用老兵难度、正常伤害、真实军费和自动瞄准测试固定屋顶战术。脚本仅在波间购买，未配备 RPG，不能替代真人难度评估。完整波次检查仍用 `tools/test_watch_finale.py`。
 
 ## 曙光防线

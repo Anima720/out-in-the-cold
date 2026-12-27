@@ -1,6 +1,6 @@
 # 弃于寒冬 · 长夜守望「风暴前线」
 
-[在线游玩](https://anima720.github.io/out-in-the-cold/)　·　[下载离线单文件版](https://github.com/Anima720/out-in-the-cold/releases/download/long-watch-front-20261227/out-in-the-cold-front.html)
+[在线游玩](https://anima720.github.io/out-in-the-cold/)　·　[下载离线单文件版](https://github.com/Anima720/out-in-the-cold/releases/download/long-watch-color-20261227/out-in-the-cold-color.html)
 
 从主菜单进入「长夜守望」，守住 25 波，完成雷达站联合演习。最后一波开始前有 20 秒整备时间。北坡、东翼、西翼将连续投入 78 名步兵、2 辆 BTR、2 架武装直升机、1 辆运兵车和 1 辆越野车。
 

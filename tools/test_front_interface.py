@@ -10,11 +10,56 @@ def main():
         pg.set_default_timeout(90000)
         pg.wait_for_function("document.querySelector('.title-frame img').naturalWidth>800")
         snap('title')
-        assert ev("!!__PORTRAITS.length===!!document.querySelector('[data-p=album]')")
-        assert ev("![...document.querySelectorAll('[data-photo] img')].some(i=>i.dataset.key)")
+        assert ev("__PORTRAITS.length===6&&Object.keys(__FRONT).length===6")
+        pg.click('[data-p=album]')
+        pg.wait_for_function("[...document.querySelectorAll('[data-photo] img,.chap img')].every(i=>i.naturalWidth>800)")
+        assert ev("""()=>{
+            const photos=[...document.querySelectorAll('[data-photo] img,.chap img')];
+            if(photos.length!==12||new Set(photos.map(p=>p.src)).size!==12)return false;
+            const c=document.createElement('canvas');c.width=96;c.height=54;
+            const g=c.getContext('2d',{willReadFrequently:true});
+            return photos.every(img=>{
+                g.drawImage(img,0,0,96,54);
+                const pixels=g.getImageData(0,0,96,54).data;
+                let color=0;
+                for(let i=0;i<pixels.length;i+=4){
+                    const r=pixels[i],green=pixels[i+1],b=pixels[i+2];
+                    if(Math.max(r,green,b)-Math.min(r,green,b)>18)color++;
+                }
+                return color>96*54*.10;
+            })
+        }"""),'missing, repeated or monochrome image'
+        assert pg.inner_text('.negative figcaption')=='那年秋天，收队以后'
+        assert ev("getComputedStyle(document.querySelector('.negative img')).filter==='none'")
+        snap('album')
+        pg.keyboard.press('ArrowLeft')
+        assert ev("document.querySelector('.negative img').src===__PORTRAITS[5].data")
+        pg.click('[data-step="1"]')
+        assert ev("document.querySelector('.negative img').src===__PORTRAITS[0].data")
+        for i in range(6):
+            pg.click(f'[data-photo="{i}"]')
+            ev("document.querySelector('.negative img').decode()")
+            assert ev(f"document.querySelector('.negative img').src===__PORTRAITS[{i}].data")
+            assert ev(f"document.querySelector('.negative figcaption').textContent===__PORTRAITS[{i}].title")
+        pg.keyboard.press('ArrowRight')
+        assert ev("document.querySelector('.negative img').src===__PORTRAITS[0].data")
+        for w,h in [(640,360),(390,844),(960,540),(1366,768)]:
+            pg.set_viewport_size({'width':w,'height':h})
+            snap('album-'+str(w))
+            result=ev("""[...document.querySelectorAll('.m-side.on,.m-side.on button,.negative img,.negative figcaption,.plate-info')].every(el=>{
+                const r=el.getBoundingClientRect();
+                return r.left>=-1&&r.right<=innerWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1&&r.width>0&&r.height>0;
+            })""")
+            assert result,(w,h)
+        pg.keyboard.press('Escape')
+        assert ev("document.activeElement.dataset.p==='album'")
+        print('PASS six color scenes, six separate team photos, responsive album, arrows and keyboard',flush=True)
         pg.click('[data-p=chap]')
         pg.wait_for_function("[...document.querySelectorAll('.chap img')].every(i=>i.naturalWidth>800)")
         assert ev("new Set([...document.querySelectorAll('.chap img')].map(i=>i.dataset.key)).size===6")
+        for n in range(6):
+            pg.locator('.chap').nth(n).focus()
+            assert pg.inner_text('.title-frame figcaption span').startswith(f'{n+1:02}')
         pg.focus('[data-k="0"]')
         assert ev("document.querySelector('.title-frame img').dataset.key==='iron'")
         snap('chapters')
@@ -22,6 +67,8 @@ def main():
         pg.click('[data-p=watch]')
         pg.click('[data-mode=hardcore]')
         assert ev("__G.diffKey==='hardcore'")
+        assert pg.locator('[data-panel=chap] .chap-diff').text_content()=='骨灰'
+        assert pg.locator('[data-panel=album] .chap-diff').text_content()=='小队留影'
         snap('brief')
         pg.click('[data-mode=veteran]')
         pg.click('[data-a=survival]')
@@ -62,21 +109,6 @@ def main():
         frame(pg)
         assert ev('!__G.survival&&!document.querySelector(".front-compact")')
         print("PASS window rest, compact HUD, first-person treatment, jamming and return to campaign",flush=True)
-        # Colour swatches only, inside this disposable browser profile. No test prints are shipped.
-        ev("""window.__PORTRAITS=['#743728','#524132','#284378'].map((color,index)=>{
-              const c=document.createElement('canvas');c.width=720;c.height=480;
-              const g=c.getContext('2d');g.fillStyle=color;g.fillRect(0,0,c.width,c.height);
-              return {title:'TEST '+index,caption:'test',data:c.toDataURL()};
-            });__G.showTitle()""")
-        pg.click('[data-p=album]')
-        pg.click('[data-photo="2"]')
-        pg.keyboard.press('ArrowRight')
-        pg.wait_for_function("document.querySelector('.negative img').naturalWidth===720")
-        assert pg.locator('.negative figcaption').is_visible()
-        assert pg.inner_text('.negative figcaption')=='TEST 0'
-        assert ev("document.querySelector('.negative img').src===__PORTRAITS[0].data")
-        assert ev("!document.querySelector('.negative img').src.includes(__FRONT.ridge)")
-        print("PASS separate personnel album and keyboard navigation")
 
 if __name__=='__main__':
     main()

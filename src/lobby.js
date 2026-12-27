@@ -55,7 +55,7 @@ export function bindSettings(setQuality) {
       else if (tag === 'rate') setAdaptive(b.dataset.rate==='1');
       else {
         G.setDiff(b.dataset.d);
-        const el = HUD.menu.querySelector('.chap-diff'); if (el) el.textContent = G.diff.name;
+        const el = HUD.menu.querySelector('[data-panel=chap] .chap-diff'); if (el) el.textContent = G.diff.name;
         HUD.menu.querySelectorAll('[data-go]').forEach(x => x.setAttribute('aria-pressed', x.dataset.go === G.diffKey));
       }
       buttons.forEach(x => x.setAttribute('aria-pressed', x === b));
