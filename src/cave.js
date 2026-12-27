@@ -5,6 +5,8 @@ import { hit, key } from './input.js';
 import { Builder, canvasTex, labelTex, gable } from './geom.js';
 import { M } from './mats.js';
 import { W } from './world.js';
+import { hoistEquipment } from './hoist-machinery.js';
+import { hallShell, hallLightPorts, dressHall, roofBays, ropeEnds, DRUM_RADIUS } from './hoist-hall.js';
 import { dressMine, dressHoist, laptop } from './industry.js';
 import { mineLamps } from './mine-lights.js';
 import { dispatchRoom } from './mine-office.js';
@@ -298,17 +300,10 @@ function hoistDetail() {
       const y = sz < 0 && Math.abs(x) < 3 ? 4.72 : 0;
       B.boxC(x, (H + y) / 2, z + sz * 0.15, 0.5, H - y, 0.3, 'concrete', 0x8a867e);
     }
-    for (let x = -6.56; x <= 6.6; x += 3.28) {
-      if (sz < 0 && Math.abs(x) < 3.4) continue; // over the big door
-      B.boxC(x, 6.9, z + sz * 0.02, 2.4, 1.5, 0.05, 'glass', 0); for (const k of [-1, 0, 1]) B.boxC(x + k * 0.8, 6.9, z + sz * 0.05, 0.06, 1.5, 0.05, 'steel', 0x50534e);
-      B.boxC(x, 6.12, z + sz * 0.14, 2.5, 0.08, 0.26, 'concrete', 0x77736c); B.boxC(x, 7.68, z + sz * 0.05, 2.5, 0.06, 0.06, 'steel', 0x50534e);
-    }
   }
   for (const [x, sx] of [[-8.5, -1], [8.5, 1]]) {
     for (let z = -6.2; z <= 10.21; z += 3.28) B.boxC(x + sx * 0.15, H / 2, z, 0.3, H, 0.5, 'concrete', 0x8a867e);
-    for (let z = -4.56; z <= 8.6; z += 3.28) { B.boxC(x + sx * 0.02, 6.9, z, 0.05, 1.5, 2.4, 'glass', 0); for (const k of [-1, 0, 1]) B.boxC(x + sx * 0.05, 6.9, z + k * 0.8, 0.05, 1.5, 0.06, 'steel', 0x50534e); B.boxC(x + sx * 0.14, 6.12, z, 0.26, 0.08, 2.5, 'concrete', 0x77736c); }
   }
-  B.box(-8.7, H - 0.1, -6.7, 8.7, H + 0.15, 10.7, 'concrete', 0x77736c);
   // big door: steel frame, overhead track, a half-open leaf, lamps and the shaft number
   B.boxC(0, 4.35, -6.62, 6.4, 0.3, 0.2, 'steel', 0x4a4c4a); for (const sx of [-1, 1]) B.boxC(sx * 3.1, 2.1, -6.62, 0.2, 4.3, 0.2, 'steel', 0x4a4c4a);
   B.boxC(1.5, 4.62, -6.75, 9.5, 0.14, 0.12, 'steel', 0x3a3c3a); B.boxC(5.1, 2.25, -6.8, 3.0, 4.2, 0.08, 'pGreen', 0xffffff);
@@ -325,14 +320,17 @@ function hoistDetail() {
   // inside: crane girder across, wall lamps, cable trays, switch cabinets, a control booth with windows
   B.box(-8, 7.9, 1.0, 8, 8.4, 1.4, 'pRust', 0xffffff); B.box(-8, 7.9, -1.6, 8, 8.4, -1.2, 'pRust', 0xffffff);
   B.boxC(-3, 7.6, -0.1, 1.2, 0.5, 3.2, 'pRed', 0xffffff); B.cyl(-3, 6.6, -0.1, 0.02, 0.02, 2.0, 'dark', 0x222222, 0, 0, 0, 5); B.boxC(-3, 5.6, -0.1, 0.25, 0.2, 0.15, 'steel', 0x8a6a2a);
-  for (const [x, z, ry] of [[-7.9, -2, Math.PI / 2], [-7.9, 3, Math.PI / 2], [7.9, -2, -Math.PI / 2], [7.9, 3, -Math.PI / 2]]) { B.boxC(x + Math.sin(ry) * 0.1, 4.6, z, 0.14, 0.24, 0.24, 'lampOff', 0, 0, ry); }
   for (const x of [-7.85, 7.85]) B.box(x - 0.08, 3.6, -5.5, x + 0.08, 3.68, 9.0, 'steel', 0x50534e);
-  for (let i = 0; i < 4; i++) { solid(7.95 - 0.6, 0, -5.4 + i * 0.85, 7.95, 2.1, -5.4 + i * 0.85 + 0.8, 'pGrey', 0x6d7368, 'metal'); B.boxC(7.3, 1.5, -5.0 + i * 0.85, 0.02, 0.3, 0.2, 'steel', 0xd0c080); }
+  for (let i = 0; i < 4; i++) solid(7.95 - 0.6, 0, -5.4 + i * 0.85, 7.95, 2.1, -5.4 + i * 0.85 + 0.8, 'pGrey', 0x6d7368, 'metal');
   // control booth in the south-west corner: half-height wall, glazing, a desk
-  solid(-8, 0, 7.0, -5.0, 1.1, 7.15, 'concrete', 0x8a867e, 'concrete'); solid(-5.15, 0, 7.15, -5.0, 1.1, 9.5, 'concrete', 0x8a867e, 'concrete');
-  B.box(-8, 1.1, 7.04, -5.0, 2.6, 7.08, 'glass', 0); B.box(-5.11, 1.1, 7.15, -5.04, 2.6, 9.5, 'glass', 0);
-  B.box(-8, 2.6, 7.0, -5.0, 2.75, 9.5, 'concrete', 0x77736c); for (const x of [-7.0, -6.0]) B.boxC(x, 1.85, 7.06, 0.06, 1.5, 0.08, 'steel', 0x50534e);
-  B.boxC(-6.5, 0.85, 8.4, 2.4, 0.08, 0.7, 'wood', 0x6e5a42); B.boxC(-6.5, 1.05, 8.6, 0.6, 0.35, 0.05, 'dark', 0x222222);
+  solid(-8,0,7.62,-5.62,1.1,7.777,'concrete',0x8a867e,'concrete');
+  solid(-5.76,0,7.777,-5.62,1.1,9.5,'concrete',0x8a867e,'concrete');
+  B.box(-8,1.13,7.666,-5.635,2.62,7.706,'glass',0);
+  B.box(-5.706,1.13,7.776,-5.654,2.62,9.5,'glass',0);
+  B.box(-8,2.62,7.616,-5.606,2.77,9.5,'concrete',0x77736c);
+  for(const x of [-7.956,-7.2,-6.43,-5.664])B.boxC(x,1.862,7.677,.06,1.506,.08,'steel',0x50534e);
+  B.boxC(-6.821,.85,8.754,2.12,.08,.7,'wood',0x6e5a42);
+  B.boxC(-6.812,1.05,8.917,.6,.35,.05,'dark',0x222222);
 }
 function conveyorDetail() {
   // the gallery: ribbed cladding, small windows, a ridge roof; X-bracing and cross beams between the trestles
@@ -418,26 +416,20 @@ function buildSurface() {
   terr.computeVertexNormals();
   const tm = new THREE.Mesh(terr, W.mat.snow); tm.receiveShadow = true; g.add(tm);
   const CON = 0x8e8a82;
-  // hoist house x -8..8, z -6..10, H 9 ; big door north x -3..3
-  solid(-8.5, 0, 9.5, 8.5, 9, 10.5, 'concrete', CON, 'concrete');
-  solid(-8.5, 0, -6.5, -8, 9, 10, 'concrete', CON, 'concrete'); solid(8, 0, -6.5, 8.5, 9, 10, 'concrete', CON, 'concrete');
-  solid(-8, 0, -6.5, -3, 9, -6, 'concrete', CON, 'concrete'); solid(3, 0, -6.5, 8, 9, -6, 'concrete', CON, 'concrete'); solid(-3, 4.2, -6.5, 3, 9, -6, 'concrete', CON, 'concrete');
+  hallShell(solid, CON);
   // roof and floor with the shaft opening (x ±2.4, z 4.1..8.3) cut out; the cage arrives through the floor
   const SX = 2.4, SZ0 = 4.1, SZ1 = 8.3, CZ = 6.2;
-  for (const [x0, x1, z0, z1] of [[-8.5, -SX, -6.5, 10.5], [SX, 8.5, -6.5, 10.5], [-SX, SX, -6.5, SZ0], [-SX, SX, SZ1, 10.5]]) {
+  for (const [x0, x1, z0, z1] of roofBays) {
     solid(x0, 9, z0, x1, 9.4, z1, 'steel', 0x6b6e66, 'metal'); B.box(x0 + 0.05, 9.4, Math.max(z0, -6.45) + 0.05, x1 - 0.05, 9.5, Math.min(z1, 10.45) - 0.05, 'snow', 0xffffff);
   }
   for (const [x0, x1, z0, z1] of [[-8, -SX, -6, 9.5], [SX, 8, -6, 9.5], [-SX, SX, -6, SZ0], [-SX, SX, SZ1, 9.5]]) B.box(x0, -0.02, z0, x1, 0.06, z1, 'landing', 0xffffff);
   // shaft collar: hazard-striped kerb and the landing plates (keps) the cage stops flush with
   for (let i = 0; i < 16; i++) { const u = -SX + (i + 0.5) * (SX * 2 / 16), c = i % 2 ? 0x1a1a1a : 0x9a8420; B.boxC(u, 0.09, SZ0 - 0.08, SX * 2 / 16, 0.07, 0.14, i % 2 ? 'dark' : 'steel', c); B.boxC(u, 0.09, SZ1 + 0.08, SX * 2 / 16, 0.07, 0.14, i % 2 ? 'dark' : 'steel', c); }
   for (const [x0, x1, z0, z1] of [[-SX, -1.95, SZ0, SZ1], [1.95, SX, SZ0, SZ1], [-1.95, 1.95, SZ0, 4.5], [-1.95, 1.95, 7.9, SZ1]]) solid(x0, -0.25, z0, x1, 0.04, z1, 'steel', 0x5c5e60, 'metal');
-  solid(-6.5, 0, 2.5, -3.5, 2.6, 7.5, 'paint', 0x5d6a4a, 'metal');
-  { // hoist drum (turns while the cage moves)
-    const dg = new THREE.Group(), db = new Builder(); dg.position.set(-5, 3.6, 5);
-    db.cyl(0, 0, 0, 1.4, 1.4, 3.6, 'steel', 0x5a5e60, Math.PI / 2, 0, 0, 20); db.cyl(0, 0, 0, 1.43, 1.43, 1.6, 'dark', 0x2c2c2a, Math.PI / 2, 0, 0, 20);
-    for (const z of [-1.85, 1.85]) { db.cyl(0, 0, z, 1.75, 1.75, 0.1, 'steel', 0x6a5a3a, Math.PI / 2, 0, 0, 20); for (let a = 0; a < 6; a++) db.boxC(Math.cos(a) * 0.8, Math.sin(a) * 0.8, z + Math.sign(z) * 0.06, 1.5, 0.12, 0.05, 'dark', 0x333333, 0, 0, a); }
-    db.cyl(0, 0, 0, 0.15, 0.15, 4.6, 'dark', 0x222222, Math.PI / 2, 0, 0, 10); db.build(M, dg); g.add(dg); CV.drum = dg;
-  }
+  solid(-6.5, 0, 2.5, -3.5, 1.672, 7.5, 'pGreen', 0xffffff, 'metal');
+  // Cast-iron housings keep the player out of the moving equipment.
+  solid(-6.49, 1.71, 2.91, -3.51, 4.533, 7.09, 'steel', 0x4f5051, 'metal', false);
+  CV.drum = hoistEquipment(g);
   // headframe: tapering lattice tower over the shaft, sheave deck, two spoked sheaves
   const HF = 0x7a4a2a, legs = [[-2.25, 4.25, -1.45, 5.0], [2.25, 4.25, 1.45, 5.0], [-2.25, 8.15, -1.45, 7.4], [2.25, 8.15, 1.45, 7.4]];
   const lv = [9.4, 13.3, 17.2, 21.0], at = (l, y) => { const u = (y - 9.4) / 11.6; return [l[0] + (l[2] - l[0]) * u, l[1] + (l[3] - l[1]) * u]; };
@@ -447,7 +439,11 @@ function buildSurface() {
     strut(B, ax0, lv[i], az0, cx1, lv[i + 1], cz1, 0.12, 'pRust', 0xffffff); strut(B, cx0, lv[i], cz0, ax1, lv[i + 1], az1, 0.12, 'pRust', 0xffffff);
     strut(B, ax1, lv[i + 1], az1, cx1, lv[i + 1], cz1, 0.16, 'pRust', 0xffffff);
   }
-  B.box(-3.3, 21.0, 4.7, 1.9, 21.14, 7.7, 'steel', 0x4a4a46);
+  // The twin return ropes pass outboard of the left edge. Straight drops
+  // from the sheaves pass through two slots, directly above the bridle.
+  B.box(-3.018, 21, 4.7, -.231, 21.14, 7.7, 'steel', 0x4a4a46);
+  B.box(.231, 21, 4.7, 1.9, 21.14, 7.7, 'steel', 0x4a4a46);
+  for(const [a,b] of [[4.7,5.43],[5.97,6.43],[6.97,7.7]])B.box(-.231,21,a,.231,21.14,b,'steel',0x4a4a46);
   for (const z of [4.7, 7.7]) { B.box(-3.3, 22.0, z - 0.03, 1.9, 22.06, z + 0.03, 'steel', 0xb08a3a); for (let x = -3.2; x <= 1.9; x += 1.0) B.boxC(x, 21.57, z, 0.05, 1.0, 0.05, 'steel', 0xb08a3a); }
   for (const z of [5.3, 7.1]) B.boxC(-1.5, 21.6, z, 0.5, 1.0, 0.35, 'dark', 0x2a2a2a);
   B.boxC(-1.5, 22.6, 6.2, 0.18, 0.18, 1.9, 'dark', 0x222222);
@@ -457,7 +453,7 @@ function buildSurface() {
     sb2.add(new THREE.TorusGeometry(1.5, 0.08, 6, 36), 'steel', 0x5a5550, null); sb2.add(new THREE.TorusGeometry(1.42, 0.04, 4, 36), 'dark', 0x2a2a2a, null);
     for (let a = 0; a < 8; a++) sb2.boxC(Math.cos(a * Math.PI / 4) * 0.75, Math.sin(a * Math.PI / 4) * 0.75, 0, 1.4, 0.07, 0.05, 'steel', 0x5a5550, 0, 0, a * Math.PI / 4);
     sb2.cyl(0, 0, 0, 0.22, 0.22, 0.3, 'dark', 0x222222, Math.PI / 2, 0, 0, 12); sb2.build(M, sg); g.add(sg); CV.sheaves.push(sg);
-    strut(B, -2.9, 23.1, z, -5.1, 5.0, z - 1.0, 0.045, 'dark', 0x2c2c2a); // rope down to the drum
+    strut(B, ...ropeEnds[0], z, ...ropeEnds[1], z, 0.051, 'dark', 0x2c2c2a); // rope down to the drum
   }
   // the cage (moves with the ride) and its two hoist ropes up to the sheaves
   CV.cageObj = cageMesh(); CV.cageObj.grp.position.set(0, 0, CZ); g.add(CV.cageObj.grp); CV.cageGrp = CV.cageObj.grp;
@@ -513,7 +509,9 @@ function buildSurface() {
   const mt = [[], [], []];
   for (let i = 0; i < 160; i++) { const x = (rng() < 0.5 ? -1 : 1) * (42 + rng() * 120), z = 30 - rng() * 240; const s = 0.7 + rng() * 0.7; mt[i % 3].push(new THREE.Matrix4().compose(new THREE.Vector3(x, surfGround(x, z) - 0.3, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, i * 2.39, 0)), new THREE.Vector3(s, s, s))); }
   CV.forest = treeMeshes(mt, { shadow: true }); g.add(CV.forest);
-  B.build({ ...M, ...dressDepot(B, g, tm, gLo, gS), glass: SGLASS(), lampOff: new THREE.MeshStandardMaterial({ color: 0xd8d2c0, emissive: 0xffd9a0, emissiveIntensity: 0.25, roughness: 0.4 }) }, g);
+  const lampOff = new THREE.MeshStandardMaterial({ color: 0xd8d2c0, emissive: 0xffd9a0, emissiveIntensity: 0.25, roughness: 0.4 });
+  CV.resetPanes=dressHall(g,lampOff);
+  B.build({ ...M, ...dressDepot(B, g, tm, gLo, gS), glass: SGLASS(), lampOff }, g);
   // the main shaft under the hoist house: lagged rock walls, timber sets every 2.5 m, guides, pipes, lamps, two
   // level stations and the bottom landing (the cage really travels up it, from CV.cageY0 to the floor)
   const sh = new THREE.Group(), sb = new Builder(), RK = 0x5c544c, TB = 0x5a4632, Y0 = CV.cageY0 = -64, YB = -72;
@@ -687,12 +685,22 @@ function blendLook(k) { // 0 = dark shaft .. 1 = blizzard surface (no allocation
   LB.top = Bk.top; LB.density = l(A.density, Bk.density); LB.sun = l(A.sun, Bk.sun); LB.exp = l(A.exp, Bk.exp); LB.env = l(A.env, Bk.env); LB.sky = LB.snow = k > 0.45;
   setLook(LB);
 }
+const ropeUp=new THREE.Vector3(0,1,0),ropeDirection=new THREE.Vector3();
 function placeRopes(cy) {
   if (!CV.ropes) return;
-  for (const r of CV.ropes) { const y0 = cy + CAGE.H + 0.74, y1 = 22.6; r.position.y = (y0 + y1) / 2; r.scale.y = y1 - y0; r.position.z = 6.2 + (r.userData.z - 6.2) * 0.5; }
+  const y0 = cy + CAGE.H + .74, m = (y0+22.6)*.5, h = 22.6-y0, sway = CV.cageGrp.position.x;
+  for (const r of CV.ropes) {
+    const dz = (r.userData.z-6.2)*.4;
+    r.position.set(sway*.5,m,r.userData.z-dz*.5);
+    r.scale.y = Math.hypot(h,sway,dz);
+    r.quaternion.setFromUnitVectors(ropeUp,ropeDirection.set(-sway,h,dz).normalize());
+  }
 }
 function setCageY(y, sway) {
   CV.cageY = y; CV.cageGrp.position.set(sway, y, 6.2);
+  // Absolute travel keeps the cable lay aligned on braking, skips and retries.
+  for (const sg of CV.sheaves) sg.rotation.z = y / 1.5;
+  CV.drum.rotation.z = y / DRUM_RADIUS;
   if (CV.cageBoxes) for (const [b, y0, y1] of CV.cageBoxes) { b.min.y = y + y0; b.max.y = y + y1; }
   placeRopes(y);
   if (CV.lights[0]) CV.lights[0].position.y = y + 2.45;
@@ -718,7 +726,7 @@ function enterCave(lvl) {
     if (!CV.root.surf) buildSurface();
     G.groundFn = surfG;
     setLook(LOOK_SURF);
-    setIndoor([[-8,-.5,-6,8,9,9.5]], [[0,2,-6,4.2],[-6,5,-6,2.3],[6,5,-6,2.3]]);
+    setIndoor([[-8,-.5,-6,8,9,9.5]], hallLightPorts);
     indoorScene(CV.root.surf); IN.u.uSnowCov.value = .7;
     lights([]);
   }
@@ -741,6 +749,7 @@ G.leaveCave = () => {
 };
 function colliders() {
   if (G.lvl===1) G.mineLamps.reset(addBox);
+  if (G.lvl===3) CV.resetPanes(addBox);
   if (G.lvl===3) for (const truck of CV.trucks) attachBody(truck,'mine');
   for (const c of CV.cols) addBox(c[0], c[1], c[2], c[3], c[4], c[5], c[6] || 'rock', c[7] || '');
   for (const l of [CV.coverMine, CV.coverB, CV.coverS]) if (l) for (const c of l) c.used = null;
@@ -940,7 +949,6 @@ function updateSurface(dt) {
       }
       P.addShake(0.0016 * C.v);
       setCageY(y, sway);
-      const sp = C.v * dt; for (const sg of CV.sheaves) sg.rotation.z += sp / 1.5; CV.drum.rotation.z -= sp / 1.4;
       if (C.rideSnd) { C.rideSnd.setVol(.066+C.v*.062); C.rideSnd.setRate(.52+C.v*.12); }
       blendLook(smooth((y + 13) / 12));
       if (y >= 0) { // arrival: settle on the keps with a jolt

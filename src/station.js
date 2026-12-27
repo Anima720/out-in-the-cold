@@ -491,9 +491,12 @@ export function stationColliders() {
 // the crash and tinkle; the opening is clear from then on
 const _gp = new THREE.Vector3();
 function breakGlass(box, pt, dir) {
-  box.enabled = false;
-  const p = box.pane; if (!p || !p.mesh.visible) return;
-  p.mesh.visible = false;
+  const p = box.breakPaneAt ? box.breakPaneAt(pt) : box.pane;
+  if (!box.breakPaneAt) {
+    box.enabled = false;
+    if (!p?.mesh.visible) return;
+    p.mesh.visible = false;
+  } else if (!p) return;
   const fx = G.fx; if (!fx) return;
   for (let i = 0; i < 22; i++) {
     const u = (Math.random() - 0.5) * p.w, v = (Math.random() - 0.5) * p.h;
