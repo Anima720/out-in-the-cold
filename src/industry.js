@@ -80,14 +80,37 @@ function plan() {
 
 export function laptop(lg) {
   const b=new Builder();
-  block(b,8.3,.845,-62.6,.47,.035,.325,'dark',black);
-  block(b,8.3,1.01,-62.76,.46,.305,.022,'dark',black);
-  b.cyl(8.3,.863,-62.742,.02,.02,.43,'steel',steel,0,0,HALF,8);
-  block(b,8.3,.865,-62.49,.11,.004,.066,'steel',0x464648);
-  for(let j=0;j<5;j++) for(let i=0;i<13;i++)
-    block(b,8.12+i*.03,.865,-62.7+j*.029,.027,.006,.024,'steel',0x505353);
-  block(b,8.49,.867,-62.472,.013,.003,.006,'status');
+  // Hinge is the origin for both halves. Retrying the checkpoint or
+  // releasing the interaction can unfold the same device without rebuilding.
+  lg.position.set(8.3,.873,-62.754);
+  const lid=new THREE.Group(),frame=new Builder();
+  lid.position.y=.011;
+  lg.add(lid);
+  b.boxC(0,-.028,.154,.47,.035,.325,'dark',0x383a39,0,0,0,.008);
+  b.boxC(0,-.008,.265,.11,.004,.066,'steel',0x636b6a,0,0,0,.002);
+  for(const s of [-1,1]){
+    b.cyl(s*.161,.001,.004,.018,.018,.109,'steel',steel,0,0,HALF,10);
+    block(b,s*.209,-.009,.146,.012,.004,.151,'steel',steel);
+    for(let i=0;i<5;i++)block(b,s*.192,-.004,.251+i*.009,.043,.004,.005,'steel',0x595b58);
+    for(const dz of [.024,.285])b.cyl(s*.196,-.046,dz,.013,.013,.005,'dark',black,0,0,0,8);
+  }
+  for(let j=0;j<5;j++)for(let i=0;i<13;i++){
+    if(j===4&&i>3&&i<9)continue;
+    const x=-.18+i*.03,z=.054+j*.032;
+    block(b,x,-.006,z,.027,.009,.026,'steel',j===0&&i===0?0x8d4331:0x555957);
+    block(b,x-.005,-.001,z-.004,.009,.001,.003,'steel',0x918d79);
+  }
+  block(b,0,-.006,.182,.141,.009,.026,'steel',0x525552);
+  block(b,.186,-.005,.213,.013,.005,.005,'status');
   b.build({...M,status:lit(0x36ebc7)},lg);
+  frame.boxC(0,.149,0,.463,.303,.019,'dark',0x363737,0,0,0,.008);
+  frame.boxC(0,.147,-.009,.433,.277,.006,'steel',0x45474a,0,0,0,.003);
+  frame.cyl(0,.292,.011,.004,.004,.003,'steel',steel,HALF,0,0,10);
+  for(const s of [-1,1]){
+    for(let j=0;j<6;j++)block(frame,s*.1,.134+j*.011,-.014,.049,.002,.005,'dark',black);
+    block(frame,s*.216,.146,-.011,.011,.264,.009,'dark',black);
+  }
+  frame.build(M,lid);
   const map=canvasTex(512,320,(x,w,h,r)=>{
     x.fillStyle='#0a1e2b';x.fillRect(0,0,w,h);x.fillStyle='#63cbdb';x.fillRect(0,0,w,30);
     x.fillStyle='#09212f';x.font='bold 18px monospace';x.fillText('07:  FREIGHT   //   MANIFEST',12,21);
@@ -96,7 +119,17 @@ export function laptop(lg) {
     x.strokeStyle='#8de8ef';x.lineWidth=3;x.beginPath();x.moveTo(322,55);x.lineTo(367,86);x.lineTo(453,62);x.stroke();
     for(const [a,b] of [[322,55],[367,86],[453,62]]){x.fillStyle='#ffbe4d';x.fillRect(a-5,b-5,10,10);}
   },{repeat:false});
-  face(lg,[8.3,1.01,-62.747],.422,.263,map,0,0,1.9);
+  const screen=face(lid,[0,.148,.0106],.422,.263,map,0,0,1.9);
+  lg.name='Mine manifest';
+  return k=>{
+    const t=Math.max(0,Math.min(1,(k-.045)*1.41));
+    const eased=t*t*(3-2*t);
+    lid.rotation.x=-.145+eased*(HALF+.132);
+    screen.material.emissiveIntensity=1.78*(1-eased*eased);
+    const lift=Math.max(0,Math.min(1,(k-.786)/.214));
+    lg.position.set(8.3,.873+lift*lift*.107,-62.754+lift*.132);
+    lg.rotation.z=-lift*lift*.1;
+  };
 }
 
 function dressOffice(b,g) {
@@ -106,7 +139,7 @@ function dressOffice(b,g) {
   for(const x of [7.09,9.51]) block(b,x,.42,-61.78,.07,.78,.05,'dark',black);
   for(let i=0;i<11;i++) {
     const x=i<7?7.48:9.16,z=i<7?-62.53:-62.24;
-    block(b,x+r()*.12,.825+i*.004,z+r()*.1,.31,.005,.38,i%4?'paper':'file',0,r()*.8-.4);
+    block(b,x+r()*.12,.827+(i<7?i:i-7)*.004,z+r()*.1,.31,.005,.38,i%4?'paper':'file',0,r()*.8-.4);
   }
   for(let i=0;i<5;i++) {
     block(b,8.75+i*.116,1.04,-63.13,.11,.43,.27,i===1?'file':'pGreen',0xffffff);
@@ -115,7 +148,9 @@ function dressOffice(b,g) {
   b.cyl(7.38,.913,-62.06,.072,.064,.177,'paper',0,0,0,0,16);
   b.cyl(7.38,1.004,-62.06,.065,.065,.005,'dark',black);
   b.add(new THREE.TorusGeometry(.043,.009,6,12),'paper',0,mat4(7.462,.931,-62.06));
-  cable(b,[[8.08,.84,-62.7],[7.83,.85,-63.24],[7.79,.77,-63.45],[7.58,.1,-63.63],[9,.07,-64.1],[10.95,.51,-63.5]],.009);
+  block(b,8.034,.837,-62.704,.062,.019,.023,'dark',black);
+  b.cyl(8.05,.837,-62.704,.006,.006,.073,'steel',0xb9ae8e,0,0,HALF,7);
+  cable(b,[[8.029,.837,-62.704],[7.909,.838,-62.813],[7.83,.838,-63.24],[7.774,.832,-63.405],[7.79,.75,-63.48],[7.58,.1,-63.63],[9,.07,-64.1],[10.95,.51,-63.5]],.009);
   for (const z of [-67.1,-66.2,-65.3]) {
     for(let j=0;j<5;j++) block(b,10.38,1.36-j*.046,z,.05,.02,.54,'dark',black);
     block(b,10.345,.85,z+.27,.09,.23,.035,'steel',steel);

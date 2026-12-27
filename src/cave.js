@@ -6,6 +6,7 @@ import { Builder, canvasTex, labelTex, gable } from './geom.js';
 import { M } from './mats.js';
 import { W } from './world.js';
 import { dressMine, dressHoist, laptop } from './industry.js';
+import { dispatchRoom } from './mine-office.js';
 import { brokenGallery } from './mine-rubble.js';
 import { dressLanding, dressDepot, rockPillar } from './depot.js';
 import { setIndoor, indoorScene, IN } from './indoor.js';
@@ -86,9 +87,18 @@ G.setMineShadows = name => { if (CV.flash) CV.flash.castShadow = name === 'high'
 // beyond the influence radius, so walking backwards never produces a light pop.
 function mineLights(t) {
   const first = Math.floor((-P.pos.z - 6) / 10) - 1;
+  // The farther end of the sliding bank is always at least 15 m away.
+  // Lend it to the reading lamp while inside the dispatch wing.
+  const spare = Math.abs(P.pos.z + 62) < 12 ? (P.pos.z+6+10*first < -15 ? 0 : 3) : -1;
   const flicker = G.workLamp = .96 + .04*Math.sin(t*9) - .6*Math.pow(Math.max(0,Math.sin(t*2.8)*Math.sin(t*5.9)), 8);
   for (let i = 0; i < 4; i++) {
     const n = i + first, l = CV.lights[i];
+    if(i===spare){
+      l.position.set(8.925,1.247,-62.42);
+      l.color.set(0xffb263);l.intensity=.76;l.distance=2.3;
+      continue;
+    }
+    l.color.set(0xffac58);l.distance=13.5;
     l.position.set(1.5, 3.72, -6-10*n);
     l.intensity = n < 0 || n > 11 ? 0 : (n === 2 ? flicker : 1)*(n >= 10 ? 45 : 31);
   }
@@ -99,7 +109,7 @@ function mineLights(t) {
   if (P.pos.z < -89) {
     side.position.set(0, 4.8, -120); side.color.set(0x8bdfff); side.intensity = 75; side.distance = 19;
   } else {
-    side.position.set(7.5, 2.76, -62); side.color.set(0xffe2b8); side.intensity = 14; side.distance = 11;
+    side.position.set(7.5, 2.76, -62); side.color.set(0xd7e9ec); side.intensity = 10.7; side.distance = 11;
   }
   if (CV.fault) CV.fault.emissiveIntensity = 5*flicker;
   CV.flash.intensity = damp(CV.flash.intensity, P.pos.x > 3.35 ? 10.5 : 22.2, 4.5, G.dt);
@@ -211,19 +221,19 @@ function buildMine() {
   // office (east): x 3.5..11, z -68..-56, H 3.2
   // The office extends into the rock of the main tunnel. Keep collision at
   // the original opening and bring the concrete lining out into the room.
-  solid(3.5, 0, -69.5, 12.5, 3.2, -68, 'concrete', 0x77736b, 'rock', false);
-  solid(3.5, 0, -56, 12.5, 3.2, -54.5, 'concrete', 0x77736b, 'rock', false);
-  B.box(3.478, -0.025, -69.5, 12.5, 3.2, -67.978, 'concrete', 0x77736b);
-  B.box(3.478, -0.025, -56.022, 12.5, 3.2, -54.5, 'concrete', 0x77736b);
-  solid(11, 0, -68, 12.5, 3.2, -56, 'concrete', 0x77736b);
-  solid(3.5, 0, -68, 3.6, 3.2, -63.5, 'concrete', 0x77736b); solid(3.5, 0, -59.5, 3.6, 3.2, -56, 'concrete', 0x77736b);
-  solid(3.5, 3.2, -69.5, 12.5, 3.6, -54.5, 'concrete', 0x5d5a54, 'rock', false);
-  B.box(3.46, 3.178, -69.52, 12.52, 3.6, -54.48, 'concrete', 0x5d5a54);
-  B.box(3.5, -0.05, -68, 11, 0.04, -56, 'concrete', 0x5f5c56);
-  solid(7.0, 0, -63.4, 9.6, 0.82, -61.8, 'wood', 0x6e5a42, 'wood');
+  solid(3.5, 0, -69.5, 12.5, 3.2, -68, 'office', 0x77736b, 'rock', false);
+  solid(3.5, 0, -56, 12.5, 3.2, -54.5, 'office', 0x77736b, 'rock', false);
+  B.box(3.478, -0.025, -69.5, 12.5, 3.2, -67.978, 'office', 0x77736b);
+  B.box(3.478, -0.025, -56.022, 12.5, 3.2, -54.5, 'office', 0x77736b);
+  solid(11, 0, -68, 12.5, 3.2, -56, 'office', 0x77736b);
+  solid(3.5, 0, -68, 3.6, 3.2, -63.5, 'office', 0x77736b); solid(3.5, 0, -59.5, 3.6, 3.2, -56, 'office', 0x77736b);
+  solid(3.5, 3.2, -69.5, 12.5, 3.6, -54.5, 'office', 0x5d5a54, 'rock', false);
+  B.box(3.46, 3.178, -69.52, 12.52, 3.6, -54.48, 'office', 0x5d5a54);
+  B.box(3.5, -0.05, -68, 11, 0.04, -56, 'office', 0x5f5c56);
+  solid(7.0, 0, -63.4, 9.6, 0.82, -61.8, 'wood', 0x6e5a42, 'wood', false);
   { // the laptop is its own group: it disappears once the intel is taken (and at checkpoint 11)
     const lg = new THREE.Group();
-    laptop(lg); g.add(lg); CV.laptopGrp = lg;
+    CV.fold = laptop(lg); g.add(lg); CV.laptopGrp = lg;
   }
   for (let i = 0; i < 3; i++) solid(10.4, 0, -67.5 + i * 0.9, 10.95, 1.6, -66.7 + i * 0.9, 'steel', 0x5f665f, 'metal');
   B.boxC(7.3, 1.8, -68 + 0.06, 2.4, 1.3, 0.04, 'wood', 0xb8a98a);
@@ -247,7 +257,7 @@ function buildMine() {
   CV.cols.push([-1.9, 0, CZ - 1.75, 1.9, 3.0, CZ - 1.55, 'metal'], [-1.9, 0, CZ - 1.6, -1.65, 3, CZ + 1.6, 'metal'], [1.65, 0, CZ - 1.6, 1.9, 3, CZ + 1.6, 'metal']);
   CV.cage = new THREE.Vector3(0, 0, CZ);
   const dress = dressMine(B,g); CV.fault = dress.fault;
-  B.build({ ...M, ...dress, ...dressLanding(B, g) }, g);
+  B.build({ ...M, ...dress, ...dressLanding(B, g), ...dispatchRoom(B, CV.cols) }, g);
   CV.colsMine = CV.cols;
 }
 
@@ -753,7 +763,7 @@ G.startCave = (k, cont) => {
   const C = (D.cv = { ph: '', t: 0 });
   const [t, g] = makeMates();
   resetWeapons();
-  if (CV.laptopGrp) CV.laptopGrp.visible = k === 10;
+  if (CV.laptopGrp) { CV.laptopGrp.visible = k === 10; CV.fold(0); }
   if (!G.stats || (!cont && k === 10)) G.stats = { shots: 0, hits: 0, kills: 0, deaths: G.stats ? G.stats.deaths || 0 : 0, t0: G.real };
   if (!G.opening) {
     HUD.fade(1, 0);
@@ -826,7 +836,7 @@ function updateMine(dt) {
     C.ph = 'office';
     goMate(D.truck, [[2.6, -54.5]], 'defend', 3); goMate(D.grinch, [[-1.8, -56]], 'defend', 3);
     say('P1_GRIN_02', 1.5);
-    after(2.5, () => { HUD.objective('搜查右侧的办公室'); HUD.setMarker(CV.laptop.clone().setY(1.2), ''); musicMode('p1dark'); });
+    after(2.5, () => { if (C.intel) return; HUD.objective('搜查右侧的办公室'); HUD.setMarker(CV.laptop.clone().setY(1.2), ''); musicMode('p1dark'); });
   }
   if (C.ph === 'office' && !C.intel && Math.hypot(P.pos.x - CV.laptop.x, P.pos.z - CV.laptop.z) < 1.4) {
     prompt = '按住 <kbd>F</kbd> 取走笔记本电脑';
@@ -840,6 +850,11 @@ function updateMine(dt) {
       D.ck = 11; if (G.saveCk) G.saveCk(11);
       after(4, () => toCavern(false));
     }
+  } else if (C.ph === 'office') C.hold = 0;
+  if (C.ph === 'office' && !C.intel && (C.hold || C.fold)) {
+    C.fold=damp(C.fold || 0,C.hold / 1.6, C.hold ? 38 : 9, dt);
+    if (C.fold < .0002) C.fold=0;
+    CV.fold(C.fold);
   }
   if (C.ph === 'tocage' && !C.encB && P.pos.z < -88) {
     C.encB = true; C.ph = 'fightB';
