@@ -76,6 +76,10 @@ class ScenePass extends Pass {
   }
   render(r, writeBuffer) {
     const fx=G.fx, wave=fx.wave, u=this.resolve.uniforms, camera=G.camera;
+    // A late look, side lean or cut can arrive after the last simulation
+    // step. Every CPU culler and lighting pass needs the very same eye
+    // that WebGLRenderer will use later in the frame.
+    camera.updateMatrixWorld(true);
     if(G.photo)u.aperture.value.set(0,0,0,0);
     else worldFocus(u,camera,PP.vm.get(),thermalActive());
     u.dust.value = G.lvl === 1 && G.quality !== 'low' ? 1 : 0;
