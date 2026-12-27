@@ -42,6 +42,9 @@ def main():
         pg.locator('[data-pref=fov]').fill('81')
         pg.click('[data-d=recruit]')
         pg.click('summary')
+        assert '战地摄影' in pg.locator('[data-panel=set] .keys').inner_text()
+        for name in ('occlusion','focus'):
+            assert pg.locator(f'[data-pref={name}]').is_disabled()
         snap('settings')
         pg.keyboard.press('Escape')
         assert not ev("!!document.querySelector('.m-side.on')")

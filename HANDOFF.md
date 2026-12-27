@@ -2,6 +2,12 @@
 
 发布分支为 `v6-sandman`。[更新说明](docs/LONG_WATCH.md)收录两章战役、雷达站演习和空中支援的实机截图、价格与操作。`npm ci` 后执行 `npm run build`，`dist/index.html` 即离线版，开局 200 军费。
 
+## 雪线之光
+
+- [画面与战地摄影](docs/WINTER_LIGHT.md)记录实际控制和画质档位。战役与演习均沿用现有存档。战地摄影只在允许暂停的实战画面开启。相机在离开后释放采样缓冲区并还原镜头、双手、界面与时间。
+- `node tools/check_all.mjs` 执行所有本地脚本检查。浏览器检查包括 `test_field_camera.py`、`test_optics.py`、`test_light_volumes.py`、`test_flood_light.py`、`test_blast_light.py`、`test_sky_cover.py`、`test_battery_optics.py` 和 `test_daybreak.py`，均在 `tools` 下。先构建，再用安装了 Playwright、Pillow 的 Python 运行。光照测试应使用 WebGL 2。
+- 单文件由 `node build.mjs` 生成。资料、文档截图和测试输出不会被打包进 HTML。离线文件名为 `out-in-the-cold-winter-light.html`。
+
 ## 坍塌序章
 
 - 新战役和手选章节 01 调用 `begin(10,'opening')`。检查点 10 的继续、重试和测试入口仍走 `begin(10)`。前情 4 页，每页 12 秒。文字期间回车直达 15.6 秒实时动画，空格从加载期起可跳过整个序章。

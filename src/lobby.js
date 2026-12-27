@@ -28,7 +28,7 @@ const KEYS = [
   ['Q / E', '左右探身'], ['左 / 右键', '射击 / 瞄准'], ['R', '换弹'], ['F', '互动 / 近战'],
   ['1 / 2 / 3', '切换武器'], ['X', '下挂武器'], ['轻按 G', '快速投掷手雷'], ['按住 G', '蓄力，松开投掷'],
   ['来雷时按 G', '捡起回投'], ['4', '阔剑地雷'],
-  ['T', '点按集火 · 按住指挥小队'], ['瞄准 + Shift','依托窗台、沙袋架枪'], ['H','长按维修设备'], ['Tab','展开支援栏'], ['冲刺 + C', '滑铲'], ['B', '战地商店 / 收录电报'], ['V', '近战'], ['I', '检视武器'], ['F3', '帧率和分辨率'], ['F11', '全屏'], ['Esc', '暂停 / 返回'],
+  ['T', '点按集火 · 按住指挥小队'], ['瞄准 + Shift','依托窗台、沙袋架枪'], ['H','长按维修设备'], ['Tab','展开支援栏'], ['冲刺 + C', '滑铲'], ['B', '战地商店 / 收录电报'], ['V', '近战'], ['I', '检视武器'], ['P', '战地摄影 · 左键对焦，S 保存'], ['F3', '帧率和分辨率'], ['F11', '全屏'], ['Esc', '暂停 / 返回'],
 ];
 const group = (title, tag, values, active) => `<div class="option"><span>${title}</span><div class="seg">${values.map(([k, label]) =>
   `<button data-${tag}="${k}" aria-pressed="${active === k}">${label}</button>`).join('')}</div></div>`;
@@ -153,7 +153,7 @@ export function showTitle(q, setQuality, begin) {
   ${panel('chap','章节选择',chapters,`<span class="chap-diff">${G.diff.name}</span>`)}
   ${panel('log','留灯人',journal(),`<span class="chap-diff">夜班电报　${countSignals()} / 4</span>`)}
   ${panel('watch','长夜守望',challengeBrief(),'<span class="chap-diff">生存挑战</span>')}
-  ${panel('set','设置与按键',settings(q))}`, {
+  ${panel('set','设置与按键',settings(q),'<span class="chap-diff">雪线之光</span>')}`, {
     '[data-a=survival]': () => begin(90,'sortie'),
     '[data-film]': e=>G.replayFilm(e.currentTarget.dataset.film),
     '[data-north]': e => begin(8,e.currentTarget.dataset.north),
