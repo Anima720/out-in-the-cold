@@ -56,6 +56,8 @@ function machining() {
       normal[k]=128+pore+.47*(chip-scuff[row+((x-1)&mask)]);
       normal[k+1]=128+line*1.4+rand()*20-10+.76*(chip-scuff[prev+x]);
       normal[k+2]=252;normal[k+3]=255;
+      // Store bare edges separately from cloudy oil in the second channel.
+      rough[2*i]=Math.max(0,chip*2.43-oil*.217);
       rough[2*i+1]=Math.max(151,218+.8*oil-.6*chip+.76*pore+.72*line);
     }
   }

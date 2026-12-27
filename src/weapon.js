@@ -17,6 +17,7 @@ import { servicePistol } from './model-1911.js';
 import { machineGun } from './model-pkm.js';
 import { workshop } from './model-kit.js';
 import { airDefenceTube, grenadeTube, rocketBody } from './model-launcher.js';
+import { shadeWeapon } from './weapon-shade.js';
 import { armoryMaterials } from './armory.js';
 import { coatEquipment,onSleeves } from './winter-kit.js';
 import { lightArmsInMine } from './mine-lights.js';
@@ -380,8 +381,14 @@ export function initWeapon() {
   armPrints(VM.ink.map,workshop(VM).stamp.map);
   queueLoadouts(ROLL);
   WP.models = { m4: buildM4(), ak: buildAK({ ub: true }), ak12: buildAK({ rail: true, ub: true }), smg: buildSMG(), pistol: buildPistol(), igla: buildIgla(), rpg: buildRPG(), pkm: buildPKM(), svd: buildAK({ ext: 0.24, barrel: 0.009, mag: 'short', scope: true }), saiga: buildAK({ ext: -0.06, barrel: 0.016, muzR: 0.022, mag: 'box' }) };
-  for (const m of Object.values(WP.models)) { m.g.visible = false; root.add(m.g); }
-  WP.attm = buildAttachments(VM); root.add(WP.attm.scope); ubRigs(WP.attm.ub);
+  for(const [id,m] of Object.entries(WP.models)){
+    shadeWeapon(m.g,id);
+    m.g.visible=false;root.add(m.g);
+  }
+  WP.attm=buildAttachments(VM);root.add(WP.attm.scope);
+  for(const pack of [WP.attm.opt,WP.attm.ub])
+    for(const [key,m] of Object.entries(pack))shadeWeapon(m.g,key);
+  ubRigs(WP.attm.ub);
   WP.throwArm = buildThrowArm(VM); WP.throwArm.pivot.visible = false; cam.add(WP.throwArm.pivot);
   WP.knife = buildKnifeArm(); WP.knife.pivot.visible = false; cam.add(WP.knife.pivot);
   initDischarge(WP);

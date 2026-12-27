@@ -202,6 +202,79 @@ function aperture(R,g){
   mergeInto(b,R,rs);rs.position.set(0,.032,.085);g.add(rs);
   return rs;
 }
+
+// The alloy extensions are part of the main material batches. Nothing
+// on the moving magazine is welded to the lower receiver.
+function fittings(b){
+  // Flared lip and the retained pivot under the front hinge.
+  for(const a of [-1,1]){
+    const x=.02345*a;
+    side(b,[[-.099,-.025],[-.091,-.021],[-.081,-.021],[-.087,-.039],[-.096,-.05]],
+      .002,a*.02199,F.parker,A,.00046);
+    b.cyl(x,-.0283,-.0912,.004,.004,.0012,A,F.shadow,0,0,H,16);
+    b.cyl(x+.0007*a,-.0283,-.0912,.0021,.0021,.00068,C,F.grey,0,0,H,12);
+    side(b,[[-.097,-.077],[-.013,-.0678],[-.012,-.071],[-.097,-.07985]],
+      .00145,.02365*a,F.parker,A,.00033);
+    chunk(b,C,.02473*a,-.0784,-.074,.00024,.00053,.024,F.grey,-.107);
+    // Low rib leading from the pivot to the receiver release.
+    side(b,[[-.095,-.018],[-.082,-.014],[-.028,-.014],[-.021,-.019],[-.03,-.021],[-.085,-.021]],
+      .00212,a*.02225,F.iron,A,.00049);
+    chunk(b,A,a*.0208,-.045,.06,.0028,.0046,.052,F.graphite,0,0,0,.001);
+    for(const z of [.024,.053]) {
+      b.cyl(.0186*a,-.039,z,.00293,.00293,.0021,A,F.shadow,0,0,H,16);
+      b.cyl(.0197*a,-.039,z,.00217,.00217,.00056,C,F.parker,0,0,H,16);
+    }
+    // A reinforcing gusset and punched-through detent at the guard.
+    side(b,[[.074,-.046],[.094,-.052],[.097,-.066],[.091,-.071],[.083,-.067]],
+      .00225,a*.01072,F.iron,A,.00072);
+    b.cyl(.0126*a,-.063,.089,.00265,.00265,.00164,A,F.dark,0,0,H,12);
+    chunk(b,C,.0064*a,-.074,.026,.0006,.0015,.053,F.grey,.013);
+  }
+  // A raised button brow. Keep its centre dark inside the step.
+  b.cyl(.0226,-.032,-.005,.0071,.0071,.0044,A,F.parker,0,0,H,20);
+  b.cyl(.0251,-.032,-.005,.0058,.0058,.0016,A,F.shadow,0,0,H,20);
+  for(let k=-2;k<=2;k++)
+    chunk(b,A,.0262,-.032,-.005+.00175*k,.0011,.009-.00147*Math.abs(k),.00084,F.grey);
+  // Beaded, rounded leading edge of the trigger and fine contact ribs.
+  const arc=new THREE.CatmullRomCurve3([[0,-.048,.064],[0,-.055,.064],[0,-.061,.061],
+    [0,-.065,.055],[0,-.0653,.052]].map(p=>new THREE.Vector3(...p)));
+  b.add(new THREE.TubeGeometry(arc,9,.00215,9,false),C,F.parker);
+  for(let i=0;i<5;i++){
+    const p=arc.getPoint(.244+.119*i);
+    b.cyl(0,p.y-.00017,p.z-.00106,.00058,.00058,.0053,A,F.iron,0,0,H,7);
+  }
+  // Swivel folded back against the barrel band. The wire loop actually
+  // passes through the clevis, clear of the launcher and the sight line.
+  chunk(b,A,-.0167,-.003,-.361,.012,.015,.016,F.iron,0,0,0,.0028);
+  b.cyl(-.021,-.003,-.361,.0057,.0057,.012,A,F.graphite,0,0,H,20);
+  screw(b,-.026,-.003,-.361,.0048,-1,.43,true);
+  const loop=[[-.023,.004,-.36],[-.026,.003,-.371],[-.031,-.012,-.372],
+    [-.032,-.02,-.367],[-.032,-.02,-.345],[-.029,-.014,-.342],
+    [-.025,.002,-.35]].map(p=>new THREE.Vector3(...p));
+  b.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(loop,true),24,.00116,7,true),C,F.parker);
+}
+
+function magWear(b){
+  for(const s of [-1,1]){
+    const edge=.0174*s;
+    // Overlapping cloth ends and the uneven upper edge of faded tape.
+    chunk(b,G,edge,-.2118,-.070,.00095,.0058,.067,0xb3a685,.186);
+    chunk(b,G,.01796*s,-.215,-.096,.00063,.0152,.0095,0x8c8468,.24);
+    chunk(b,G,.01836*s,-.217,-.093,.00063,.012,.00183,0x665f4b,.19);
+    chunk(b,C,.01828*s,-.2298,-.073,.00161,.0012,.069,F.grey,.17);
+    // Witness dimples stamped into the reinforcing channel.
+    for(let i=0;i<3;i++){
+      const z=-.0309-i*.002,y=-.146-.013*i;
+      b.cyl(s*.0157,y,z,.0023,.0023,.00093,A,F.grey,0,0,H,12);
+      b.cyl(s*.01612,y,z,.00167,.00167,.00072,A,F.shadow,0,0,H,12);
+    }
+    for(let j=0;j<5;j++){
+      const z=-.096+j*.0115;
+      chunk(b,G,.01796*s,-.218-.17*(z+.071),z,.00043,.00061,.009,0x83765c,.16);
+    }
+  }
+}
+
 function magazine(R,g){
   const [mag,b]=assembly();
   // The lower third curves forward. Ribs, feed lips and a faded pull band follow it.
@@ -218,6 +291,7 @@ function magazine(R,g){
   chunk(b,G,0,-.216,-.071,.034,.018,.073,F.sand,.17,0,0,.002);
   chunk(b,G,0,-.23,-.073,.036,.012,.076,F.dark,.17,0,0,.002);
   for(const s of [-1,1])chunk(b,G,s*.0177,-.232,-.073,.0023,.008,.055,F.iron,.17);
+  magWear(b);
   mergeInto(b,R,mag);g.add(mag);
   mag.userData.prims=[
     {box:[[0,-.105,-.059],[.015,.042,.033],[0,0,0]]},
@@ -228,7 +302,7 @@ function magazine(R,g){
 }
 export function carbine(R,g) {
   const b=new Builder(), boltG=upper(b,R,g);
-  furniture(b);guard(b);front(b);mergeInto(b,R,g);
+  furniture(b);guard(b);front(b);fittings(b);mergeInto(b,R,g);
   const rs=aperture(R,g),mag=magazine(R,g);
   // These solids alone need to participate in the finger solver.
   const grip=[
