@@ -29,6 +29,8 @@ def check(url=None):
         frame(pg)
         assert ev("__G.opening?.time===0 && __D.ck===10 && !__G.paused")
         print('preflight',ev("[__G.opening.duration,__G.opening.layers.length,__D.t,__D.rt,__D.cur]"),flush=True)
+        assert ev("""__G.hud.minimap.size>0 && __G.hud.minimap.foot &&
+          getComputedStyle(__G.hud.ammo).visibility==='hidden' && !document.querySelector('#opening').hidden""")
         seek(3.7)
         shot('news')
         assert ev("""window.__BULLETIN.length>500000 && document.querySelector('#opening article b')
@@ -64,10 +66,25 @@ def check(url=None):
         assert ev("""!__G.opening&&!document.querySelector('#opening')&&__D.ck===10
           &&__D.cur.id==='P1_TRUCK_00'&&__said.length===1&&__G.state==='play'
           &&!__G.stats.shots&&__G.hud.root.classList.contains('hud-on')""")
+        assert ev("""__P.prone && __P.eyeY<.45 && __P.wake.low>.95 &&
+          getComputedStyle(__G.hud.ammo).visibility==='visible'""")
+        ev('__sim(1.92,.02)')
+        assert ev('!__P.prone && __P.crouched && __P.eyeY>.89 && __P.eyeY<1.16')
+        ev('__sim(2.3,.02)')
+        assert ev("""!__P.wake && !__P.getUp && !__P.crouched && __P.eyeY>1.6 &&
+            Math.abs(__P.yaw)<.001 && Math.abs(__P.pitch)<.03 && Math.abs(__P.roll)<.01""")
         home()
         pg.click('[data-a=cont]')
         frame(pg)
         assert ev('__D.ck===10&&!__G.opening')
+        ev("""__sim(1.94,.02);__input.mdx=51;__input.mdy=138;__sim(.01,.02);
+            __input.mdx=__input.mdy=0;window.__manual=[__P.pitch,__P.yaw];__sim(1.55,.02)""")
+        assert ev('__P.wake&&!__P.wake.follow && __P.pitch===__manual[0] && __P.yaw===__manual[1]')
+        ev("""__input.pressed.add('KeyC');__sim(.01,.02);__input.pressed.clear()""")
+        assert ev('!__P.wake && !__P.getUp && !__P.prone && !__P.crouched')
+        ev("""__input.pressed.add('KeyC');__sim(.01,.02);__input.pressed.clear();__sim(3,.02)""")
+        assert ev('__P.crouched && __P.eyeY<1.1 && __P.pitch===__manual[0] && __P.yaw===__manual[1]')
+        print('PASS HUD prepaint, guided recovery, manual look and crouch ownership',flush=True)
         home()
         pg.click('[data-p=chap]')
         pg.click('[data-k="10"]')

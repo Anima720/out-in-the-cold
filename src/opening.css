@@ -2,7 +2,7 @@
   content:"空格　跳过序章"; position:absolute; right:5vw; bottom:5vh;
   color:#c1cfd6; font-size:clamp(11px,1.7vh,20px); letter-spacing:.1em;
 }
-#ui:has(#opening)>:not(#opening,.menu) { visibility:hidden; }
+#ui:has(#opening:not([hidden]))>:not(#opening,.menu) { visibility:hidden; }
 #opening {
   --black:0; --bar:clamp(0px,calc(50vh - 21.8vw),10vh);
   pointer-events:none; z-index:6; inset:0; color:#ebe9df;

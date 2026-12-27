@@ -284,7 +284,7 @@ export function updateHUD(dt) {
   // crosshair spread
   const spr = P.mounted ? 10 : 8 + (1 - WP.adsT) * (14 + WP.bloom * 30 + (P.moving ? 10 : 0));
   HUD.cross.style.setProperty('--s', `${spr}px`);
-  HUD.cross.style.opacity = !HUD.charge.hidden || WP.checkT>=0 ? '0' : P.mounted ? 0.9 : String(clamp(1 - WP.adsT * 1.6 - WP.sprintT, 0, 1));
+  HUD.cross.style.opacity = !HUD.charge.hidden || WP.checkT>=0 ? '0' : P.mounted ? 0.9 : String(clamp(1 - WP.adsT * 1.6 - WP.sprintT - (P.wake?.low||0), 0, 1));
   HUD.hitT -= dt;
   HUD.hitm.style.opacity = HUD.hitT > 0 ? '1' : '0';
   if(HUD.hitPulse){

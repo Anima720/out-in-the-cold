@@ -277,7 +277,9 @@ function begin(k,step,keysOnly=false) {
     G.opening=mineOpening(G.renderer);
     startCheckpoint(k);
     A.windLoop?.setVol(0);A.trainLoop?.setVol(0);
-    HUD.show(false);HUD.fade(0,0);
+    // Let the real HUD (including the minimap canvas) paint behind the
+    // loading cover. Otherwise the browser rasterizes it on handoff.
+    HUD.fade(0,0);
   }else startCheckpoint(k);
   if (A.on) play('ui', { vol: 0.5, rev: 0 });
 }

@@ -18,7 +18,7 @@ import { roadRig } from './motor-vehicles.js';
 import { Mate, TOK, shootAtPlayer } from './ai.js';
 import { scanContact } from './contact.js';
 import { explodeAt } from './vehicles.js';
-import { P, resetPlayer } from './player.js';
+import { P, resetPlayer, riseFromRubble } from './player.js';
 import { play, loop, musicMode, A } from './audio.js';
 import { HUD } from './hud.js';
 import { D, say, after, afterReal, startCheckpoint } from './director.js';
@@ -756,15 +756,13 @@ G.startCave = (k, cont) => {
   }
   if (k === 10) {
     resetPlayer(new THREE.Vector3(-0.5, 0, -2.5), 0);
-    P.prone = true; P.getUp = true; P.pitch = 0.5;
+    riseFromRubble();
     placeMate(t, 0.9, -3.9); placeMate(g, -1.2, -6.8);
     t.h.crouchT = 1; t.p5 = 'kneel'; t.look = new THREE.Vector3(-0.5, 0, -2.5);
     C.ph = 'wake';
     if (!G.opening) musicMode('p1dark');
     after(1.0, () => HUD.locCard(['坍塌', '西伯利亚 · 钻石矿 · 地下 430 米', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第一部分']));
     say('P1_TRUCK_00', 1.5); say('P1_GRIN_01', 0.6); say('P1_SAND_02', 0.4);
-    after(3.0, () => { P.prone = false; P.crouched = true; });
-    after(4.5, () => { P.crouched = false; });
     after(9.0, () => {
       C.ph = 'adv1'; HUD.objective('带队找到出路');
       goMate(t, [[1.5, -14], [2.4, -27.6]], 'defend', 3.2); goMate(g, [[-1.6, -16], [-1.2, -33.4]], 'defend', 3);

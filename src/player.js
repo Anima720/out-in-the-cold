@@ -30,7 +30,7 @@ export function resetPlayer(pos, yaw = 0) {
   P.braced=P.canBrace=false; P.mounted = false; P.mantle = null; P.recoilP = P.recoilY = 0; P.shake = 0; P.crouched = false;
   P.grounded = false; P.onTrain = false; P.carryZ = 0; P.slide = false; P.roll = 0; P.deadT = 0; P.lockLook = false;
   P.downed = null; P.shield = false; P.noCrowd = false;
-  P.enabled = true; P.prone = false; P.getUp = false; P.autoLook = null; P.scriptMove = null; P.lunge = 0; P.meleeTarget = null; P.jumped = false; P.landed = false; P.wasOnTrain = false; P.canMount = false; P.canDismount = true; P.camY = pos.y;
+  P.enabled = true; P.prone = false; P.getUp = false; P.wake = null; P.autoLook = null; P.scriptMove = null; P.lunge = 0; P.meleeTarget = null; P.jumped = false; P.landed = false; P.wasOnTrain = false; P.canMount = false; P.canDismount = true; P.camY = pos.y;
   P.lean = 0; P.leanOff = 0; P.tbNade = null; P.pickHold = 0;
   P.lastHit = -99; P.fovKick = P.landDip = P.bobAmt = P.lookDX = P.lookDY = 0; P.eyeY = 1.62;
   P.moving = P.sprinting = false; P.support = null;
@@ -233,6 +233,48 @@ function updateSpace(dt, cam) {
   AU.space = roof && walls >= 2 ? 'room' : 'open';
 }
 
+// The first breath after the collapse. This is a playable pose, including
+// on a direct checkpoint restart. Never pull the aim back after manual input.
+export function riseFromRubble() {
+  P.prone = P.getUp = true;
+  P.eyeY = .42;
+  P.pitch = .39;
+  P.yaw = -.34;
+  P.roll = -.115 * prefs.shake / 100;
+  P.wake = { t:0, pitch:P.pitch, yaw:P.yaw, low:1, follow:true };
+}
+
+function updateRise(dt) {
+  const w=P.wake, prev=w.t, t=w.t+=dt;
+  const move=key('KeyW') || key('KeyS') || key('KeyA') || key('KeyD') || key('Space');
+  const duck=hit('KeyC') || hit('ControlLeft');
+  const act=input.lmb || input.lmbPressed || input.rmb || input.wheel || WP.sw || busy() ||
+    hit('KeyG') || hit('KeyR') || hit('KeyV') || hit('KeyI') || hit('KeyQ') || hit('KeyE');
+  if(move || duck || act || P.autoLook || P.lockLook) {
+    // Let the normal crouch toggle below apply once, even during the kneel.
+    P.prone = P.getUp = false;
+    P.wake = null;
+    return;
+  }
+  if(input.mdx || input.mdy || key('ArrowLeft') || key('ArrowRight') || key('ArrowUp') ||
+     key('ArrowDown') || w.pitch!==P.pitch || w.yaw!==P.yaw) w.follow=false;
+  if(w.follow) {
+    const lift=smooth((t-2.15)/1.87), stand=smooth((t-4.04)/1.45);
+    w.pitch=P.pitch=.39-.345*lift-.063*stand;
+    w.yaw=P.yaw=-.34*(1-smooth((t-2.48)/2.83));
+  }
+  w.low=1-smooth((t-2.94)/2.18);
+  if(prev<3 && t>=3){
+    P.prone=false; P.crouched=true;
+    play('rustle',{vol:.49,rate:.77});
+  }
+  if(prev<4.5 && t>=4.5){
+    P.crouched=false;
+    play('rustle',{vol:.32, rate:.95});
+  }
+  if(t>=5.88){P.getUp=false;P.wake=null;}
+}
+
 export function updatePlayer(dt) {
   const cam = G.camera;
   P.lookDX = P.lookDY = 0;
@@ -246,6 +288,7 @@ export function updatePlayer(dt) {
   }
   if (P.downed) { P.lean = P.leanOff = 0; P.tbNade = null; updateWUI('', false, false, 0); return updateDowned(dt, cam); }
   const active = P.enabled && G.state === 'play' && !G.paused;
+  if (P.wake && active) updateRise(dt);
   // The scripted bridge landing owns P.slide. A voluntary slide keeps the same
   // collision body and damage rules as crouching, and cannot interrupt a script.
   P.kneeLock = Math.max(0,P.kneeLock-dt);
@@ -428,7 +471,7 @@ export function updatePlayer(dt) {
   const sh = P.shake * P.shake * prefs.shake / 100;
   if (sh > 0.0005) cam.position.add(_w.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(sh * 0.06));
   const strafeRoll = P.mounted ? 0 : -clamp(P.vel.dot(rightYaw(P.yaw, _r)) * 0.004, -0.02, 0.02);
-  P.roll = damp(P.roll, P.slide ? Math.sin(G.t * 9) * 0.06 : P.kneeT ? -.065 * prefs.shake/100 : 0, 8, dt);
+  P.roll = damp(P.roll, P.wake?.follow ? -.115 * (1-smooth((P.wake.t-2.1)/1.54)) * prefs.shake/100 : P.slide ? Math.sin(G.t * 9) * 0.06 : P.kneeT ? -.065 * prefs.shake/100 : 0, 8, dt);
   cam.rotation.set(P.pitch + P.recoilP + (sh > 0.0005 ? rr(-1, 1) * sh * 0.01 : 0), P.yaw + P.recoilY, strafeRoll + P.roll - P.leanOff * 0.5);
   // fov
   const fovT = G.north?.vision || (P.mounted ? 66 : lerp(prefs.fov, adsFov(), WP.adsT)) + WP.sprintT * 4 + P.fovKick;

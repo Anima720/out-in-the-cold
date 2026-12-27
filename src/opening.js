@@ -141,6 +141,7 @@ export function mineOpening(renderer){
     advance(dt){
       if(skipped)return true;
       if(!ready)return false;
+      if(!time)radio.reveal();
       time=Math.min(duration,time+dt);
       if(time>=duration-1e-6)return true;
       if(dt>0){

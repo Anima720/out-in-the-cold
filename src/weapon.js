@@ -781,6 +781,11 @@ export function updateViewmodel(dt, p) {
     const low=(1-ads)*(1-spr);
     ry+=.092*low;rx+=.012*low;rz-=.026*low;
   }
+  if (p.wake) {
+    const k=p.wake.low;
+    y-=.149*k; x+=.06*k; z+=.043*k;
+    rx-=.37*k; ry+=.42*k; rz-=.26*k;
+  }
   // The stock follows the shoulder before the barrel catches up. Dampen the
   // vertical response separately so that touching down has a brief rebound.
   const free=(1-ads)*(W.hidden||busy()||p.mantle?0:1);

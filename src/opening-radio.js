@@ -30,6 +30,7 @@ export function broadcast(){
   parkScore();decode();
   const overlay=document.createElement('section');
   overlay.id='opening';
+  overlay.hidden=true;
   overlay.innerHTML=`<div class="bulletin">
     <article><header><i></i><b></b><em></em></header><p></p><p></p>
     <canvas width="1000" height="88" aria-hidden="true"></canvas></article>
@@ -106,6 +107,7 @@ export function broadcast(){
   }
   return {
     update,
+    reveal(){overlay.hidden=false;},
     cut(){fade();update(BULLETIN);},
     stop(){overlay.remove();fade(true);},
     hide(){overlay.hidden=true;}
