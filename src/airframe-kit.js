@@ -2,6 +2,7 @@
 // Draw packets are assembled once (or cloned from the airframe cache). A
 // separate packet is needed only when a part actually moves in flight.
 import { THREE } from './core.js';
+import { fleetFinish } from './fleet-finish.js';
 import { canvasTex } from './geom.js';
 
 export const TAU=Math.PI*2, LR=[-1,1], X=[1,0,0], Y=[0,1,0], Z=[0,0,1];
@@ -140,6 +141,7 @@ export function finishes(rescue=false){
     };
     mat.customProgramCacheKey=()=> 'weathered-flight-skin';
   }
+  fleetFinish(coat);fleetFinish(metal);
   const pane=new THREE.MeshStandardMaterial({color:rescue?0x50616c:0x354b5b,map:condensation(),transparent:true,depthWrite:false,
     roughness:.16,metalness:.35,side:THREE.DoubleSide,envMapIntensity:rescue?4.1:2.8,opacity:rescue?.56:.827});
   pane.forceSinglePass=true;

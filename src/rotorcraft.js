@@ -2,6 +2,8 @@
 // The scene owns the searchlight target and the shaft of scattered light.
 // The aircraft owns every moving mechanism and both flight deck cameras.
 import { THREE,clamp,smooth } from './core.js';
+import { headLinkage } from './flight-hardware.js';
+import { shadeFleet } from './fleet-shade.js';
 import { shaft } from './light-shaft.js';
 import { canvasTex,TEX } from './geom.js';
 import { Skin,finishes,mount,TAU,LR,X,Y,Z,add,mid,unit,sub,times,ink,seal,rim,nickel,amber } from './airframe-kit.js';
@@ -15,6 +17,7 @@ function fan(g,o,r,tail,rescue){
     const u=Math.sin(a)*r*t+w*Math.cos(a),v=Math.cos(a)*r*t-w*Math.sin(a);
     return tail?[y,v,u]:[u,y+t*t*.39,v];
   };
+  headLinkage(b,tail,blades);
   const shaft=tail?.138:.394,thick=tail?.122:.192;
   b.lathe([0,0,0],axis,[[-thick,.018],[-.68*thick,shaft*.84],[-.457*thick,shaft],[.41*thick,shaft],[.649*thick,shaft*.68],[thick,.018]],
     [rim,0x393f3d,seal,nickel,rim],'metal',12);
@@ -69,7 +72,7 @@ export function buildTransportHeli(){
     flightDeck(b,g);rotors(g,f);
     b.ball(f.red,.075,0xff2512,'lit',7,4);
     b.ball(f.white,.051,0xe7ccb0,'lit',7,4);
-    b.build(g);transport=g;
+    b.build(g);shadeFleet(g,'transport');transport=g;
   }
   return reuse(transport);
 }
@@ -80,7 +83,7 @@ export function buildHindHeli(){
     tandemCrew(b);rotors(g,f,true);
     b.ball(f.red,.062,0xf52312,'lit',7,4);
     b.ball(f.white,.041,0xdadfc8,'lit',7,4);
-    b.build(g);assault=g;
+    b.build(g);shadeFleet(g,'hind');assault=g;
   }
   return reuse(assault);
 }
@@ -179,7 +182,7 @@ export function buildRescueHeli(){
   const b=new Skin(true),g=new THREE.Group();g.name='Arctic rescue 17';
   const f=transportHull(b,g);
   const H={g,door:f.door,...flightDeck(b,g),...rotors(g,f,false,true),...lights(g,b,f),...searchlight(g,b),...hoist(g,b)};
-  b.build(g);
+  b.build(g);shadeFleet(g,'rescue');
   return saved=H;
 }
 

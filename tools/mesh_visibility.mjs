@@ -117,3 +117,22 @@ export function bake(g,body,settings={}){
   }
   return out.toString('base64');
 }
+
+// Upward cone visibility for the settled-snow field. Cast from the real
+// transformed mesh, including the roof and hatch leaves above a seat.
+export function snowfall(g,blockers=[]){
+  const p=g.attributes.position;
+  const trace=build([g,...blockers],.0012);
+  const rays=Array.from({length:13},(_,i)=>{
+    const a=i*2.399963229728653,r=.318*Math.sqrt(i/12);
+    return [Math.cos(a)*r,Math.sin(a)*r];
+  });
+  const sky=Buffer.alloc(p.count);
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i)+.008,z=p.getZ(i);
+    let hits=0;
+    for(const [a,b] of rays)if(trace(x,y,z,a,1,b,5)===5)hits++;
+    sky[i]=Math.round(255*hits/rays.length);
+  }
+  return sky;
+}

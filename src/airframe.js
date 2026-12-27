@@ -2,6 +2,7 @@
 // Openings in the cabin and flight deck are holes in the shell. The wall
 // behind the moving door, both rope exits and the pilots' footwells are real.
 import { THREE } from './core.js';
+import { jackRing,intake,exhaust,gunshipBay } from './flight-hardware.js';
 import { canvasTex } from './geom.js';
 import { Skin,finishes,mount,X,Y,Z,LR,TAU,add,mid,sub,times,unit,ink,seal,rim,nickel,amber } from './airframe-kit.js';
 
@@ -370,6 +371,7 @@ function machinery(b,p,hind=false){
   const z=hind?-2.52:-3.78,y=hind?1.167:1.554,x=hind?.503:.562,R=hind?.426:.462;
   const hub=hind?[0,2.076,-.405]:[0,2.535,-.352];
   const top=hub[1];
+  jackRing(b,hub);
   const yr=hind?1.06:1.351;
   b.box([0,yr+.032,-.265],[1.802,.435,3.578],p.shade);
   b.lathe([0,0,hub[2]],Y,[[yr,.81],[top-.71,.762],[top-.581,.606],[top-.519,.383],[top-.49,.281]],
@@ -383,6 +385,7 @@ function machinery(b,p,hind=false){
   for(const s of LR){
     const q=[x*s,y,z];
     const n=b.rescue?20:14;
+    intake(b,q,R,s,p);
     // Twin intake cowls, recessed separators and the annular lip.
     b.lathe(q,Z,[[.303,.002],[.294,R*.749],[.022,R*.796],[-.027,R*.856],[0,R],[.261,R*1.029],[.346,R*.955],[1.03,R*.963],[1.163,R*.914],[1.38-z,R*.96],[1.828-z,R*.689],[1.957-z,.002]],
       [ink,seal,rim,p.shade,p.coat,p.sash,p.coat,p.shade,p.coat,p.shade,p.bottom],'coat',n);
@@ -398,6 +401,7 @@ function machinery(b,p,hind=false){
     b.tube([.738*s,yr+.15,.927],outlet,.385,p.shade,'coat',n,.331);
     b.lathe(end,axis,[[-.758,.35],[-.544,.377],[-.499,.34],[-.17,.32],[-.158,.34],[-.12,.339],[-.103,.319],[.04,.31],[.046,.275],[-.389,.245],[-.39,.001]],
       [p.shade,rim,0x514d42,nickel,rim,seal,0x393735,0x928570,0x201e1e,ink],'metal',n);
+    exhaust(b,end,axis,s);
     // Louvres and raised inspection catches.
     b.box([s*(x+R-.034),y,-.79],[.105,.463,1.258],p.shade);
     b.box([s*(x+R+.025),y,-.79],[.018,.357,1.123],ink,'metal');
@@ -713,6 +717,6 @@ export function assaultHull(b) {
   markings(false);
   const p=gunship;
   assaultShell(b,p);bubble(b,p,false);bubble(b,p,true);
-  wheels(b,p,true);racks(b,p);gunshipChin(b,p);
+  wheels(b,p,true);racks(b,p);gunshipChin(b,p);gunshipBay(b,p);
   return {...boom(b,p,true),...machinery(b,p,true)};
 }

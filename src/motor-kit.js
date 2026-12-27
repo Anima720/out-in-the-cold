@@ -2,6 +2,7 @@
 // are batched by finish once, then reused by every vehicle of that type.
 import { THREE as T, V3, clamp } from './core.js';
 import { canvasTex, rbox } from './geom.js';
+import { fleetFinish } from './fleet-finish.js';
 import { M } from './mats.js';
 
 export const H=Math.PI/2, TAU=Math.PI*2, sides=[-1,1];
@@ -75,6 +76,7 @@ function finishes() {
     light:new T.MeshBasicMaterial({vertexColors:true,toneMapped:false}),
     label:standard(null,.58,.23,{map:markings(),polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),
   };
+  fleetFinish(materials.shell,true);fleetFinish(materials.plate,true);
   for(const [k,m] of Object.entries(materials))m.name='vehicle '+k;
   return materials;
 }
@@ -90,7 +92,9 @@ export class Panels {
   add(geo,x,y,z,w,h,d,color,rx=0,ry=0,rz=0,key='shell',quat=null,tile=null) {
     const b=this.bucket(key),base=b.p.length/3,first=b.idx.length;
     const {position:p,normal:n,uv}=geo.attributes;
-    transform.compose(point.set(x,y,z),quat||rotation.setFromEuler(euler.set(rx,ry,rz)),scale.set(w,h,d));
+    // runWheels uses a YXZ steering rotation on this scratch Euler.
+    // Restore body-space order regardless of vehicle construction order.
+    transform.compose(point.set(x,y,z),quat||rotation.setFromEuler(euler.set(rx,ry,rz,'XYZ')),scale.set(w,h,d));
     nm.getNormalMatrix(transform);tint.set(color);
     for(let i=0;i<p.count;i++) {
       point.fromBufferAttribute(p,i).applyMatrix4(transform);
@@ -165,6 +169,8 @@ export class Panels {
       const geom=new T.BufferGeometry();
       const attr=(key,a,k=3)=>geom.setAttribute(key,new T.Float32BufferAttribute(a,k));
       attr('position',b.p);attr('normal',b.n);attr('color',b.c);attr('uv',b.uv,2);
+      if(key==='shell'||key==='plate')geom.setAttribute('panelMask',
+        new T.BufferAttribute(new Uint8Array(2*geom.attributes.position.count),2,true));
       geom.setIndex(b.idx);geom.computeBoundingSphere();
       const m=new T.Mesh(geom,mats[key]);
       m.name=name+' '+key;m.castShadow=key==='shell'||key==='cloth'||key==='plate';m.receiveShadow=key!=='light';
@@ -185,22 +191,68 @@ export function pivot(parent,name,x=0,y=0,z=0) {
   const g=new T.Group();g.name=name;g.position.set(x,y,z);parent.add(g);return g;
 }
 
-let shade;
-export function contact(group,width,length,z=0) {
-  shade??=new T.MeshBasicMaterial({
-    map:canvasTex(96,160,(c,w,h)=>{
-      const s=c.createImageData(w,h);
-      for(let i=0;i<w*h;i++){
-        const x=2*(i%w)/w-1,y=2*Math.floor(i/w)/h-1;
-        const a=clamp((1-x**4-y**4)*1.2,0,1);
-        s.data.set([29,42,56,123*a*a],4*i);
+// One grid follows the existing suspension samples. The wide penumbra
+// under the chassis and the dark tyre patches share a draw and material.
+const shades=new Map();
+export function contact(group,width,length,z,layout) {
+  const sx=width*1.41,sz=length*1.14;
+  const {radius:r,width:w,tread,axles}=layout;
+  const key=[sx,sz,z,r,w,tread,...axles].join();
+  if(!shades.has(key)){
+    const map=canvasTex(160,336,(c,n,m)=>{
+      const s=c.createImageData(n,m);
+      for(let i=0;i<n*m;i++){
+        const u=2*(i%n+.5)/n-1,v=2*(Math.floor(i/n)+.5)/m-1;
+        const x=Math.abs(u*sx*.5)-tread,y=z+v*sz*.5;
+        let d=Infinity;
+        for(const axle of axles)d=Math.min(d,Math.abs(y-axle));
+        const skirt=Math.max(0,1-(u*u)**2)*Math.max(0,1-(v*v)**2);
+        const body=.53*Math.max(0,1-u*u*1.31)*Math.max(0,1-(v*v)**2*1.28);
+        const core=Math.exp(-((x/(w*.65))**4+(d/(r*.68))**2));
+        const soft=Math.exp(-((x/(w*1.25))**2+(d/(r*1.19))**2));
+        const a=(.58*core+.46*soft)*Math.min(1,skirt*3.1);
+        const k=i*4;
+        s.data[k]=13;s.data[k+1]=21;s.data[k+2]=31;
+        s.data[k+3]=Math.round(255*Math.min(.915,body+a*(1-body)));
       }
       c.putImageData(s,0,0);
-    },{repeat:false}),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,
-  });
-  const g=new T.Mesh(cached('plane',()=>new T.PlaneGeometry()),shade);
-  g.name='underbody shade';g.rotation.x=-H;g.scale.set(width*1.28,length*1.12,1);
-  g.position.set(0,.038,z);group.add(g);
+    },{repeat:false});
+    shades.set(key,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,
+      polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+  }
+  const g=new T.Mesh(cached('patch',()=>new T.PlaneGeometry(1,1,2,20)),shades.get(key));
+  g.name='underbody shade';g.rotation.x=-H;g.scale.set(sx,sz,1);
+  g.position.set(0,.036,z);group.add(g);
+}
+
+function bindChassisShade(group,wheels,{axles}){
+  const pad=group.getObjectByName('underbody shade');
+  if(!pad)return;
+  const g=pad.geometry=pad.geometry.clone();
+  g.computeBoundingSphere();
+  const p=g.attributes.position;
+  p.setUsage(T.DynamicDrawUsage);
+  const rows=[];
+  for(let i=0;i<p.count;i+=3){
+    const z=pad.position.z-p.getY(i)*pad.scale.y;
+    let j=0;
+    while(j+2<axles.length&&axles[j+1]<z)j++;
+    rows.push([j*2,clamp((z-axles[j])/(axles[j+1]-axles[j]),0,1)]);
+  }
+  wheels.patch={g,p,rows};
+}
+function moveShade({wheels,suspension:s}){
+  if(!s||!wheels.patch)return;
+  const {rows,p}=wheels.patch;
+  let changed=false;
+  for(let i=0;i<rows.length;i++){
+    const [j,u]=rows[i];
+    const a=s[j]*(1-u)+s[j+2]*u,b=s[j+1]*(1-u)+s[j+3]*u;
+    const k=i*3;
+    if(Math.abs(a-p.getZ(k))<.00085&&Math.abs(b-p.getZ(k+2))<.00085)continue;
+    p.setZ(k,a);p.setZ(k+1,(a+b)*.5);p.setZ(k+2,b);changed=true;
+  }
+  if(changed)p.needsUpdate=true;
 }
 
 export function seat(b,x,y,z,w=.55) {
@@ -311,6 +363,7 @@ export function fitWheels(group,layout) {
   far.instanceMatrix=wheels.instanceMatrix;far.boundingSphere=wheels.boundingSphere;
   far.castShadow=far.receiveShadow=true;
   const lod=new T.LOD();lod.addLevel(wheels,0);lod.addLevel(far,28,.17);group.add(lod);
+  bindChassisShade(group,wheels,layout);
   return wheels;
 }
 
@@ -330,6 +383,7 @@ export function runWheels(rig,travel,steer) {
     wheels.setMatrixAt(n++,transform.setPosition(side*tread,y,axles[j]));
   }
   wheels.instanceMatrix.needsUpdate=true;
+  moveShade(rig);
   if(rig.wheel)rig.wheel.rotation.set(-.36,0,clamp(steer*1.76,-.86,.86));
 }
 
@@ -376,6 +430,7 @@ export function darken(rig) {
 }
 export function releaseRig(rig) {
   if(!rig)return;
+  rig.wheels.patch?.g.dispose();
   for(const w of rig.wheels.parent.children)w.dispose();
   rig.burnt?.forEach(m=>m.dispose());
   for(const crack of rig.fractures||[]){crack.removeFromParent();crack.geometry.dispose();}

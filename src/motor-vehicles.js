@@ -1,6 +1,8 @@
 // Cold-weather road vehicles. Each variant has a shared static shell, with
 // a private steering wheel, hinged doors, tailboard and rolling wheel set.
 import { THREE as T, V3, clamp, damp, angDiff } from './core.js';
+import { lorryKit,scoutKit } from './road-detail.js';
+import { shadeFleet } from './fleet-shade.js';
 import { H, TAU, sides, Panels, pivot, contact, seat, dashboard, fitWheels, runWheels } from './motor-kit.js';
 
 const ink=0x222729,rubber=0x1c2021,steel=0x8b9594,gray=0x596160,ice=0xe1ecf2;
@@ -128,7 +130,7 @@ function truckCab(group,b,p,lit) {
     b.quad([s*1.102,2.014,-3.141],[s*1.102,2.013,-2.823],
       [s*1.102,2.646,-2.824],[s*1.102,2.646,-3.005],0xbcd7dd,'glass');
   }
-  dashboard(b,group,lorry);
+  lorryKit(b,p);dashboard(b,group,lorry);
   windshield(b,1.106,2.329,-3.074,.634,.205,p.main);
   b.block(0,2.652,-2.319,2.362,.127,1.746,p.main,0,0,0,.021);
   b.block(0,2.728,-2.319,2.219,.041,1.629,ice,0,0,0,.01);
@@ -278,7 +280,7 @@ function cargo(b,p) {
 
 function lorryBody(parked) {
   const group=new T.Group(),b=new Panels(),p=parked?mine:military;
-  contact(group,2.731,7.831,-.313);frame(b,truckAxles,-3.98,3.403);
+  contact(group,2.731,7.831,-.313,truckAxles);frame(b,truckAxles,-3.98,3.403);
   truckCab(group,b,p,!parked);
   if(parked)cargo(b,p);else troopBed(group,b,p);
   b.build(group);
@@ -287,7 +289,7 @@ function lorryBody(parked) {
 
 function suvBody() {
   const group=new T.Group(),b=new Panels(),p=field;
-  contact(group,2.063,4.89,-.091);frame(b,suvAxles,-2.284,2.119);
+  contact(group,2.063,4.89,-.091,suvAxles);frame(b,suvAxles,-2.284,2.119);
   b.block(0,.348,-.014,1.802,.112,4.377,p.trim);
   b.block(0,.436,.142,1.781,.048,3.788,ink);
   b.block(0,1.831,.821,1.942,.096,2.87,p.main,0,0,0,.021);
@@ -351,6 +353,7 @@ function suvBody() {
   b.link([-.814,1.954,1.623],[.814,1.954,1.623],.027,gray);
   b.block(0,1.824,2.259,.531,.054,.035,0xbc2519,0,0,0,0,'light');
   b.link([-.53,1.209,2.279],[.355,1.357,2.215],.019,rubber);
+  scoutKit(b,p);
   // Spare and clamp on the rear door.
   b.rod(.091,.973,2.349,.36,.224,rubber,H,0,28);
   b.rod(.091,.973,2.463,.341,.044,0x434c4e,H,0,26);
@@ -382,6 +385,7 @@ export function roadRig(kind) {
     wheel:group.getObjectByName('steering'),wheels:fitWheels(group,layout),
     suspension:new Float32Array(2*layout.axles.length),steer:0};
   runWheels(rig,0,0);
+  shadeFleet(group,suv?'suv':parked?'mine':'truck');
   return rig;
 }
 
@@ -421,7 +425,7 @@ export function rescueChassis(group,b,short) {
   cab.scale.set(1.107,1,k);
   truckCab(cab,panels,{main:0x597568,mid:0x456052,trim:0x374844},false);
   panels.build(cab);
-  contact(group,3.04,length,-length*.5);
+  contact(group,3.04,length,-length*.5,layout);
   frame(b,layout,-length+.32,-.187);
   const wheels=fitWheels(group,layout);
   runWheels({wheels,layout,wheel:cab.getObjectByName('steering')},.23,-.093);

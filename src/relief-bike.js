@@ -29,7 +29,7 @@ function rim(){
 }
 function model(){
   const g=new THREE.Group(),shell=new Panels(),fork=new Panels();
-  contact(g,.72,2.4);
+  contact(g,.72,2.4,0,{radius,width:.163,tread:0,axles:[-.777,.766]});
   const stem=pivot(g,'steering head',0,0,-.68),wheel=rim();
   const front=wheel.clone();front.name='front wheel';front.position.set(0,radius,-.097);stem.add(front);
   wheel.name='rear wheel';wheel.position.set(0,radius,.766);g.add(wheel);

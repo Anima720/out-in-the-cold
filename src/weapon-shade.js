@@ -1,20 +1,11 @@
 // Resting contact along rails, screw heads, guide channels and the inside
 // of handguards. The depth pass still follows moving parts at runtime.
 import { inflateSync } from 'three/examples/jsm/libs/fflate.module.js';
+import { geometryKey } from './surface-key.js';
 import { weaponVisibility } from './weapon-shade-data.js';
 
+export { geometryKey };
 const tinted=new WeakSet();
-// Include geometry, not Three IDs (which depend on load order). Ignore
-// sub-micron differences from different engines' trig implementations.
-export function geometryKey(g){
-  const p=g?.attributes.position;
-  if(!p||!g.attributes.color||g.morphAttributes.position||p.count<18)return null;
-  let h=733;
-  const stride=Math.max(1,Math.floor(p.count/127));
-  for(let i=0;i<p.count;i+=stride)for(let j=0;j<3;j++)
-    h=Math.imul(h^Math.round(p.array[i*3+j]*100000),16777619);
-  return p.count+'.'+(h>>>0).toString(36);
-}
 export function shadeWeapon(root,id){
   const item=weaponVisibility[id];
   if(!item)return 0;

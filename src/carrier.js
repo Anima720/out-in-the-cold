@@ -1,6 +1,8 @@
 // The carrier's longitudinal axis is -Z. Nothing fills the cabin volume:
 // the glacis, floor, roof, engine bulkhead and angled sides are separate.
 import { THREE as T, V3, clamp, damp } from './core.js';
+import { carrierKit,turretKit } from './road-detail.js';
+import { shadeFleet } from './fleet-shade.js';
 import { H, TAU, sides, Panels, pivot, contact, seat, dashboard, fitWheels, runWheels, driveSeat } from './motor-kit.js';
 
 const layout={radius:.55,width:.413,tread:1.258,axles:[-2.6,-1,1,2.6],color:0x83916b,steerAxles:2};
@@ -260,7 +262,7 @@ function turret(group) {
   }
   b.rod(.41,.553,-.51,.114,.211,iron,H,0,12);
   b.rod(.41,.553,-.625,.093,.027,0xbdceae,H,0,12);
-  b.build(pivotYaw,'turret');
+  turretKit(b);b.build(pivotYaw,'turret');
   const pitch=pivot(pivotYaw,'barrel',0,.347,-.636);
   b.block(0,0,0,.37,.278,.261,iron,0,0,0,.026);
   b.rod(0,0,-.498,.067,.898,iron,H,0,14);
@@ -296,9 +298,9 @@ function impact(group) {
 function build() {
   const group=new T.Group(),b=new Panels();
   group.name='BTR';
-  contact(group,3,7.5);lower(b);front(b);
+  contact(group,3,7.5,0,layout);lower(b);front(b);
   for(const s of sides)broadside(b,group,s);
-  dashboard(b,group,cab);compartment(b);top(b);b.build(group);
+  dashboard(b,group,cab);compartment(b);top(b);carrierKit(b);b.build(group);
   turret(group);impact(group);
   return group;
 }
@@ -316,7 +318,9 @@ export function acquireCarrier() {
 
 export function carrier() {
   const group=(model??=build()).clone(),find=name=>group.getObjectByName(name);
-  return {group,layout,cab,wheel:find('steering'),wheels:fitWheels(group,layout),
+  const wheels=fitWheels(group,layout);
+  shadeFleet(group,'btr');
+  return {group,layout,cab,wheel:find('steering'),wheels,
     turret:find('turret'),barrel:find('barrel'),impact:find('spall'),door:find('side 1'),
     suspension:new Float32Array(8),travel:0,steer:0};
 }

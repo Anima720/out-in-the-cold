@@ -176,7 +176,7 @@ export function trimWagon(g){
   instruments(g,b);b.build(g,'wagon trim');
   const layout={radius:.422,width:.279,tread:.912,axles:[-1.549,1.546],color:0x8d9293};
   const rig={layout,wheels:fitWheels(g,layout)};
-  contact(g,2.18,5.32);
+  contact(g,2.18,5.32,0,layout);
   const courtesy=new T.PointLight(0xff9654,.85,2.24,1.77);
   courtesy.position.set(-.046,1.617,-.282);g.add(courtesy);
   const light=new T.PointLight(0xffaa60,11,8.7,1.67);
