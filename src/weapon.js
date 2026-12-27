@@ -5,6 +5,7 @@ import { alignPrism, focusEyepiece, SEAL } from './eye-relief.js';
 import { handling, stockImpulse } from './rifle-rest.js';
 import { engineerHands, prepareFieldTools } from './watch-tool.js';
 import { updateWork } from './north-tools.js';
+import { lightArmsAtHoist } from './shaft-kit.js';
 import { G, THREE, rr, clamp, damp, lerp, smooth } from './core.js';
 import { fireRocket } from './vehicles.js';
 import { Builder, mat4, rbox } from './geom.js';
@@ -746,9 +747,10 @@ export function updateViewmodel(dt, p) {
     W.fill.intensity=(.569+(1-Math.min(1,sk))*.135)*(1-.395*ind);
   }
   fieldLight(W,dt,IN.cam||0);
-  if(G.lvl===1){
+  if(G.lvl===1||G.lvl===3){
     workPoint.set(.104,-.186,-.419).applyQuaternion(G.camera.quaternion).add(G.camera.position);
-    lightArmsInMine(W,workPoint,_viewQ);
+    if(G.lvl===1) lightArmsInMine(W,workPoint,_viewQ);
+    else lightArmsAtHoist(W,workPoint,_viewQ,G.hoist?.lights);
   }
   // The viewmodel uses a separate scene. Borrow the direction of the
   // reflected flame, including the falloff across the station windows.

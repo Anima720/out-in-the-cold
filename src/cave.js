@@ -2,9 +2,10 @@ import { attachRadio } from './signals.js';
 // Part 1 "坍塌" (collapsed mine) and Part 2 "升井" (cage elevator + blizzard yard + BTR).
 import { G, THREE, rr, ri, clamp, damp, lerp, smooth, yawOf, angDiff, reseed, mulberry32 } from './core.js';
 import { hit, key } from './input.js';
-import { Builder, canvasTex, labelTex, gable } from './geom.js';
+import { Builder, labelTex, gable } from './geom.js';
 import { M } from './mats.js';
 import { W } from './world.js';
+import { rideLights,landings,cageTrim,gateFinish,shaftKit } from './shaft-kit.js';
 import { hoistEquipment } from './hoist-machinery.js';
 import { hallShell, hallLightPorts, dressHall, roofBays, ropeEnds, DRUM_RADIUS } from './hoist-hall.js';
 import { dressMine, dressHoist, laptop } from './industry.js';
@@ -67,7 +68,7 @@ function lights(list) {
   // A retry in the mine removes the previous light as well. Remove its target before rebuilding.
   if (CV.flash) { CV.flash.shadow.dispose(); CV.flash.target.removeFromParent(); CV.flash = null; }
   for (const l of CV.lights) l.removeFromParent();
-  CV.lights.length = 0;
+  CV.lights.length = 0; G.hoist=null;
   for (const [x, y, z, c, i, r] of list) { const l = new THREE.PointLight(c, i, r, 1.7); l.position.set(x, y, z); G.scene.add(l); CV.lights.push(l); }
 }
 function flashlight(on) {
@@ -135,11 +136,9 @@ const CAGE = { X: 1.7, Z: 1.6, H: 2.7, N: 9 };
 let CMAT = null;
 function cageMats() {
   if (CMAT) return CMAT;
-  const t = canvasTex(64, 64, (g) => { g.strokeStyle = '#cdb27a'; g.lineWidth = 9; g.beginPath(); g.moveTo(0, 32); g.lineTo(32, 0); g.lineTo(64, 32); g.lineTo(32, 64); g.closePath(); g.stroke(); });
   CMAT = {
     ...M,
-    mesh: new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.3, side: THREE.DoubleSide, metalness: 0.45, roughness: 0.55, color: 0xa89a7a }),
-    gate: new THREE.MeshStandardMaterial({ color: 0x9c7a34, metalness: 0.55, roughness: 0.45 }),
+    gate: new THREE.MeshStandardMaterial({ color: 0x9a7133, metalness: 0.53, roughness: 0.52 }),
     lamp: new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffc77a, emissiveIntensity: 7 }),
     rope: new THREE.MeshStandardMaterial({ color: 0x2c2c2a, metalness: 0.7, roughness: 0.45 }),
   };
@@ -165,16 +164,16 @@ function cageMesh() {
   for (const z of [-0.3, 0.3]) { b.cyl(0, H + 0.55, z, 0.05, 0.09, 0.42, 'dark', 0x2a2a2a, 0, 0, 0, 8); b.boxC(0, H + 0.38, z, 0.2, 0.08, 0.14, 'dark', 0x222222); }
   for (const sx of [-1, 1]) for (const y of [0.25, H + 0.25]) b.boxC(sx * 1.84, y, 0, 0.2, 0.28, 0.34, 'dark', 0x252525); // guide shoes
   b.sphere(0, H - 0.12, 0.6, 0.07, 'lamp', 0, 1, 1, 1, 10);                                // caged roof lamp
+  cageTrim(b,CAGE);
   b.build(m, grp);
   const guard = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.008, 4, 12), m.dark); guard.position.set(0, H - 0.12, 0.6); guard.rotation.x = Math.PI / 2; grp.add(guard);
-  const pg = (w, h) => { const g = new THREE.PlaneGeometry(w, h), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 0.1, uv.getY(i) * h / 0.1); return g; };
-  for (const sx of [-1, 1]) { const w = new THREE.Mesh(pg(Z * 2 - 0.08, H - 0.32), m.mesh); w.position.set(sx * X, 0.3 + (H - 0.32) / 2, 0); w.rotation.y = Math.PI / 2; grp.add(w); }
-  { const w = new THREE.Mesh(pg(X * 2 - 0.08, H - 0.32), m.mesh); w.position.set(0, 0.3 + (H - 0.32) / 2, Z); grp.add(w); }
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.16), new THREE.MeshBasicMaterial({ map: labelTex('НЕ БОЛЕЕ 12 ЧЕЛ.', { bg: '#c8b04a', fg: '#1a1a1a', font: 'bold 60px Arial' }) }));
   sign.position.set(0.6, 1.85, Z - 0.04); sign.rotation.y = Math.PI; grp.add(sign);
   // folding (scissor) gate: slats + crossed links, instanced; folded on the -x side
   const gate = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), m.gate, N + 8 * (N - 1)); gate.frustumCulled = false; grp.add(gate);
   const xs = new Float32Array(N), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), Pp = new THREE.Vector3(), Sc = new THREE.Vector3(), gz = -Z - 0.05;
+  gate.receiveShadow=true;
+  const finish=gateFinish(grp,m,N,gz);
   const setGate = (k) => {
     const sp = 0.035 + ((X * 2 - 0.14) / (N - 1) - 0.035) * k;
     for (let i = 0; i < N; i++) { xs[i] = -X + 0.07 + i * sp; gate.setMatrixAt(i, M4.compose(Pp.set(xs[i], 1.24, gz), Q.identity(), Sc.set(0.03, 2.36, 0.035))); }
@@ -187,6 +186,7 @@ function cageMesh() {
       }
     }
     gate.instanceMatrix.needsUpdate = true;
+    finish(xs);
     return xs[N - 1];
   };
   setGate(0);
@@ -459,7 +459,7 @@ function buildSurface() {
   CV.cageObj = cageMesh(); CV.cageObj.grp.position.set(0, 0, CZ); g.add(CV.cageObj.grp); CV.cageGrp = CV.cageObj.grp;
   CV.ropes = [5.7, 6.7].map((z) => { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1, 6), cageMats().rope); r.position.set(0, 10, z); r.userData.z = z; g.add(r); return r; });
   CV.cage2 = new THREE.Vector3(0, 0, CZ);
-  dressHoist(B, g);
+  CV.supplyLamp=dressHoist(B, g);
   // RPG crate by the door
   solid(4.4, 0, -5.4, 6.2, 0.7, -4.4, 'paint', 0x4f5b3f, 'metal'); B.boxC(5.3, 0.78, -4.9, 1.0, 0.1, 0.16, 'pGreen', 0xffffff); B.cyl(5.3, 0.84, -4.9, 0.04, 0.012, 0.22, 'pGreen', 0xffffff, 0, 0, Math.PI / 2);
   CV.rpgPos = new THREE.Vector3(5.3, 0, -3.6);
@@ -515,7 +515,7 @@ function buildSurface() {
   // the main shaft under the hoist house: lagged rock walls, timber sets every 2.5 m, guides, pipes, lamps, two
   // level stations and the bottom landing (the cage really travels up it, from CV.cageY0 to the floor)
   const sh = new THREE.Group(), sb = new Builder(), RK = 0x5c544c, TB = 0x5a4632, Y0 = CV.cageY0 = -64, YB = -72;
-  const ST = [[Y0, 'ГОРИЗОНТ −430'], [-44, 'ГОРИЗОНТ −310'], [-22, 'ГОРИЗОНТ −190']];
+  const ST = landings;
   sb.box(-SX - 0.4, YB, SZ0, -SX, 0, SZ1, 'rock', RK); sb.box(SX, YB, SZ0, SX + 0.4, 0, SZ1, 'rock', RK);
   sb.box(-SX - 0.4, YB, SZ1, SX + 0.4, 0, SZ1 + 0.4, 'rock', RK); sb.box(-SX - 0.4, YB - 0.4, SZ0 - 0.4, SX + 0.4, YB, SZ1 + 0.4, 'rock', 0x3a3430);
   let yPrev = YB; // north wall (gate side) with the station openings
@@ -541,9 +541,9 @@ function buildSurface() {
   for (const sx of [-1, 1]) sb.box(sx * 2.08 - 0.09, YB, CZ - 0.11, sx * 2.08 + 0.09, 0.0, CZ + 0.11, 'wood', 0x6a5640); // cage guides
   for (const [x, z, r] of [[-2.2, 7.7, 0.09], [-2.2, 7.95, 0.06], [2.22, 4.5, 0.05]]) sb.cyl(x, (YB + 0) / 2, z, r, r, -YB, 'steel', 0x4a4c4e, 0, 0, 0, 8);
   sb.box(2.25, YB, 7.55, 2.33, 0, 7.75, 'dark', 0x151515);                                       // cable bundle
-  for (let y = YB + 4; y < -2; y += 9) { sb.sphere(2.27, y, 7.2, 0.08, 'lamp', 0, 1, 1, 1, 8); sb.boxC(2.33, y, 7.2, 0.06, 0.2, 0.2, 'dark', 0x222222); }
+  shaftKit(sb,sh);
   sb.build(cageMats(), sh);
-  for (const [y, txt] of ST) { const sg2 = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.3), new THREE.MeshBasicMaterial({ map: labelTex(txt, { bg: '#2a3a2a', fg: '#e8e2c8', font: 'bold 64px Arial' }), fog: true })); sg2.position.set(0, y + 3.3, SZ0 + 0.02); sh.add(sg2); }
+  for (const [y, txt] of ST) { const sg2 = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.3), new THREE.MeshBasicMaterial({ map: labelTex(txt, { bg: '#2a3a2a', fg: '#e8e2c8', font: 'bold 64px Arial' }), fog: true })); sg2.position.set(0, y + 3.3, SZ0 + 0.076); sh.add(sg2); }
   g.add(sh); CV.shaft = sh;
   CV.colsSurf = CV.cols; SURF = false;
 }
@@ -674,7 +674,7 @@ class BTR {
 }
 
 // ---------- the cage ride: looks, moving colliders, ropes ----------
-const LOOK_SHAFT = { fog: 0x0b0907, bg: 0x040302, top: 0x6f7d8b, density: 0.05, sun: 0, hemi: [0x7a6a58, 0x1a1410, 0.2], exp: 1.15, env: 0.12, sky: false, snow: false };
+const LOOK_SHAFT = { fog: 0x0b0907, bg: 0x040302, top: 0x6f7d8b, density: 0.05, sun: 0, hemi: [0x66748a, 0x1f1713, 0.36], exp: 1.138, env: 0.18, sky: false, snow: false };
 const LOOK_SURF = { fog: 0x92a8bc, bg: 0x92a8bc, top: 0x475e76, density: 0.0195, sun: 1.75, hemi: [0xb4d6fc, 0x5e7490, 0.83], exp: 0.98, env: 0.74, sky: true, snow: true };
 const _la = new THREE.Color(), _lb = new THREE.Color(), _lc = new THREE.Color();
 const LB = { fog: 0, bg: 0, top: 0, density: 0, sun: 0, hemi: [0, 0, 0], exp: 0, env: 0, sky: false, snow: false };
@@ -686,6 +686,33 @@ function blendLook(k) { // 0 = dark shaft .. 1 = blizzard surface (no allocation
   setLook(LB);
 }
 const ropeUp=new THREE.Vector3(0,1,0),ropeDirection=new THREE.Vector3();
+// During the sealed loading pass, photograph the empty upper hall and
+// apron under daylight without changing the lift or advancing the actors.
+function daylightSurvey(visit) {
+  const {scene}=G,{sky,sun,hemi,mtn}=W;
+  const old={background:scene.background.clone(),fog:scene.fog.color.clone(),density:scene.fog.density,
+    env:scene.environmentIntensity,sun:sun.intensity,hemi:hemi.intensity,up:hemi.color.clone(),
+    down:hemi.groundColor.clone(),position:sky.position.clone(),sky:sky.visible,bot:sky.material.uniforms.bot.value.clone(),
+    range:mtn?.visible,mtnNight:mtn?.material.uniforms.night.value};
+  const p=new THREE.Vector3(.28,1.95,-6.761);
+  try {
+    const o=LOOK_SURF;
+    sky.visible=true;sky.position.copy(p);sky.material.uniforms.bot.value.set(o.fog);
+    scene.background.set(o.fog);scene.fog.density=o.density;scene.fog.color.set(o.fog);
+    sun.intensity=o.sun;hemi.color.set(o.hemi[0]);hemi.groundColor.set(o.hemi[1]);hemi.intensity=o.hemi[2];
+    scene.environmentIntensity=o.env;
+    if(mtn){mtn.visible=true;mtn.material.uniforms.night.value=0;}
+    rideLights(CV.lights,0);
+    visit(p,W);
+  } finally {
+    rideLights(CV.lights,CV.cageY);
+    sky.position.copy(old.position);sky.visible=old.sky;sky.material.uniforms.bot.value.copy(old.bot);
+    scene.background.copy(old.background);scene.fog.color.copy(old.fog);scene.fog.density=old.density;
+    scene.environmentIntensity=old.env;
+    sun.intensity=old.sun;hemi.color.copy(old.up);hemi.groundColor.copy(old.down);hemi.intensity=old.hemi;
+    if(mtn){mtn.visible=old.range;mtn.material.uniforms.night.value=old.mtnNight;}
+  }
+}
 function placeRopes(cy) {
   if (!CV.ropes) return;
   const y0 = cy + CAGE.H + .74, m = (y0+22.6)*.5, h = 22.6-y0, sway = CV.cageGrp.position.x;
@@ -703,7 +730,7 @@ function setCageY(y, sway) {
   CV.drum.rotation.z = y / DRUM_RADIUS;
   if (CV.cageBoxes) for (const [b, y0, y1] of CV.cageBoxes) { b.min.y = y + y0; b.max.y = y + y1; }
   placeRopes(y);
-  if (CV.lights[0]) CV.lights[0].position.y = y + 2.45;
+  rideLights(CV.lights,y);
 }
 
 // ---------- level enter/leave ----------
@@ -726,7 +753,10 @@ function enterCave(lvl) {
     if (!CV.root.surf) buildSurface();
     G.groundFn = surfG;
     setLook(LOOK_SURF);
-    setIndoor([[-8,-.5,-6,8,9,9.5]], hallLightPorts);
+    // The same shaft continues to the bottom landing. Restrict winter
+    // deposition to the exterior: below grade the old masonry, severed
+    // ties and car used to get the entire snow drift on every face.
+    setIndoor([[-8,-.5,-6,8,9,9.5],[-3.2,-73,-3,3.2,.32,9.1]], hallLightPorts);
     indoorScene(CV.root.surf); IN.u.uSnowCov.value = .7;
     lights([]);
   }
@@ -809,6 +839,7 @@ G.startCave = (k, cont) => {
       [addBox(-1.92, 0, 7.78, 1.92, 0, 7.98, 'metal'), 0, 2.78], [addBox(-1.92, 0, 4.4, 1.92, 0, 4.6, 'metal'), 0, 2.78], [addBox(-1.92, 0, 4.4, 1.92, 0, 8.0, 'metal'), 2.72, 2.95]];
     CV.gateBox = CV.cageBoxes[4][0];
     lights([[0, F + 2.45, 6.8, 0xffd9a0, 6.5, 11], [-4, 5.9, -.5, 0xffb469, 37, 10], [5, 5.9, 3.5, 0x92dfff, 29, 9]]);
+    G.hoist={lights:[...CV.lights,CV.supplyLamp],daylight:daylightSurvey};
     setCageY(Y0, 0); CV.gateK = 0; CV.cageObj.setGate(0);
     resetPlayer(new THREE.Vector3(0.35, F, 7.05), 0.08);
     placeMate(t, -1.05, 5.3, F); placeMate(g, 1.15, 6.55, F);
@@ -939,7 +970,7 @@ function updateSurface(dt) {
       if(Math.floor(yPrev/2.5)!==Math.floor(y/2.5)&&C.v>1){
         play('roller',{pos:CV.cageGrp.position,vol:rr(.071,.116),ref:3,rate:rr(.86,1.26),rev:.24});
       }
-      for(const sy of [-44,-22])if(yPrev<sy-1&&y>=sy-1){
+      for(const [sy] of landings)if(yPrev<sy-1&&y>=sy-1){
         P.addShake(.12);
         play('ratchet',{pos:CV.cageGrp.position,vol:.29,ref:3,rate:.74,rev:.36});
       }

@@ -178,7 +178,12 @@ function launch(r, vm, key) {
             if(av)try{primeDetail(av);av.mesh.traverse(loadModel);}finally{av.dispose();}
           }
         }
-        // Pre-link the visible outdoor snow even if we begin inside.
+        // The camera starts underground. Submit hidden sky and ridge
+        // attributes as well, including tiers without a local HDR survey.
+        if(G.lvl===3){
+          if(!W.sky.visible)loadModel(W.sky);
+          if(W.mtn&&!W.mtn.visible)loadModel(W.mtn);
+        }
         visit(W.snow);
         for(const d of W.drift||[])visit(d);
       }

@@ -290,4 +290,5 @@ export function dressHoist(b,g) {
   bulb.position.set(5.3,2.951,-5.29);g.add(bulb);
   const lamp=new THREE.PointLight(0xffd490,15.3,6.6,1.71);
   lamp.position.set(5.32,2.67,-4.925);g.add(lamp);
+  return lamp;
 }

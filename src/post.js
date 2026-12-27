@@ -116,7 +116,7 @@ class ScenePass extends Pass {
     else r.render(G.scene,camera);
     if(prime)exposeProbe(r,camera,true);
     if(direct)return;
-    this.volume.render(r,W,camera,thermalActive());
+    this.volume.render(r,W,camera,thermalActive(),prime&&G.lvl===3);
     this.ao.render(r,camera,W.sunDir,W.sun.castShadow?Math.min(1,W.sun.intensity*.68):0,
       thermalActive()?0:prefs.occlusion/100);
     r.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.fsq.render(r);

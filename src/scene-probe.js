@@ -3,6 +3,7 @@
 // actual site from the first playable camera, under its own sun shadow.
 // Six HDR faces and GGX filtering happen behind the staging curtain only.
 import { THREE as T, G, clamp, smooth } from './core.js';
+import { placeSun } from './sunlight.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
 let kit,site;
@@ -22,10 +23,13 @@ export const glassLight=`
     return min(vec3(1.78),light/(1.+.443*light))*reflectSite;
   }
 `;
-function makeKit(renderer,sky){
-  const n=sky.image.height>>2;
+function sampler(n){
   const cube=new T.WebGLCubeRenderTarget(n,{type:T.HalfFloatType,generateMipmaps:false});
   const camera=new T.CubeCamera(.32,3500,cube);
+  return {camera,cube,filtered:null};
+}
+function makeKit(renderer,sky){
+  const n=sky.image.height>>2;
   const pm=new T.PMREMGenerator(renderer);
   pm.compileCubemapShader();
   const cache=new T.WebGLRenderTarget(sky.image.width,sky.image.height,{
@@ -54,7 +58,7 @@ function makeKit(renderer,sky){
         gl_FragColor=vec4(tint,1.);
       }`
   }));
-  return {camera,cube,pm,cache,quad,weight,filtered:null};
+  return {...sampler(n),pm,cache,quad,weight,day:null};
 }
 
 export function forgetProbe(){
@@ -77,7 +81,7 @@ export function scheduleProbe(r,sky,vm){
 }
 
 function record(r,eye){
-  const {world}=site,{camera,cube,pm,quad}=kit;
+  const {world}=site,{camera,cube,pm}=kit;
   const old=r.getRenderTarget(),shadows=r.shadowMap,auto=shadows.autoUpdate;
   const waiting=shadows.needsUpdate,clear=r.autoClear;
   const hidden=[];
@@ -96,7 +100,27 @@ function record(r,eye){
     r.autoClear=true;
     camera.update(r,world);
     kit.filtered=pm.fromCubemap(cube.texture,kit.filtered);
-    quad.material.uniforms.site.value=kit.filtered.texture;
+    if(G.lvl===3&&world.environmentIntensity<.65&&G.hoist?.daylight){
+      // A sunlit destination also needs a local environment. Both
+      // surveys are complete before the ride starts. At the surface,
+      // reuse a single colour pass instead of capturing the world again.
+      const day=kit.day??=sampler(cube.width);
+      G.hoist.daylight((position,w)=>{
+        day.camera.position.copy(position);
+        const frustum=w.sun.shadow.getFrustum(),previous=frustum.intersectsObject;
+        try{
+          frustum.intersectsObject=T.Frustum.prototype.intersectsObject;
+          placeSun(w,day.camera);
+          shadows.needsUpdate=true;
+          day.camera.update(r,world);
+          day.filtered=pm.fromCubemap(day.cube.texture,day.filtered);
+          site.day=day;
+        }finally{
+          frustum.intersectsObject=previous;
+          placeSun(w,eye);
+        }
+      });
+    }
   }finally{
     for(const o of hidden)o.visible=true;
     shadows.autoUpdate=auto;shadows.needsUpdate=waiting;
@@ -110,7 +134,7 @@ function record(r,eye){
 export function exposeProbe(r,eye,initial){
   if(!site)return;
   probeLight.axes.value.setFromMatrix4(eye.matrixWorld);
-  const {cache,cube,weight,quad}=kit;
+  const {cache,weight,quad}=kit;
   if(site.pending){
     if(!initial)return;
     record(r,eye);
@@ -119,14 +143,17 @@ export function exposeProbe(r,eye,initial){
   // During the ascent and at dawn the reference sky gradually returns.
   // Re-combine just two already filtered atlases in small increments;
   // there are no further scene renders or new lighting permutations.
-  const change=world.environmentIntensity-start;
-  const fade=smooth(clamp(Math.abs(change)/.436,0,1));
-  const step=Math.round(36*(1-fade));
-  if(step===site.last)return;
-  site.last=step;
+  const env=world.environmentIntensity, day=site.day&&env>.46;
+  const change=day ? .74-env : env-start;
+  const fade=smooth(clamp(Math.abs(change)/(site.day?.28:.436),0,1));
+  const step=Math.round(36*(1-fade)), key=day?37+step:step;
+  if(key===site.last)return;
+  site.last=key;
+  const {filtered,cube}=day?site.day:kit;
+  quad.material.uniforms.site.value=filtered.texture;
   const strength=step/36;
-  const cave=lvl===1||lvl===3&&start<.31;
-  const nocturnal=!cave&&start<.5;
+  const cave=lvl===1||lvl===3&&start<.31&&!day;
+  const nocturnal=!cave&&!day&&start<.5;
   const w=cave?.65:.526;
   const gain=cave?2.65:nocturnal?2.05:1.08;
   const tint=cave?[1.22,.987,.755]:nocturnal?[.82,.987,1.18]:[.94,.98,1.04];

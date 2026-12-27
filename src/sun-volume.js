@@ -104,15 +104,18 @@ export class SunVolume {
     this.march.uniforms.steps.value=name==='high'?36:22;
     if(this.width)this.setSize(this.width,this.height);
   }
-  render(renderer,world,camera,thermal){
+  render(renderer,world,camera,thermal,prime=false){
     const {sun,sky}=world,shadow=sun.shadow,depth=shadow.map?.depthTexture;
     const u=this.march.uniforms,combined=this.air.scattering.value;
     combined.w=0;
-    if(!this.enabled||!this.gain||thermal||!sky.visible||!sun.castShadow||
-       !sun.visible||!depth?.compareFunction||sun.intensity<.012||!renderer.shadowMap.enabled)return;
+    // The initial ride has a valid shadow map but no daylight. A single
+    // zero-gain draw during staging primes the actual depth + PCF path.
+    const lit=sky.visible&&sun.intensity>=.012;
+    if(!this.enabled||!this.gain||thermal||(!prime&&!lit)||!sun.castShadow||
+       !sun.visible||!depth?.compareFunction||!renderer.shadowMap.enabled)return;
     const night=sky.material.uniforms.uNight.value;
     const glow=.47*sun.intensity*(1-.38*night)*Math.min(1.24,.44+world.fogDensity*43.);
-    combined.set(sun.color.r,sun.color.g,sun.color.b,glow*this.gain);
+    combined.set(sun.color.r,sun.color.g,sun.color.b,lit?glow*this.gain:0);
     u.umbra.value=depth;
     u.toward.value.copy(world.sunDir).transformDirection(camera.matrixWorldInverse);
     u.eyeToLight.value.multiplyMatrices(shadow.matrix,camera.matrixWorld);

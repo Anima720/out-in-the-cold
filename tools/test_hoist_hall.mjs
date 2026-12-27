@@ -1,6 +1,7 @@
 // Check the real hall apertures and one batched sheet of breakable glass in CPU geometry.
 import assert from 'node:assert/strict';
 import { G,THREE as T } from '../src/core.js';
+import { rideLights,landings } from '../src/shaft-kit.js';
 import { winding } from '../src/hoist-machinery.js';
 import { Builder } from '../src/geom.js';
 import { addBox,raycast,moveChar,rayBoxes } from '../src/physics.js';
@@ -66,4 +67,34 @@ assert.equal(G.boxes.filter(b=>b.tag==='glass'&&b.enabled).length,0);
 G.boxes=[];
 reset(addBox);
 for(const q of pieces)assert.ok(area(q.first)>.4 && !q.gone);
+const lights=[new T.PointLight(),new T.PointLight(),new T.PointLight()];
+let last=0,levelEnergy=0,rackEnergy=0;
+for(let k=0;k<=6400;k++){
+  const y=-64+k*.01;
+  rideLights(lights,y);
+  const [work,level,rack]=lights;
+  assert.equal(work.position.y,y+2.45);
+  // No spatial jump while an inspection light is on. Each temporary
+  // lamp must go dark before its slot is returned to a roof light.
+  if (k>0) {
+    for(let i=1;i<3;i++){
+      const current=lights[i];
+      const prev=last[i];
+      if (current.intensity>0 && prev.power>0) assert.ok(current.position.distanceTo(prev.p)<.0001);
+      assert.ok(Math.abs(current.intensity-prev.power)<.3);
+    }
+  }
+  last=lights.map(l=>({power:l.intensity,p:l.position.clone()}));
+  if(y<-14){
+    levelEnergy+=level.intensity;
+    rackEnergy+=rack.intensity;
+  }
+}
+assert.equal(lights[1].intensity,37);
+assert.equal(lights[2].intensity,29);
+assert.ok(levelEnergy>8500&&rackEnergy>11000);
+for(const [y,,color] of landings){
+  rideLights(lights,y);
+  assert.ok(lights[1].intensity>10 && lights[1].color.getHex()===color);
+}
 console.log('PASS hoist hall → five walk paths, lintel, rope tangents, roof slots,',frames.length,'bays,',pieces.length,'independent pane impacts and checkpoint restore');
