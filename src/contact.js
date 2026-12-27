@@ -7,6 +7,8 @@ import { los, groundY, rayBoxes } from './physics.js';
 const MEMORY = 6, REPORT = 2.4, RADIO = 26;
 const v = () => new THREE.Vector3();
 const _test = v(), _dir = v();
+// During the two handoffs and the sortie the saved ground pose is not a target.
+export const operatorAway = () => !!(G.survival && G.sortie);
 export function clearContact(e) {
   if(e.watch){e.watch.focus=null;e.h.watchTarget=null;e.watch.counter=null;}
   e.seen = e.seenLow = false;
@@ -18,6 +20,7 @@ export function clearContact(e) {
 
 export function knownContact(e) {
   const c = e.contact;
+  if(c?.operator && operatorAway())return null;
   return c && G.t >= c.at && G.t - c.at <= (c.shared ? REPORT : MEMORY) ? c : null;
 }
 
@@ -25,12 +28,13 @@ function record(e) {
   return e.contact || (e.contact = { point: v(), foot: v(), anchor: v(), at: -Infinity, still: 0, shared: false });
 }
 
-function listen(e) {
+function listen(e,away) {
   if (!e.h || e.downed || e.active === false || e.h.hidden || e.h.sit) return;
   let best = null, latest = e.contact?.at ?? -Infinity;
   for (const o of G.enemies) {
     const c = o.contact;
     if (!c || c.shared || o === e || c.at <= latest || G.t - c.at > 0.8 || c.at > G.t) continue;
+    if(away && c.operator)continue;
     if (!o.h.alive || o.h.hidden || o.h.sit || o.downed || o.active === false || o.h.pos.distanceToSquared(e.h.pos) > RADIO * RADIO) continue;
     best = c; latest = c.at;
   }
@@ -38,16 +42,24 @@ function listen(e) {
   const c = record(e);
   c.point.copy(best.point); c.foot.copy(best.foot); c.at = best.at;
   c.still = best.still; c.shared = true;
+  if(e.watch)c.operator=best.operator;
 }
 
 // Vehicles pass themselves as 'ignore' to avoid seeing their own hull. They do not use infantry radio.
 export function scanContact(e, dt, eye, range = Infinity, ignore = null, force = false) {
   let p = G.player;
+  const away=e.watch && operatorAway();
+  if(away && e.contact?.operator){
+    // Discard only player-specific plans. Keep a burst aimed at a sentry
+    // and any sightings of the defenders who are still on the ground.
+    e.seen=e.seenLow=false; e.lastSeenT=-Infinity; e.losT=0;
+    e.contact=e.lob=e.suppPoint=null;
+  }
   e.losT = (e.losT || 0) - dt;
   if (force || e.losT <= 0 || (e.seen && !knownContact(e))) {
     // Stagger the regular checks. A shot, or a completed peek, always gets a fresh check.
     e.losT = (ignore ? 0.16 : 0.23) + (e.h?.phase % 1 || 0) * 0.065;
-    let visible = p?.alive && !e.h?.firstPose && eye.distanceToSquared(p.eye) < range * range
+    let visible = !away && p?.alive && !e.h?.firstPose && eye.distanceToSquared(p.eye) < range * range
       && (los(eye, p.eye, ignore) ? p.eye : los(eye, p.chest, ignore) ? p.chest : null);
     // Only the station challenge installs this hook. The sighting still
     // goes through the common memory and radio rules below.
@@ -59,6 +71,7 @@ export function scanContact(e, dt, eye, range = Infinity, ignore = null, force =
     e.seen = !!visible;
     if (visible) {
       const c = record(e);
+      if(e.watch)c.operator=p===G.player;
       const elapsed = G.t - c.at;
       if (c.shared || elapsed < 0 || elapsed > 0.65 || c.anchor.distanceToSquared(p.pos) > 6.25) {
         c.anchor.copy(p.pos); c.still = 0;
@@ -66,7 +79,7 @@ export function scanContact(e, dt, eye, range = Infinity, ignore = null, force =
       c.point.copy(visible); c.foot.copy(p.pos); c.at = e.lastSeenT = G.t;
       c.shared = false;
       if (e.lastSeen) e.lastSeen.copy(visible);
-    } else if (!ignore && p?.alive) listen(e);
+    } else if (!ignore && p?.alive) listen(e,away);
   }
   e.hiddenT = e.seen ? 0 : (e.hiddenT || 0) + dt;
   return knownContact(e);

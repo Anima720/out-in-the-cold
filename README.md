@@ -4,9 +4,11 @@
 模型、贴图、特效用 three.js 程序化生成；枪声、换弹声、坠毁、爆炸与脚步声用 CC0 实录素材（见下方致谢）；最后打包成一个单文件 `index.html`。
 作者：**Anima720**。当前开发分支为 `v6-sandman`，验收状态与剩余问题见 `HANDOFF.md`。
 
-**[在线试玩](https://anima720.github.io/out-in-the-cold/)**　单文件约 52 MiB，推荐使用电脑浏览器。
+**[在线游玩](https://anima720.github.io/out-in-the-cold/)**　[最新离线版](https://github.com/Anima720/out-in-the-cold/releases/latest)　[《长夜守望》更新说明](docs/LONG_WATCH.md)
 
-故事接在「Down the Rabbit Hole」结尾：Delta Force「Metal」小队留下断后，矿井坍塌，官方记录写的是三人阵亡。玩家扮演小队长睡魔（Metal 0-1），带着特拉克和格林奇从地下爬出来——他们在矿里找到了马卡洛夫的去向「ОАЗИС（绿洲）」，扒上运矿列车。大桥断裂后，他们循着维修班的灯号穿过南闸，沿冰河赶往废弃雷达站，用最后的代价把情报送到普莱斯手上，最后交接到「Dust to Dust」。剧本全文见 `docs/script.md`。
+单文件约 52 MiB，推荐使用电脑浏览器。首次打开会预热尾声和救援镜头。进入挑战时会单独准备航母甲板，按空格可直接前往雷达站。
+
+故事接在「Down the Rabbit Hole」结尾：Delta Force「Metal」小队留下断后，矿井坍塌，官方记录写的是三人阵亡。玩家扮演小队长睡魔（Metal 0-1），带着特拉克和格林奇从地下爬出来——他们在矿里找到了马卡洛夫的去向「ОАЗИС（绿洲）」，扒上运矿列车。大桥断裂后，他们循着维修班的灯号穿过南闸，沿冰河赶往废弃雷达站，用最后的代价把情报送到普莱斯手上，最后交接到「Dust to Dust」。现行台词见[主线](src/speech-script.js)、[南岸、冰河与联合演习](src/winter-lines.js)和[留灯人](src/north-script.js)。
 
 ## 章节
 
@@ -50,7 +52,7 @@
 | J | 野战工事 | 120 | 按住挖掘雪坑、筑沙袋墙，屋顶仅筑沙袋，最多 3 处 |
 | K | 哨戒机枪 | 640 | 按住架设，自动搜索可见地面目标，最多 2 挺 |
 
-敌军从第 2 波起陆续投入越野车、运兵车、BTR 装甲车和武装直升机。第 8 波起可能有两批载具进场。站内南墙的武器架有 RPG，靠近按 `F` 领取。BTR 需要两发火箭直击，楼顶另有重机枪。
+敌军从第 2 波起陆续投入越野车、运兵车、BTR 装甲车和武装直升机。第 8 波起可能有两批载具进场。站内南墙的武器架有 RPG，靠近按 `F` 领取。地面 RPG 需要两发直击，楼顶另有重机枪。空袭优先打击 `T` 标记的目标，未标记时优先追踪 BTR。自动空袭、俯视轰炸、舰载机炸弹和火箭弹、炮艇 105 毫米炮直击一次就能摧毁满血 BTR。机炮、武直和外围爆炸仍按伤害计算。
 
 每名友军有 100 点生命。在途和已到达的队员合计最多 6 人。援军轮流乘直升机、摩托车和越野车进入战场，会换掩体、筑沙袋墙，受伤后脱离交火可逐渐恢复。重伤员优先返回站内治疗。空中支援期间友军接防，若留守不足两人会派车或派飞机补足，幸存者会继续留守。
 
@@ -64,7 +66,7 @@
 - 《留灯人》可在主菜单直接进入。主线四封电报收齐并在雷达站发送后，维修班能用报修单核实方位。按住 `Tab` 查阅值班记录，长记录用 ↑ ↓ 翻阅。
 - 安雅的对话自动播放。空格只跳过当前一句。听完按 `F` 打开救援方案，再按住 `F` 或 `B` 确认。使用测向仪、车载电台或电键时会收起扳手，按屏幕提示操作。
 - 首页配乐遵循浏览器的声音播放限制。如首页静音，可先点击页面或按键。设置中可分别调整配乐、音效、对白。
-- 运输车司机可以受伤，存活时到站下车，死亡会使车辆失控。BTR 需要两次直接命中。
+- 运输车司机可以受伤，存活时到站下车，死亡会使车辆失控。战役中的 BTR 需要两发 RPG 直击。
 
 ## 构建
 
@@ -125,7 +127,7 @@ assets/music/    配乐分段（循环片段已做交叉淡化）
 assets/sfx/      实录枪声、换弹声、坠毁 / 爆炸 / 风声 / 脚步声（CC0，来源见 assets/sfx/README.md）
 assets/hand/     第一人称手部网格（WebXR generic hand，MIT），tools/make_handmesh.py 烘焙成 src/handmesh.js
 assets/speech/   英语和俄语对白、敌军喊话及配音清单（见 assets/speech/README.md）
-docs/            历史剧本及旧版配音、配乐需求。现行对白见 src/speech-script.js 和 src/north-script.js
+docs/            更新说明、历史剧本及旧版配音和配乐需求
 tools/           无头浏览器试玩脚本、配乐切片脚本、枪声切片脚本（slice_sfx.py）、坠毁 / 爆炸合成脚本（make_impacts.py）、音效体检脚本（audit_sfx.py）
 ```
 
@@ -135,18 +137,36 @@ tools/           无头浏览器试玩脚本、配乐切片脚本、枪声切片
 
 ```bash
 pip install playwright
+npm test             # 全部脚本与逻辑检查，可在浏览器测试前单独运行
 node tools/check_script.mjs
 node tools/test_wing.mjs
+node tools/test_wing_feed.mjs
+node tools/test_watch_clouds.mjs
+node tools/test_watch_hostiles.mjs
+node tools/test_ice_pursuit.mjs
+node tools/test_ice_interceptor.mjs
+node tools/test_ice_instruments.mjs
 node tools/test_light_horizons.mjs
 node tools/test_sortie_cockpit.mjs
+node tools/test_sortie_canopy.mjs
+node tools/test_sortie_sensor.mjs
+node tools/test_sortie_intercept.mjs
+node tools/test_watch_radio.mjs
+node tools/test_survival_handoff.mjs
 node tools/test_sortie_flight.mjs
 node tools/test_survival.mjs
 node tools/test_survival_field.mjs
 node tools/test_survival_relief.mjs
+node tools/test_survival_counterfire.mjs
+python tools/test_south_prompts.py
+python tools/test_ice_sights.py
+python tools/test_watch_radio.py
+python tools/test_watch_airstrike.py
+python tools/test_watch_terrain.py
 python tools/test_survival.py --images --endurance
 python tools/test_sortie.py --images
 python tools/playtest_train.py
-python tools/benchmark_play.py winter --width 1600 --quality high --scenes bank winch ice convoy watch designate pilot gunship
+python tools/benchmark_play.py winter --width 1600 --quality high --scenes bank winch ice convoy watch designate pilot gunship assault assault_pilot assault_gunship
 node tools/test_throw_clock.mjs
 node tools/test_north_continuity.mjs
 python tools/test_throw.py
@@ -158,7 +178,7 @@ python tools/test_voices.py --all
 python tools/test_voice_faces.py
 node tools/test_combat_logic.mjs  # 无图形 CPU 逻辑验证，不代替浏览器验收
 node tools/test_ragdoll.mjs  # 实际雷达站碰撞体与尸体求解器；--sweep 覆盖 50 组随机姿态
-CHROME=/path/to/chrome python3 tools/run_regression.py  # 原 19 项 + 补充固定机位，串行执行
+CHROME=/path/to/chrome python3 tools/run_regression.py  # Linux 下串行执行全部浏览器回归用例
 ```
 
 URL 参数：`?q=low|medium|high` 画质，`?god=1` 无敌。难度（新兵 / 老兵 / 骨灰）在标题页「开始战役」或「设置与按键」里选，存在 localStorage。

@@ -6,7 +6,7 @@ import { J, MS } from './humans.js';
 import { raycast, rayBoxes, los, supportAt, moveChar } from './physics.js';
 import { play, impactSnd } from './audio.js';
 import { NADES, lobAt, throwNade } from './grenade.js';
-import { clearContact, friendlyInLine, knownContact } from './contact.js';
+import { clearContact, friendlyInLine, knownContact, operatorAway } from './contact.js';
 import { say, LINES, D } from './director.js';
 import { WDEF } from './weapon.js';
 
@@ -72,6 +72,7 @@ export function shootAtPlayer(muzzle, o = {}) {
     AI.lastFireT=G.t;
     return true;
   }
+  if(operatorAway())return null;
   const visHead = los(muzzle, P.eye, o.ignore), visChest = los(muzzle, P.chest, o.ignore);
   if (!visHead && !visChest) return null;
   if (friendlyInLine(o.shooter, muzzle, visChest ? P.chest : P.eye)) return null;
@@ -366,11 +367,13 @@ export function downedUpdate(e, dt) {
   if (d.t < 0.8) return;
   const f = fwdYaw(d.yaw, _q);
   // pick a target in front of him every 0.4 s: the player, else a mate
+  const away=e.watch && operatorAway();
+  if(away && e.dtg===P){e.dtg=e.downPoint=null;e.dlT=0;}
   if ((e.dlT -= dt) <= 0 || (e.dfT <= dt && h.aimT > 0.75 && e.dph === 'aim' && e.dtg)) {
     e.dlT = 0.4; e.dtg = null;
     const eye = _o.copy(h.j[J.Hc]); eye.y += 0.05;
     const front = (p) => { const dx = p.x - h.pos.x, dz = p.z - h.pos.z, L = Math.hypot(dx, dz) || 1; return (dx * f.x + dz * f.z) / L > 0.2 && L < 32; };
-    if (P.alive && front(P.pos) && los(eye, P.eye)) e.dtg = P;
+    if (!away && P.alive && front(P.pos) && los(eye, P.eye)) e.dtg = P;
     else for (const m of G.mates) { if (!m.h.alive || m.h.hidden) continue; if (front(m.h.pos) && los(eye, m.h.j[J.Ne])) { e.dtg = m; break; } }
     if (e.dtg) e.downPoint = (e.downPoint || new THREE.Vector3()).copy(e.dtg === P ? P.eye : e.dtg.h.j[J.Ne]);
   }
@@ -421,6 +424,8 @@ function meleeFace(h, tp, dt, chestY) {
 }
 export function enemyMelee(e, dt) {
   const h = e.h, P = G.player;
+  const away=e.watch && operatorAway();
+  if(away && e.mel?.tgt===P){e.mel=null;h.meleeT=-1;}
   if (e.mel) {
     const m = e.mel, isP = m.tgt === P;
     const target = isP ? P : m.tgt.h;
@@ -442,7 +447,7 @@ export function enemyMelee(e, dt) {
   }
   if ((e.meleeCD = (e.meleeCD || 0) - dt) > 0 || h.sit || h.grips) return false;
   let tgt = null, bd = e.jugg ? 2.3 : 1.9;
-  if (P.alive && G.state === 'play' && !P.mounted) { const d = Math.hypot(P.pos.x - h.pos.x, P.pos.z - h.pos.z); if (d < bd && Math.abs(P.pos.y - h.pos.y) < 1.0) { bd = d; tgt = P; } }
+  if (!away && P.alive && G.state === 'play' && !P.mounted) { const d = Math.hypot(P.pos.x - h.pos.x, P.pos.z - h.pos.z); if (d < bd && Math.abs(P.pos.y - h.pos.y) < 1.0) { bd = d; tgt = P; } }
   for (const m of G.mates) { const mh = m.h; if (!mh.alive || mh.hidden || mh.sit || m.arc) continue; const d = Math.hypot(mh.pos.x - h.pos.x, mh.pos.z - h.pos.z); if (d < Math.min(bd - 0.25, 1.55) && Math.abs(mh.pos.y - h.pos.y) < 1.0) { bd = d; tgt = m; } }
   if (!tgt) return false;
   if (!meleeClear(h, tgt === P ? P : tgt.h)) { e.meleeCD = 0.5; return false; }

@@ -1,4 +1,13 @@
-# 弃于寒冬 · 2026-12-26 发布交接
+# 弃于寒冬 · 长夜守望
+
+发布分支为 `v6-sandman`。[更新说明](docs/LONG_WATCH.md)收录两章战役、雷达站演习和空中支援的实机截图、价格与操作。`npm ci` 后执行 `npm run build`，`dist/index.html` 即离线版，开局 200 军费。
+
+- `tools/playtest_train.py` 检查断桥、南岸、冰河与雷达站的联程。`tools/test_south_prompts.py` 和 `tools/test_ice_sights.py` 检查任务交互、换道、弹痕和机枪过热。联程测试使用脚本清理步兵。
+- `tools/test_survival.py --images --endurance` 验证 12 波和地面防务。`tools/test_sortie.py --images` 覆盖 8、9、0 号空援、交接和武器。`tools/test_watch_airstrike.py` 经商店验证满血 BTR、返场在途命中与奖励。`tools/test_watch_terrain.py` 直接检查帧缓冲中的黑块和掩体碰撞。
+- `assets/speech` 保留上版全部 214 条录音，新增 66 条。`tools/test_watch_radio.py` 检查真实 Web Audio 播放、字幕、航母加载和跳过。`tools/test_watch_radio.mjs` 检查装甲和直升机出场时的口令顺序。
+- 运行 `npm test` 做逻辑回归。Linux 上的 `python tools/run_regression.py` 可串行运行全部浏览器用例。各用例也能在本机设置 `CHROME` 后单独执行。用 `tools/benchmark_play.py` 的 `assault` 系列场景复测第 12 波满编防守，帧率随显卡和浏览器变化。
+
+## 2026-12-26 早期版本交接
 
 当前分支 `v6-sandman`，运行 `npm ci` 和 `npm run build` 后打开 `dist/index.html`。本地试玩及回归入口见 [README](README.md)。
 

@@ -81,10 +81,10 @@ export function startSurvival() {
   s.targets=()=>G.enemies.filter(e=>!e.ride&&!e.h.sit).concat(s.hostiles.targets);
   s.spawn=(unit,id)=>unit.vehicle?s.hostiles.spawn(unit,id):deployEnemy(s,unit,id);
   // A late impact or a recalled detachment belongs to exactly one defense.
-  s.strike=(pos,radius,damage)=>{
+  s.strike=(pos,radius,damage,payload)=>{
     if(G.survival!==s)return;
     fireSupport(s,pos,radius,damage);
-    s.hostiles.strike(pos,radius,damage);
+    s.hostiles.strike(pos,radius,damage,true,payload);
   };
   s.takeWatch=seconds=>G.survival===s && takeWatch(s,seconds);
   s.wing=createAirWing({
@@ -181,7 +181,8 @@ function sendSupport(s,n) {
         p.z+=(goal.z-p.z)*step/distance;
       }
     }
-    return s.wing.callStrike(p);
+    const armor=target.vehicle?.kind==='btr'?target.vehicle:null;
+    return s.wing.callStrike(p,armor);
   });
   if(dispatched){
     play('ui',{vol:.5,rev:0,rate:1.35});
@@ -244,7 +245,7 @@ function identifyThreat(s) {
   HUD.setThreat(marked?.h.pos || null,marked?.label||(marked?.jugg?'重装兵':'残敌'));
 }
 
-function updateSurvival(dt,rdt){
+export function updateSurvival(dt,rdt){
   const s=G.survival;
   if(!s)return;
   if(s.phase==='dead'){
@@ -254,9 +255,10 @@ function updateSurvival(dt,rdt){
   }
   updateStation(dt);
   if(dt<=0)return;
+  // Mines already in the snow stay on the battle clock during a sortie.
+  updateSurvivalMines(dt);
+  if(!P.alive)return;
   if(!G.sortie){
-    updateSurvivalMines(dt);
-    if(!P.alive)return;
     s.outside=Math.hypot(P.pos.x,P.pos.z)>48?s.outside+dt:0;
     if(s.outside>=10){
       P.alive=false; P.deadT=0; endRun(s); return;

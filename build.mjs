@@ -40,5 +40,8 @@ if (fs.existsSync('assets/tex')) for (const f of fs.readdirSync('assets/tex').so
 const anim = fs.existsSync('assets/motion/anims.json') ? fs.readFileSync('assets/motion/anims.json', 'utf8') : 'null'; // motion-capture clips (Rocketbox, MIT)
 const html = tpl.replace('/*VO*/', () => 'window.__TITLE_THEME='+JSON.stringify(titleTheme)+';window.__STILLS=' + JSON.stringify(stills) + ';window.__VOICE_SECONDS=' + JSON.stringify(durations) + ';window.__VO=' + JSON.stringify(vo) + ';window.__MUSIC=' + JSON.stringify(mus) + ';window.__SFX=' + JSON.stringify(sfx) + ';window.__AV=' + JSON.stringify(av) + ';window.__AVANIM=' + anim + ';window.__TEX=' + JSON.stringify(tex) + ';').replace('/*SCRIPT*/', () => js);
 fs.mkdirSync('dist', { recursive: true });
-fs.writeFileSync('dist/index.html', html);
-console.log('built dist/index.html', (html.length / 1024).toFixed(0) + ' KB');
+// The Windows offline file and the GitHub Pages build use the same bytes,
+// even when a checkout converted the template and CSS to CRLF.
+const bytes=Buffer.from(html.replace(/\r\n?/g,'\n'),'utf8');
+fs.writeFileSync('dist/index.html', bytes);
+console.log('built dist/index.html', (bytes.length / 1048576).toFixed(2) + ' MiB');

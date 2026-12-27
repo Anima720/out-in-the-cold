@@ -4,6 +4,7 @@ import { G, THREE as T, clamp } from './core.js';
 import { play } from './audio.js';
 import { ground5 } from './station.js';
 import { bombFlight } from './sortie-flight.js';
+import { vehicleSolution, beyondTarget, intercept } from './sortie-intercept.js';
 import { aircraftKit } from './wing-kit.js';
 import { buildJet } from './wing-aircraft.js';
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -11,8 +12,8 @@ const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 export const SYSTEMS={
   8:[{label:'指引轰炸',count:3,radius:12.5,power:640,gap:1.62,delay:1.47,spacing:9.7}],
   9:[
-    {label:'机炮',count:560,radius:4.8,power:148,gap:.055,heat:.023},
-    {label:'火箭弹',count:18,radius:10.2,power:453,gap:.264},
+    {label:'机炮',count:560,radius:4.8,power:148,gap:.055,heat:.023,speed:810},
+    {label:'火箭弹',count:18,radius:10.2,power:453,gap:.264,speed:326},
     {label:'航空炸弹',count:6,radius:21,power:1250,gap:.83},
   ],
   10:[
@@ -51,7 +52,7 @@ function pipper(f,camera,point){
     if(range<=0)return -1;
     point.copy(eye).addScaledVector(d,range);
     point.y=ground5(point.x,point.z)+.14;
-    time=range/(f.weapon===0?810:326);
+    time=range/SYSTEMS[9][f.weapon].speed;
   }
   return time;
 }
@@ -74,35 +75,48 @@ function markerFlyby(scene){
   };
 }
 
-// When the operator hands control back, keep only the numeric flight
-// time and target of rounds in the air. No scene, cockpit or audio references.
-function impactOnField(s,q){
+function strength(targets){
+  let health=0;
+  for(const {h} of targets)if(h.alive&&h.hp>0)health+=h.hp;
+  return health;
+}
+function impactOnField(s,q,contact){
   const p=q.to;
-  if(Math.max(Math.abs(p.x),Math.abs(p.z))>227||p.y-ground5(p.x,p.z)>15)return null;
-  const r2=q.radius*q.radius;
-  const hit=s.targets().some(e=>e.watch&&e.h.alive&&!e.h.hidden&&!e.h.removed&&e.h.pos.distanceToSquared(p)<r2);
+  if(Math.max(Math.abs(p.x),Math.abs(p.z))>227||(!contact&&p.y-ground5(p.x,p.z)>15))return null;
+  // Measure actual damage. A long hull or rotorcraft tail can be struck
+  // outside the centre-point radius, and one explosion can affect many units.
+  const units=s.targets(),hp=strength(units),before=s.kills;
+  s.strike(p,q.radius,q.damage,q.kind);
+  const kills=s.kills-before,hit=kills>0||strength(units)<hp;
   if(hit)G.stats.hits++;
-  const before=s.kills;
-  s.strike(p,q.radius,q.damage);
   if(q.radius>6){
     G.fx.explosion(p,q.radius*.13,{});
     G.fx.flash(p,0xff9e43,q.radius*4,24,.18);
   }else{
-    G.fx.impact(p,v(0,1,0),'snow');
+    G.fx.impact(p,v(0,1,0),contact?'metal':'snow');
     G.fx.flash(p,0xffba68,9,6,.065);
     G.fx.smoke(p,{size:1.7,grow:2.5,life:.82,color:0x9b9f93,alpha:.58,vy:2.94});
   }
-  return {hit,kills:s.kills-before};
+  return {hit,kills};
 }
+// Detached projectiles use the same segment test and apply damage once.
+// Their small per-sortie receipt has no scene, cockpit or audio references.
 export function updateIncoming(s,dt){
   const pending=s.incoming;
   if(!pending?.length||dt<=0)return;
   for(let i=pending.length-1;i>=0;i--){
     const q=pending[i];
-    q.left-=dt;
-    if(q.left>0)continue;
+    const previous=q.t;
+    q.t+=dt;q.left=q.duration-q.t;
+    const contact=intercept(s,q,previous);
+    if(!contact&&q.left>0)continue;
     pending.splice(i,1);
-    if(impactOnField(s,q)&&q.radius>6){
+    q.late.pending--;
+    const result=impactOnField(s,q,contact);
+    if(!result)continue;
+    q.late.kills+=result.kills;
+    if(result.hit)q.late.hits++;
+    if(q.radius>6){
       play('explosion',{pos:q.to,vol:.75,ref:18,rate:.89+Math.random()*.18});
     }
   }
@@ -113,7 +127,8 @@ export function operatorWeapons(s,mode,f,root,sound){
   const jet=mode===8?markerFlyby(root):null;
   let latch=false,spool=0;
   Object.assign(f,{weapon:0,ammo,gun:ammo[0],rockets:ammo[1]||0,bombs:ammo[2]||0,hits:0,
-    kills:0,lastHit:-5,runAxis:0,heat:0,flash:0,gunLock:false,sight:v(),inside:false,shots,impactDelay:0});
+    kills:0,lastHit:-5,runAxis:0,heat:0,flash:0,gunLock:false,sight:v(),inside:false,shots,impactDelay:0,
+    airAim:false,late:{hits:0,kills:0,pending:0}});
   const beam=new T.CylinderGeometry(1,1,1,6).rotateX(Math.PI/2);
   const steel=new T.MeshStandardMaterial({color:0x364147,roughness:.62});
   const tracer=new T.MeshBasicMaterial({color:0xffca6c,toneMapped:false});
@@ -129,7 +144,10 @@ export function operatorWeapons(s,mode,f,root,sound){
     const r=bomb?.38:thin?.113:.285;
     mesh.scale.set(r,r,bomb?1.48:thin?6.61:3.14);
     mesh.visible=false;
-    shots.push({from,to,duration:Math.max(.043,duration),radius,damage,kind,mesh,t:-wait,smoke:0});
+    const direct=!bomb&&kind!=='pass';
+    shots.push({from,to,duration:Math.max(.043,duration),radius,damage,kind,mesh,t:-wait,smoke:0,
+      direct,vehicleAim:f.vehicleAim});
+    G.stats.shots++;
   }
   function fire(){
     const w=assets[f.weapon],p=f.sight.clone(),gun=f.weapon===0;
@@ -160,9 +178,13 @@ export function operatorWeapons(s,mode,f,root,sound){
         // the optical axis even at maximum magnification.
         start.add(v([-3.25,-1.8,3.85][i],-.85,-1.12).applyQuaternion(camera.quaternion));
       }
-      if(mode===9&&f.impactDelay<0)p.copy(camera.position).addScaledVector(camera.getWorldDirection(v()),1670);
       const type=i===2?(mode===9?'bomb':'shell'):i===1&&mode===9?'rocket':'gun';
-      const secs=mode===9?(f.impactDelay<0?1.84:f.impactDelay):w.delay;
+      let secs=f.impactDelay;
+      if(f.vehicleAim)secs=beyondTarget(start,p,f.shotSpeed);
+      else if(mode===9&&secs<0){
+        p.copy(camera.position).addScaledVector(camera.getWorldDirection(v()),1670);
+        secs=1670/w.speed;
+      }
       enqueue(start,p,secs,w.radius,w.power,type);
       if(i===2&&mode===9)latch=true;
       if(gun){
@@ -172,12 +194,12 @@ export function operatorWeapons(s,mode,f,root,sound){
       }else if(mode===9)sound.cue(i===2?'bolt':'rocket',{vol:i===2?.83:.58,rate:i===2?.83:1.27});
       else sound.cue(i===2?'explosion':'dshk_far',{vol:i===2?.59:.66,rate:i===2?.79:.67});
     }
-    G.stats.shots++;ammo[i]--;cool[i]=w.gap;f.flash=gun?.39:1;
+    ammo[i]--;cool[i]=w.gap;f.flash=gun?.39:1;
     f.gun=ammo[0];f.rockets=ammo[1]||0;f.bombs=ammo[2]||0;
   }
-  function impact(q){
+  function impact(q,contact){
     q.mesh.visible=false;
-    const result=impactOnField(s,q);
+    const result=impactOnField(s,q,contact);
     if(!result)return;
     f.kills+=result.kills;
     if(result.hit){
@@ -191,6 +213,7 @@ export function operatorWeapons(s,mode,f,root,sound){
     const aim=f.sight;
     if(mode===9)f.impactDelay=pipper(f,G.camera,aim);
     else{aim.copy(f.focus);f.impactDelay=assets[f.weapon].delay;}
+    f.airAim=vehicleSolution(s,mode,f,assets[f.weapon],G.camera);
     f.inside=f.impactDelay>0&&Math.abs(aim.x)<170&&Math.abs(aim.z)<180;
     f.flash=Math.max(0,f.flash-dt*8.4);
     if(dt>0){
@@ -205,9 +228,11 @@ export function operatorWeapons(s,mode,f,root,sound){
     jet?.update(f.time);
     for(let i=shots.length-1;i>=0;i--){
       const q=shots[i];
+      const previous=q.t;
       q.t+=dt;
       if(q.t<0)continue;
-      if(q.t>=q.duration){impact(q);shots.splice(i,1);continue;}
+      const contact=intercept(s,q,previous);
+      if(contact||q.t>=q.duration){impact(q,contact);shots.splice(i,1);continue;}
       const t=clamp(q.t/q.duration,0,1),m=q.mesh;
       m.visible=true;m.position.lerpVectors(q.from,q.to,t);
       if(q.kind==='bomb'||q.kind==='pass')m.position.y+=4.905*q.duration*q.duration*t*(1-t);
@@ -227,9 +252,10 @@ export function operatorWeapons(s,mode,f,root,sound){
     }
   }
   return {update,dispose(handoff){
-    if(handoff)for(const {to,radius,damage,t,duration} of shots){
-      if(Math.abs(to.x)>227||Math.abs(to.z)>227)continue;
-      (s.incoming??=[]).push({to,radius,damage,left:duration-t});
+    if(handoff)for(const {from,to,radius,damage,t,duration,direct,kind} of shots){
+      if(!direct&&(Math.abs(to.x)>227||Math.abs(to.z)>227))continue;
+      f.late.pending++;
+      (s.incoming??=[]).push({from,to,radius,damage,t,duration,direct,kind,left:duration-t,late:f.late});
     }
     for(const mesh of streaks)mesh.removeFromParent();
     jet?.dispose();steel.dispose();tracer.dispose();bright.dispose();beam.dispose();shots.length=0;

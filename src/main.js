@@ -1,6 +1,6 @@
 import { prepareFieldArm } from './field-geometry.js';
 import { initPacing, resetScale, frameTime, fitDisplay } from './pacing.js';
-import { stage, staged, invalidateStage, needsStage } from './preflight.js';
+import { stage, staged, invalidateStage, needsStage, cancelPreparation } from './preflight.js';
 import { updateOrder } from './command.js';
 import { G, THREE, clamp, rr } from './core.js';
 import { mixScene } from './fieldmix.js';
@@ -124,6 +124,7 @@ function setQuality(name) {
 function stopSortie(){
   const film=G.wingFilm;
   if(!film)return;
+  cancelPreparation();
   G.deckVO?.dispose();G.deckVO=null;
   G.wingFilm=null;
   film.stop();
@@ -137,7 +138,7 @@ function launchSortie(){
   const ui=document.createElement('div');ui.id='deck-caption';
   ui.innerHTML='<section><small>长夜守望　/　联合演习</small><b>北太平洋　·　舰载机编队</b><i></i></section><span><kbd>空格</kbd> 跳过</span>';
   HUD.root.append(ui);
-  G.wingFilm=startWingIntro({renderer:G.renderer});
+  G.wingFilm=startWingIntro({renderer:G.renderer,defer:true});
   G.deckVO=deckRadio();
 }
 function tickSortie(dt,render){
@@ -223,6 +224,7 @@ function replayFilm(which){
 
 function begin(k,step,keysOnly=false) {
   if (!CHECKPOINT.has(k)&&k!==NORTH&&k!==SURVIVAL) return;
+  cancelPreparation();
   leaveExtras();
   clearInput();
   if (G.cineRestore) G.cineRestore();
@@ -334,7 +336,13 @@ function frame(now) {
   const raw = Math.max(0, (now - last) / 1000);
   let rdt = Math.min(0.05, raw); last = now;
   try {
-    if (needsStage()) {
+    // Allow a single Space press to bypass the deck, even during its
+    // first compilation. Never forward that input to the ground player.
+    if (needsStage() && G.wingFilm && !G.paused && !document.hidden &&
+        !input.waiting && input.pressed.has('Space')) {
+      tickSortie(0,false);
+    }
+    if (needsStage() && !G.wingFilm) {
       W.root.visible = !G.groundFn;
       W.sun.castShadow = Q.shadows && G.lvl !== 1; // the sun is off underground
     }

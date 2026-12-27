@@ -9,6 +9,7 @@ import { readyFlight, fly, relative, CENTRE_Z } from './sortie-flight.js';
 import { transfer, UP, DOWN } from './sortie-transfer.js';
 import { ground5 } from './station.js';
 import { operatorWeapons, groundPoint } from './sortie-weapons.js';
+import { markable } from './sortie-intercept.js';
 import { flightSound } from './wing-sound.js';
 import { sortiePanel } from './sortie-ui.js';
 
@@ -16,12 +17,11 @@ const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const command=(a,b)=>Number(key(a))-Number(key(b));
 const tap=n=>hit('Digit'+n)||hit('Numpad'+n);
 const centre=v(0,1,CENTRE_Z);
-function available(e){return e.h?.alive&&!e.h.hidden&&!e.h.removed&&!e.h.sit&&!e.ride&&e.watch;}
 function trackTarget(f){
-  if(f.tracked&&available(f.tracked)&&!f.extend)return f.tracked.h.pos;
+  if(f.tracked&&markable(9,f.weapon,f.tracked)&&!f.extend)return f.tracked.h.pos;
   let best=null,d=Infinity;
   for(const e of G.survival.targets()){
-    if(!available(e))continue;
+    if(!markable(9,f.weapon,e))continue;
     const p=e.h.pos;
     const dist=relative(f,p.x,p.z,1);
     // Prioritize hostiles in front, then those closest to the defended area.
@@ -184,7 +184,7 @@ export function launchSortie(s,mode){
     if(f.time>=contactAt){
       contactAt=f.time+.079;
       f.contacts.length=0;
-      for(const e of G.survival.targets())if(available(e)){
+      for(const e of G.survival.targets())if(markable(mode,f.weapon,e)){
         const p=e.h.pos;
         f.contacts.push(relative(f,p.x,p.z));
       }
@@ -220,7 +220,8 @@ export function launchSortie(s,mode){
     restore();
     s.marked=null;
     if(finish&&s.phase!=='dead'){
-      HUD.toast('已交回地面指挥　·　击杀 '+f.kills+(s.incoming?.length?'　·　仍有弹药在途':''));
+      f.kills+=f.late.kills;f.hits+=f.late.hits;
+      HUD.toast('已交回地面指挥　·　击杀 '+f.kills+(f.late.pending?'　·　仍有弹药在途':''));
       s.ui.render();
     }
   }

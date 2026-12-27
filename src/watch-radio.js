@@ -130,6 +130,10 @@ export function watchRadio(s){
     const h=local.has(event)?info.speaker?.h:null;
     if(h&&h.pos.distanceToSquared(G.player.pos)>36*36)return;
     const c={id,priority,gap,event,h,info,expires:clock+life,at:clock+(event==='ready'?.58:0),wave:s.wave};
+    // An opening BTR or Hind follows two infantrymen in under 1.1 s.
+    // Let its dispatch warning play first, then give the regular order
+    // only if it still applies. Later reinforcements never hold up a wave.
+    if(event==='wave')c.opening=s.plan.units.slice(0,3).findIndex(u=>u.vehicle&&(u.role==='btr'||u.role==='hind'))+1;
     A.preloadVoice?.(id);
     pending.push(c);pending.sort((a,b)=>b.priority-a.priority||a.at-b.at);
     if(pending.length>4)pending.length=4;
@@ -147,6 +151,7 @@ export function watchRadio(s){
     for(let i=pending.length-1;i>=0;i--)if(!valid(pending[i]))pending.splice(i,1);
     const cue=pending[0];
     if(!cue||clock<cue.at)return;
+    if(cue.event==='wave'&&s.sent<cue.opening)return;
     const prev=net.current;
     if(prev){
       // Avoid cutting off the last syllable to save a fraction of a second.

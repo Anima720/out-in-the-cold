@@ -37,9 +37,16 @@ function strikePass(kit,world,parent,sound,camera,groundY,strike,effects,random)
       yawOf(velocity),-.49*smooth(turn*.49)+.09*Math.sin(t*1.36),'YXZ');
     plane.animate(t,.48+.52*smooth((t-3.05)*1.26));
   }
-  function call(pos){
+  let tracked=null;
+  function call(pos,armor){
     if(scene.visible||!valid(pos))return false;
-    target.copy(pos);target.y=groundY(pos.x,pos.z);
+    target.copy(pos);
+    tracked=armor?.active&&armor.kind==='btr'?armor:null;
+    if(tracked?.curve&&tracked.state==='approach'){
+      const arrival=loads[2].impact;
+      tracked.curve.getPointAt(clamp((tracked.s+arrival*tracked.vmax)/tracked.L,0,1),target);
+    }
+    target.y=groundY(target.x,target.z);
     if(!Number.isFinite(target.y))return false;
     across.subVectors(target,camera.position);across.y=0;
     // Keep the pass visible above near marks. The stores still converge
@@ -69,6 +76,17 @@ function strikePass(kit,world,parent,sound,camera,groundY,strike,effects,random)
     const dist=camera.position.distanceTo(plane.root.position);
     const doppler=clamp((distance-dist)/(dt*333),-.325,.325);distance=dist;
     turbine?.set(camera,plane.root.position,1.44*smooth(elapsed)*smooth((PASS-elapsed)*.85),1.06+doppler,47);
+    // The middle store is guided. Keep the four flanking releases on
+    // their original line, and stop tracking a destroyed or retired target.
+    if(tracked){
+      if(!tracked.active||prev>=loads[2].impact)tracked=null;
+      else{
+        const point=loads[2].to;
+        point.copy(tracked.pos);
+        point.y=groundY(point.x,point.z)+.136;
+        mark.root.position.copy(point);
+      }
+    }
     mark.root.visible=elapsed<3.53;mark.update(elapsed);
     vapor(plane.root,elapsed,.24*smooth(elapsed-.3)*smooth(PASS-elapsed),37);
     if(prev<3.38&&elapsed>=3.38)sound.cue('rocket',{pos:target,vol:.41,rate:.63,ref:36});
@@ -81,7 +99,7 @@ function strikePass(kit,world,parent,sound,camera,groundY,strike,effects,random)
         effects.burst(pos,true);
         sound.cue('explosion',{pos,vol:1.28,ref:29,rate:.91,vary:.12,
           delay:Math.min(.3,pos.distanceTo(camera.position)/343)});
-        strike(pos,7.5,500);
+        strike(pos,7.5,500,'bomb');
         continue;
       }
       const u=(elapsed-b.release)/(b.impact-b.release);
@@ -93,7 +111,7 @@ function strikePass(kit,world,parent,sound,camera,groundY,strike,effects,random)
     }
     if(elapsed>=PASS-1e-7)stop();
   }
-  function stop(){scene.visible=false;turbine?.stop();turbine=null;}
+  function stop(){tracked=null;scene.visible=false;turbine?.stop();turbine=null;}
   function render(renderer){if(scene.visible)monitor.render(renderer,elapsed);}
   function warm(renderer){monitor.warm(renderer,parent);}
   function dispose(){stop();monitor.dispose();}
@@ -115,7 +133,7 @@ export function createAirWing({scene,camera,getTargets=()=>[],strike,groundY=()=
     // Include hidden aircraft in the station's parallel shader compilation.
     traverse(visit){if(!disposed)group.traverse(visit);},
     warm(renderer){if(!disposed&&!jet.active&&!helo.active)jet.warm(renderer);},
-    callStrike(pos){return !disposed&&!paused&&jet.call(pos);},
+    callStrike(pos,armor){return !disposed&&!paused&&jet.call(pos,armor);},
     renderPass(renderer){if(!disposed&&!paused)jet.render(renderer);},
     callHelo(seconds){return !disposed&&!paused&&helo.call(seconds);},
     update(dt){

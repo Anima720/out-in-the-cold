@@ -148,6 +148,44 @@ function direct(v){
   assert.equal(s.kills,1);assert.equal(s.live.size,0);
   step(10.3);assert.ok(v.removed&&v.collider===null);
 }
+// A central hit from an air strike is lethal. A near miss, a strafing
+// round or the escort's light gun still uses normal splash falloff.
+for(const [payload,radius,power] of [
+  ['bomb',7.5,500],['pass',12.5,640],['bomb',21,1250],
+  ['rocket',10.2,453],['shell',17.6,980]
+]){
+  const v=start('btr','east');step(2);
+  const aim=v.pos.clone();
+  aim.y=ground5(aim.x,aim.z);
+  s.hostiles.strike(aim,radius,power,true,payload);
+  assert.ok(v.dead&&v.hp===0&&v.bySupport&&s.live.size===0,payload);
+  const money=s.money;
+  s.hostiles.strike(aim,radius,power,true,payload);
+  assert.deepEqual([s.kills,s.supportKills,money,s.money],[1,1,280,280]);
+}
+{
+  const v=start('btr');step(4);
+  const aim=v.target.h.pos.clone();
+  for(const [r,d] of [[2.4,70],[4.8,148],[8.7,336]]){
+    s.hostiles.strike(aim,r,d,true,'gun');
+    assert.ok(v.active&&v.hp>0);
+  }
+  const prev=v.hp;
+  s.hostiles.strike(aim.clone().add(V3(0,0,11)),21,1250,true,'bomb');
+  assert.ok(v.active&&v.hp>0&&v.hp<prev);
+  s.hostiles.strike(aim,7.5,365,false,'bomb');
+  assert.ok(v.active&&v.hp>0&&!s.kills);
+}
+for(const [lane,delay] of [['east',.1],['north',2.8],['west',6.8]]){
+  const v=start('btr',lane,3);step(delay);
+  const wing=s.wing=createAirWing({scene:G.scene,camera:G.camera,groundY:ground5,
+    strike:(p,r,power,payload)=>s.hostiles.strike(p,r,power,true,payload),random:mulberry32(72)});
+  assert.ok(wing.callStrike(v.target.h.pos,v));
+  for(let j=0;j<320;j++){step(1/60);wing.update(1/60);}
+  assert.ok(v.dead&&s.kills===1&&s.supportKills===1&&s.money===280,lane+' '+delay);
+  wing.dispose();
+}
+console.log('PASS air ordnance one-hit kills, single reward, edge splash and moving BTR tracking');
 {
   const v=start('hind','east');step(7);
   const altitude=v.pos.y,heading=v.yaw;

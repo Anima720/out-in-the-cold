@@ -264,7 +264,21 @@ function audio(){
   }finally{Object.assign(A,saved);}
 }
 
-movie();
+function staging(){
+  const renderer={getSize:s=>s.set(1366,768)};
+  for(let steps=0;steps<=4;steps++){
+    const f=startWingIntro({renderer,defer:true});
+    assert.equal(f.scene.children.length,0);
+    for(let i=0;i<steps;i++)assert.equal(!!f.prepare(),i<3);
+    assert.equal(f.time,0);
+    f.pause(true);f.stop();f.stop();
+    assert.equal(f.prepare(),'');
+    assert.equal(f.update(.64,false),true);
+    assert.equal(f.scene.children.length,0);
+  }
+}
+
+staging();movie();
 const at30=pass([1/30]),at90=pass([1/90]),variable=pass([.019,.053,.117,.017,.042]);
 assert.deepEqual(at30,at90);assert.deepEqual(at90,variable);
 orbit();audio();

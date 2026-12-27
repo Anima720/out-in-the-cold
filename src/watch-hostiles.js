@@ -175,7 +175,7 @@ export function createHostiles(s){
     }
   }
 
-  function strike(pos,radius,damage,support=true){
+  function strike(pos,radius,damage,support=true,payload){
     if(disposed||paused||s.phase!=='combat'||!(radius>0)||!(damage>0)||!pos)return;
     for(const v of fleet){
       if(v.dead||v.crashing||v.removed)continue;
@@ -183,7 +183,12 @@ export function createHostiles(s){
       // closest point of each oriented collision box instead of a centre dot.
       const d=missDistance(v,pos);
       if(d>=radius)continue;
-      const amount=damage*(1-d/radius);
+      // Measure from the hull, including vertical clearance between the
+      // ground burst and the belly. Only a close heavy air hit defeats a
+      // fresh BTR, never gunfire or a distant blast in the same radius.
+      const lethal=support&&v.kind==='btr'&&d<=2 &&
+        (payload==='bomb'||payload==='pass'||payload==='rocket'||payload==='shell');
+      const amount=lethal?v.maxHp:damage*(1-d/radius);
       v.hurt(amount,null,'body',0,{point:pos,support,splash:true});
     }
   }

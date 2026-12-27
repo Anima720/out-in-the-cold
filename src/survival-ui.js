@@ -60,8 +60,8 @@ function briefing(s,wp){
   if(!vehicles.length)return '离开火线恢复体力，按 T 指挥友军集火';
   const incoming=vehicles.map(kind=>roadName[kind]).join('、');
   if(vehicles.includes('btr')){
-    if(wp.launch!=='rpg'&&!s.claimed.has('rpg'))return '敌方装甲来袭　·　南墙武器架可取 RPG';
-    return '警戒 '+incoming+'　·　瞄准车体直击';
+    if(wp.launch!=='rpg'&&!s.claimed.has('rpg'))return '装甲来袭　·　南墙取 RPG 或按 5 空袭';
+    return incoming+'　·　RPG 两发或空袭直击一次';
   }
   if(vehicles.includes('hind'))return '警戒 '+incoming+'　·　楼顶机枪可对空';
   if(s.cleared===1)return '发现敌方越野车　·　拦截驾驶员可迫使车辆失控';

@@ -140,6 +140,7 @@
 
 /* Chapter gates use the same visual language as the cover. */
 .staging:not([hidden]) { position:fixed; inset:0; z-index:30; display:grid; align-items:end; background:radial-gradient(ellipse at 28% 75%,#192731,#070c10 66%); pointer-events:none; }
+.staging.deck-loading::after { content:"空格　跳过航母过场"; position:absolute; right:5vw; bottom:5vh; color:#c1cfd6; letter-spacing:.1em; font-size:clamp(11px,1.7vh,20px); }
 .staging>div { margin:0 0 10vh 7vw; color:#f3f0e8; width:min(355px,76vw); }
 .staging b { font-size:clamp(19px,2.6vw,36px); letter-spacing:.14em; font-weight:800; }
 .staging i { display:block; height:2px; margin:21px 0 13px; background:#ffffff25; overflow:hidden; }

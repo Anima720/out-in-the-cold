@@ -24,7 +24,11 @@ function banner(show) {
     document.body.append(badge);
   }
   badge.hidden = !show;
-  if (show) badge.querySelector('b').textContent = (G.survival?'长夜守望 · 联合演习':G.north?.location) || labels[G.lvl] || '行动准备';
+  if (show) {
+    badge.classList.toggle('deck-loading',!!G.wingFilm);
+    badge.querySelector('b').textContent = G.wingFilm?'长夜守望 · 北太平洋':
+      (G.survival?'长夜守望 · 联合演习':G.north?.location) || labels[G.lvl] || '行动准备';
+  }
 }
 
 // Every compile uses flat references: traversing an original mesh's children
@@ -146,24 +150,35 @@ function launch(r, vm, key) {
     if(casters.children.length)r.compile(casters,cam,lights);
   }
   try {
-    r.setRenderTarget(PP.scene.rt);
-    compile(G.scene,G.camera);
-    if(vm)compile(vm.scene,vm.cam,true);
-    // The chain writes to linear intermediate buffers, then the display.
-    const passes = [PP.scene.resolve, PP.output.material];
-    if (PP.bloom.enabled) {
-      passes.push(PP.bloom.step);
+    if (G.wingFilm) {
+      // The carrier goes straight to the back buffer. Its lighting, fog
+      // and output color space are distinct from the station's HDR chain.
+      const {scene,camera}=G.wingFilm;
+      r.setRenderTarget(null);
+      scene.traverse(o=>{
+        if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])material(m);
+      });
+      r.compile(scene,camera);
+    } else {
+      r.setRenderTarget(PP.scene.rt);
+      compile(G.scene,G.camera);
+      if(vm)compile(vm.scene,vm.cam,true);
+      // The chain writes to linear intermediate buffers, then the display.
+      const passes = [PP.scene.resolve, PP.output.material];
+      if (PP.bloom.enabled) {
+        passes.push(PP.bloom.step);
+      }
+      if (PP.gtao?.enabled) {
+        const a=PP.gtao;
+        passes.push(a.gtaoMaterial,a.pdMaterial,a.copyMaterial,a.blendMaterial);
+      }
+      quad.material = passes.filter(Boolean);
+      for(const m of quad.material)material(m);
+      r.compile(screen,G.camera);
+      r.setRenderTarget(null);
+      quad.material = PP.film.material;
+      r.compile(screen,G.camera);
     }
-    if (PP.gtao?.enabled) {
-      const a=PP.gtao;
-      passes.push(a.gtaoMaterial,a.pdMaterial,a.copyMaterial,a.blendMaterial);
-    }
-    quad.material = passes.filter(Boolean);
-    for(const m of quad.material)material(m);
-    r.compile(screen,G.camera);
-    r.setRenderTarget(null);
-    quad.material = PP.film.material;
-    r.compile(screen,G.camera);
     for (const p of r.info.programs || []) if(!reflected.has(p)){
       if (p.isReady && !p.isReady()) programs.add(p);
       links.push(p);
@@ -224,15 +239,60 @@ export async function warmScene(draw){
   }
 }
 
+// The first real draw uploads buffers and compiles late driver state.
+// Keep all of it behind the curtain with a stationary camera and silent mix.
+function deckSubmitted(r,job){
+  const gl=r.getContext();
+  if (!job.submitted) {
+    G.wingFilm.update(0,true);
+    job.submitted=true;
+    job.fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(job.fence)gl.flush();
+    return false;
+  }
+  if(job.fence) {
+    if(!gl.isContextLost() && gl.clientWaitSync(job.fence,0,0)===gl.TIMEOUT_EXPIRED &&
+       performance.now()-job.started<15000)return false;
+    discardFence();
+  }
+  return true;
+}
+function discardFence(){
+  if(!job?.fence)return;
+  G.renderer.getContext().deleteSync(job.fence);
+  job.fence=null;
+}
+
+// A skip, chapter switch or pause-menu restart can dispose materials
+// while ANGLE is still polling KHR_parallel_shader_compile. Resolve only
+// the abandoned links before their WebGL programs are deleted. This is
+// never on the normal frame or loading path.
+export function cancelPreparation(){
+  if(!job)return;
+  if(job.programs?.size){
+    const gl=G.renderer.getContext();
+    if(!gl.isContextLost())for(const p of job.programs){
+      if(p.program&&!p.isReady()){
+        gl.getProgramParameter(p.program,gl.LINK_STATUS);
+        p.isReady();
+      }
+    }
+  }
+  discardFence();
+  job=null;
+  if(badge)badge.hidden=true;
+}
+
 export function invalidateStage() {
+  cancelPreparation();
   releaseDepth();
-  job = ready = null;
+  ready = null;
   if (badge) badge.hidden = true;
 }
 
-const section=()=>G.survival?'watch':G.north?'north-'+G.north.zone:G.lvl;
+const section=()=>G.wingFilm?'deck':G.survival?'watch':G.north?'north-'+G.north.zone:G.lvl;
 export function needsStage() {
-  return !G.wingFilm && (G.state === 'play' || G.state === 'cine') && ready !== section();
+  return (G.state === 'play' || G.state === 'cine') && ready !== section();
 }
 
 // 1 holds the loading display. -1 draws the first fully prepared frame with dt=0.
@@ -240,27 +300,32 @@ export function stage(vm) {
   if (!needsStage()) return 0;
   if (G.paused) { if (badge) badge.hidden = true; return 1; }
   if (!job || job.key !== section()) {
+    cancelPreparation();
     job = {key:section()};
     banner(true);
-    note.textContent = '准备场景';
+    note.textContent = G.wingFilm?'准备海况':'准备场景';
     return 1;
   }
   if (badge.hidden) banner(true);
   const r=G.renderer;
   if (!job.programs) {
-    const flight=G.survival?.flightRig?.prepare(r);
+    const flight=G.wingFilm?.prepare() || G.survival?.flightRig?.prepare(r);
     if(flight){note.textContent=flight;return 1;}
     note.textContent = '准备光照';
     job = launch(r, G.state==='cine'?null:vm, section());
   }
   const deadline = performance.now()+7;
-  if(G.state==='play'&&G.lvl!==8){
+  if(!G.wingFilm&&G.state==='play'&&G.lvl!==8){
     while(prepareFieldArm())if(performance.now()>=deadline){
       note.textContent='准备装备';return 1;
     }
   }
   const pending=advance(r,job,deadline);
   if(pending){note.textContent=pending;return 1;}
+  if(G.wingFilm && !deckSubmitted(r,job)){
+    note.textContent='检查起飞甲板';
+    return 1;
+  }
   if(G.survival?.wing?.warm&&!job.wingReady){
     job.wingReady=true;
     note.textContent='准备航空支援';

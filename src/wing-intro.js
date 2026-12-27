@@ -99,20 +99,40 @@ function carrierSound(){
   return {update,pause:sound.pause,dispose:sound.dispose};
 }
 
-export function startWingIntro({renderer}){
-  const kit=aircraftKit(),scene=new T.Scene(),camera=new T.PerspectiveCamera(48,16/9,.049,4290);
+export function startWingIntro({renderer,defer=false}){
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(48,16/9,.049,4290);
   scene.name='Pacific • catapult exercise';camera.name='deck camera';
-  const ocean=buildOcean(kit,scene);
-  const jet=buildJet(kit,{gear:true}),plane=jet.root,trail=vaporPair(kit,scene,true);
-  const deck=buildCarrier(kit,scene,camera,plane);
-  const escort=plane.clone(true),secondTrail=vaporPair(kit,scene,true);
-  escort.name='28 • wingman';
-  for(const part of escort.children)if(part.name==='carrier strut'||part.name==='tow link')part.visible=false;
-  scene.add(plane,escort);
-  const sound=carrierSound(),size=new T.Vector2();
+  const size=new T.Vector2();
+  let kit,ocean,jet,plane,trail,deck,escort,secondTrail,sound;
   let time=0,paused=false,stopped=false;
+  // Only build after the staging card can paint. Each step owns what it
+  // creates, so skipping even partway through allocation is safe.
+  function prepare(){
+    if(stopped||sound)return '';
+    if(!kit){
+      kit=aircraftKit();ocean=buildOcean(kit,scene);
+      return '装配舰载机';
+    }
+    if(!jet){
+      jet=buildJet(kit,{gear:true});plane=jet.root;trail=vaporPair(kit,scene,true);
+      return '铺设飞行甲板';
+    }
+    if(!deck){
+      deck=buildCarrier(kit,scene,camera,plane);
+      return '编组护航机';
+    }
+    escort=plane.clone(true);secondTrail=vaporPair(kit,scene,true);
+    escort.name='28 • wingman';
+    for(const part of escort.children)if(part.name==='carrier strut'||part.name==='tow link')part.visible=false;
+    scene.add(plane,escort);
+    sound=carrierSound();
+    if(paused)sound.pause(true);
+    update(0,false);
+    return '';
+  }
   function update(dt,render=true){
     if(stopped)return true;
+    if(!sound)while(prepare()){}
     const prev=time;
     if(!paused&&Number.isFinite(dt)&&dt>0)time=Math.min(duration,time+dt);
     const t=time,flying=Math.max(0,t-lift);
@@ -144,11 +164,11 @@ export function startWingIntro({renderer}){
     if(render){renderer.clear();renderer.render(scene,camera);}
     return t>=duration-1e-7;
   }
-  function pause(on=true){if(!stopped){paused=!!on;sound.pause(paused);}}
+  function pause(on=true){if(!stopped){paused=!!on;sound?.pause(paused);}}
   function stop(){
     if(stopped)return;
-    stopped=true;sound.dispose();scene.clear();kit.dispose();
+    stopped=true;sound?.dispose();scene.clear();kit?.dispose();
   }
-  update(0,false);
-  return {scene,camera,duration,get time(){return time;},update,pause,stop};
+  if(!defer)while(prepare()){}
+  return {scene,camera,duration,get time(){return time;},prepare,update,pause,stop};
 }

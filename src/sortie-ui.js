@@ -2,6 +2,7 @@ import { G, THREE as T, clamp } from './core.js';
 import { HUD } from './hud.js';
 import { SYSTEMS, passTarget } from './sortie-weapons.js';
 import { projectFootprint } from './sortie-footprint.js';
+import { markable } from './sortie-intercept.js';
 
 const amber='#ffb168', line='#9cf5d4',bright='#e7fff8',hostile='#ff8f67';
 const label=['舰载机轰炸','舰载机　/　驾驶舱','空中炮艇'];
@@ -57,7 +58,7 @@ export function sortiePanel(mode,f,s){
   function contacts(){
     let onScreen=0;
     for(const e of s.targets()){
-      if(!e.watch||!e.h.alive||e.h.hidden||e.h.removed)continue;
+      if(!markable(mode,f.weapon,e))continue;
       const pos=rel.copy(e.h.pos);if(!e.vehicle)pos.y+=1.03;
       if(!xy(pos))continue;
       if(pilot&&(y>lh*.653||Math.abs(x-lw/2)>lw*.372))continue;
@@ -173,10 +174,12 @@ export function sortiePanel(mode,f,s){
       segment(c,x0,y0+s*r*.65,x0,y0+s*r*1.64,tone);
     }
     if(!pilot){
-      projectFootprint(c,G.camera,weapon,f,lw,lh);
-      c.setLineDash([k*5,k*7]);
-      c.strokeStyle=ready?'#dcfff5bb':'#ffc487b0';
-      c.stroke();c.setLineDash([]);
+      if(!f.airAim){
+        projectFootprint(c,G.camera,weapon,f,lw,lh);
+        c.setLineDash([k*5,k*7]);
+        c.strokeStyle=ready?'#dcfff5bb':'#ffc487b0';
+        c.stroke();c.setLineDash([]);
+      }
       if(guide)runMarks();
       if(f.recharge>0&&f.ammo[f.weapon]>0&&weapon.gap>.2){
         c.save();c.lineWidth=Math.max(1,2.3*k);c.strokeStyle=amber;
@@ -184,7 +187,7 @@ export function sortiePanel(mode,f,s){
         c.restore();
       }
       for(const shot of f.shots){
-        if(!xy(shot.to))continue;
+        if(shot.vehicleAim||!xy(shot.to))continue;
         const life=1-clamp(shot.t/shot.duration,0,1);
         ring(c,x,y,(4+life*16)*k,'#ffd193ce');
       }
@@ -206,7 +209,7 @@ export function sortiePanel(mode,f,s){
       set(wave,'第 '+(s.phase==='prepare'?s.cleared+1:s.wave)+' 波　/　'+(s.phase==='prepare'?'整备':'敌军 '+s.live.size));
       set(detail,s.money+'　军费　·　友军 '+(s.squad?.length??G.mates.length)+'/6');
       const w=systems[f.weapon];
-      set(status,w.label+'　'+f.ammo[f.weapon]+(guide?' 次':''));
+      set(status,w.label+'　'+f.ammo[f.weapon]+(guide?' 次':f.airAim?' · 对空':''));
       const guidance=pilot&&f.weapon===2&&!f.inside?'落点在防区外　·　暂缓投弹':
         pilot&&f.impactDelay<=0&&!f.extend&&!f.setting?'压低机头　·　按住 R 回攻':'';
       set(warning,f.exit?'正在返回地面  '+Math.round(100*f.exit/.68)+'%':

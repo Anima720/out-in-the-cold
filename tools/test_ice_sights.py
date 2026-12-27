@@ -60,7 +60,33 @@ with game(960, 540, params="q=medium&adaptive=0&profile=1") as (page, run):
     }""")
     run("__sim(2.12)")
     assert run("!__WP.overheated&&!document.querySelector('.ice-gun.locked')")
+    # Trace real Mi-24 strikes and their GPU instance positions. The truck
+    # stays at z=0. A scar left in truck space follows the player forever.
+    run("""window.iceMarks=[];
+        window.originalDecal=__G.fx.decal;
+        __G.fx.decal=function(point,normal,size,mat){
+            if(mat==='ice'&&size===.31)
+                iceMarks.push({index:this.decalN,dist:__G.s,z:point.z});
+            return originalDecal.apply(this,arguments);
+        };
+        goIce(1985);goIce(2058);
+        __G.fx.decal=originalDecal;
+        window.iceErrors=()=>{
+            const obj=__G.fx.decalMesh,m=new __THREE.Matrix4();
+            return iceMarks.map(hit=>{
+                obj.getMatrixAt(hit.index,m);
+                const z=m.elements[14]+obj.position.z;
+                return Math.abs(z-hit.z-(__G.s-hit.dist));
+            });
+        };void 0;""")
+    frame(page)
+    errors=run("iceErrors()")
+    assert len(errors)==8 and max(errors)<.01,errors
+    run("goIce(2100)")
+    assert run("iceErrors().every(d=>d<.01)&&__G.fx.decalMesh.position.z>2099")
+    print("PASS helicopter impacts stay fixed on the river as the truck moves")
     run("__begin(3);__sim(.16)")
     frame(page)
     assert run("!document.querySelector('.ice-run,#ui.on-ice')")
+    assert run("__G.fx.decalMesh.position.z===0")
     print("PASS sustained fire, heat lock, short-screen advice, cooldown and HUD disposal")

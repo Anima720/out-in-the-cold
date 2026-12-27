@@ -6,7 +6,7 @@ import { stage,invalidateStage } from '../src/preflight.js';
 
 // Exercise the real stage lifecycle with a CPU-only renderer. Verify that
 // a chapter or quality change releases assignments and respects overrides.
-globalThis.document={createElement:()=>({setAttribute(){},querySelector(){return {};}}),body:{append(){}}};
+globalThis.document={createElement:()=>({classList:{toggle(){}},setAttribute(){},querySelector(){return {};}}),body:{append(){}}};
 const scene=G.scene=new T.Scene(),camera=G.camera=new T.PerspectiveCamera();
 const vm={scene:new T.Scene(),cam:new T.PerspectiveCamera()};
 const sun=new T.DirectionalLight();

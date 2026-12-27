@@ -7,7 +7,7 @@ import { syncBody, rayBody, landingLift } from './mobile-collision.js';
 import { moveChar, los, rayProjectile, rayGround } from './physics.js';
 import { TOK, requestToken, releaseToken, shootAtPlayer, shootAt, Mate } from './ai.js';
 import { Hind, explodeAt, clearVehicles } from './vehicles.js';
-import { scanContact } from './contact.js';
+import { scanContact, operatorAway } from './contact.js';
 import { clearFX } from './fx.js';
 import { clearNades, throwNade, lobAt, NADES } from './grenade.js';
 import { P, resetPlayer, dismount } from './player.js';
@@ -280,7 +280,7 @@ export function prepareSurvivalStation() {
 }
 export function updateSurvivalMines(dt) {
   updateClaymores(dt);
-  if (!hit('Digit4') || WP.throwT>=0 || !P.alive) return;
+  if (G.sortie || !hit('Digit4') || WP.throwT>=0 || !P.alive) return;
   if (CLAY.length>=6) HUD.toast('阵地上已有 6 枚阔剑');
   else if (!WP.clay) HUD.toast('阔剑已用完 · 按 B 购买战地补给');
   else placeClaymore();
@@ -444,7 +444,7 @@ G.p5Rpg = (r) => {
   const P5 = D.p5;
   if (G.lvl === 5 && P5 && P5.up >= 55 && !P5.dishHit) { fireAtDish(r.h.j[J.W1].clone()); return true; }
   // otherwise: rocket at the player when visible (global cooldown)
-  if (!r.seen || !P.alive || G.t - (Q.lastRpg ?? -99) < 9) return false;
+  if (!r.seen || !P.alive || operatorAway() || G.t - (Q.lastRpg ?? -99) < 9) return false;
   const d = r.h.pos.distanceTo(P.pos);
   if (d < 15 || d > 85 || !los(r.h.j[J.Hc], P.chest) || !los(r.h.j[J.W1], P.chest)) return false;
   Q.lastRpg = G.t;
