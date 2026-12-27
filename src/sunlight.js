@@ -1,11 +1,13 @@
-// The world has one directional shadow. Leave the mine's spot shadow and
-// its depth packing alone. Share one comparison texture through chapter and
-// quality changes, including materials compiled before the first lit frame.
+// Each scene has at most one sun shadow. A cinematic set has its own depth
+// map and frustum. The mine's spot shadow retains Three's stock packing.
 import { THREE } from './core.js';
 
 const sunDepth = new THREE.DepthTexture(1, 1);
 sunDepth.compareFunction = THREE.LessEqualCompare;
 sunDepth.minFilter = sunDepth.magFilter = THREE.LinearFilter;
+// UniformsUtils shallow-copies real arrays. An array-like sampler keeps this
+// binding shared between all material clones, including pooled vehicles.
+const sunlight={0:sunDepth,length:1};
 const filter = `
 #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
 uniform highp sampler2DShadow sunDepth[1];
@@ -63,10 +65,28 @@ export function configureLights() {
   }
   chunks.shadowmap_pars_fragment+=filter;
   for(const {uniforms} of Object.values(THREE.ShaderLib)){
-    // UniformsUtils shallow-copies arrays, keeping the render target shared.
-    if(uniforms.directionalShadowMap)uniforms.sunDepth={value:[sunDepth]};
+    if(uniforms.directionalShadowMap)uniforms.sunDepth={value:sunlight};
   }
   hardwarePCF=true;
+}
+
+// Bind an independent light while drawing a cinematic set. No light texture
+// from this set can survive the handoff to the playable scene.
+export function renderSunScene(renderer,scene,camera,sun){
+  if(!hardwarePCF||!sun?.castShadow||!renderer.shadowMap.enabled)
+    return renderer.render(scene,camera);
+  const s=sun.shadow,previous=sunlight[0];
+  if(!s.map?.depthTexture?.compareFunction) {
+    s.map?.dispose();
+    const {x,y}=s.mapSize,depth=new THREE.DepthTexture(x,y);
+    depth.compareFunction=THREE.LessEqualCompare;
+    depth.minFilter=depth.magFilter=THREE.LinearFilter;
+    s.map=new THREE.WebGLRenderTarget(x,y,{format:THREE.RedFormat,depthTexture:depth});
+    s.needsUpdate=true;s.camera.updateProjectionMatrix();
+  }
+  sunlight[0]=s.map.depthTexture;
+  try{return renderer.render(scene,camera);}
+  finally{sunlight[0]=previous;}
 }
 
 // A caster outside the view can still be important. Sweep its bounding

@@ -201,7 +201,7 @@ function port(b,p,s,x,z0,z1,y0,y1,r=.231) {
     const a=TAU*j/n,c=TAU*(j+1)/n;
     b.patch([origin,q(a),q(c)],0xffffff,'pane',side,[[.5,.5],uv(a),uv(c)]);
   }
-  if(b.rescue)for(let i=0;i<8;i++){
+  for(let i=0;i<8;i++){
     const a=i*TAU/8,at=[(x+.031)*s,y+Math.sin(a)*(r+.009),z+Math.cos(a)*(r+.009)];
     b.tube(at,add(at,side,.006),.009,nickel,'metal',5);
   }
@@ -252,7 +252,7 @@ function cabinSides(b,p,group) {
     b.box([(width+.009)*s,.389,2.974],[.022,.432,.466],p.sash);
     label(b,[(width+.024)*s,.389,2.974],times(Z,-.437*s),times(Y,.39),1);
     b.box([1.245*s,.81,.96],[.052,.065,4.52],p.shade);
-    if(b.rescue)for(let i=0;i<46;i++){
+    for(let i=0;i<46;i++){
       const z=-1.28+i*.099;
       b.tube([1.224*s,.737,z],[1.239*s,.737,z],.009,rim,'metal',5);
     }
@@ -467,6 +467,44 @@ function wheels(b,p,hind=false){
     b.tube(add(axle,[0,.321,.053]),add(axle,[0,.372,.061]),.105,rim,'metal');
   }
 }
+// Thin raised panel lips cast real highlights when the hull banks. Small
+// stamped fasteners and drain lines stay in the two existing hull batches.
+function servicePanels(b,p){
+  for(const s of LR){
+    const face=times(X,s);
+    for(const [z,y,w,h] of [[-.84,-.4,.68,.32],[.147,-.45,.49,.29],[2.17,-.405,.57,.274]]){
+      if(s>0&&z<.2)continue;
+      const a=1.241*s;
+      b.box([a,y,z],[.018,h+.026,w+.025],seal,'metal');
+      b.box([a+.009*s,y,z],[.016,h,w],p.shade);
+      for(const i of LR)for(const j of LR) {
+        const v=[a+.013*s,y+i*(h*.5-.046),z+j*(w*.5-.046)];
+        b.tube(v,add(v,face,.011),.014,nickel,'metal',6);
+      }
+      for(const d of LR)b.box([a+.023*s,y+.5*h,z+d*w*.255],[.044,.035,.107],rim,'metal');
+      b.box([a+.021*s,y-.23*h,z],[.04,.048,.15],p.nose);
+      b.tube([a+.053*s,y-.23*h,z-.06],[a+.053*s,y-.23*h,z+.06],.011,nickel,'metal',6);
+    }
+    // Round service cap, inspection steps and the supply line leading
+    // out of the tank. Terminate both ends in brackets, clear of the door.
+    for(const z of [1.32,2.76]){
+      const centre=[1.621*s,-.236,z];
+      b.lathe(centre,Y,[[-.037,.119],[.001,.115],[.018,.085],[.021,.009]],[p.trim,rim,p.sash],'metal',10);
+      b.box(add(centre,Y,.028),[.109,.023,.032],nickel,'metal');
+    }
+    b.pipe([[1.62*s,-.33,2.38],[1.56*s,-.165,2.38],[1.39*s,-.151,2.29],
+      [1.354*s,-.107,2.033],[1.221*s,-.056,2.02]],.03,seal,'metal',7);
+    for(const y of [-.88,-.6]) {
+      b.pipe([[1.22*s,y,-3.68],[1.41*s,y-.037,-3.66],
+        [1.41*s,y-.037,-3.279],[1.22*s,y,-3.26]],.019,rim,'metal',6);
+      for(let i=0;i<4;i++)b.box([1.41*s,y-.033,-3.61+.093*i],[.049,.043,.029],p.trim);
+    }
+    // Ventilation outlet above the rear service bay.
+    b.box([1.239*s,-.344,2.993],[.03,.315,.41],ink,'metal');
+    for(let i=0;i<5;i++)b.box([1.265*s,-.473+i*.061,2.993],[.064,.029,.389],p.coat,'coat',[0,0,-s*.35]);
+  }
+}
+
 function tanks(b,p){
   for(const s of LR){
     const o=[s*1.621,-.653,1.802];
@@ -491,6 +529,7 @@ export function transportHull(b,g){
   markings(b.rescue);
   nose(b,p);cabinShell(b,p);stern(b,p);tanks(b,p);wheels(b,p);
   const door=cabinSides(b,p,g);
+  if(!b.rescue)servicePanels(b,p);
   return {door,...boom(b,p,false),...machinery(b,p)};
 }
 

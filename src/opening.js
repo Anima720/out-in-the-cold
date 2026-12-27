@@ -2,6 +2,7 @@
 // These are independent sets. Nothing here can alter the checkpoint, random
 // encounter stream, player camera, lighting state or collision volumes.
 import { G, THREE as T, smooth } from './core.js';
+import { renderSunScene } from './sunlight.js';
 import { buildTransportHeli } from './rotorcraft.js';
 import { buildQuarry } from './opening-quarry.js';
 import { openingSound } from './opening-sound.js';
@@ -16,7 +17,7 @@ const focus=new T.Vector3();
 function exterior(scene){
   scene.environment=G.scene.environment;
   scene.environmentIntensity=.57;
-  scene.fog=new T.FogExp2(0x748b9e,.00396);
+  scene.fog=new T.FogExp2(0x708498,.00335);
   const sun=new T.DirectionalLight(0xffd7ad,2.67);
   sun.position.set(-76,47,-68);
   scene.add(sun,new T.HemisphereLight(0xb3d3f7,0x6a7582,.99));
@@ -25,17 +26,32 @@ function exterior(scene){
   Object.assign(sun.shadow.camera,{left:-82,right:82,top:72,bottom:-72,near:.5,far:255});
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias=.098;sun.shadow.bias=-.0003;
+  // The rolling sheaves, rising clamps and banking hull have to move in
+  // the light's view too. The last cut is wholly inside the shaft.
   sun.shadow.autoUpdate=false;sun.shadow.needsUpdate=true;
   const yard=buildQuarry(scene);
   const air=blizzard(scene,yard.stacks),blasts=surfaceBlasts(scene);
   const bird=buildTransportHeli();
   scene.add(bird);
-  bird.traverse(o=>{o.castShadow=false;});
+  bird.traverse(o=>{o.castShadow=o.isMesh&&o.name==='coat';});
+  // The default depth material is also mutated by the player's spotlight
+  // while the gameplay camera is primed. Isolate the cinematics' mapped and
+  // untextured casters so the first wheel shadow reuses the prepared program.
+  const depths=new Map();
+  scene.traverse(o=>{
+    if(!o.castShadow||!o.isMesh||o.customDepthMaterial||!o.material||Array.isArray(o.material))return;
+    const m=o.material;
+    if(m.alphaTest>0||m.displacementMap)return;
+    const key=[m.side,m.map?.channel??'-',o.isInstancedMesh?1:0].join(':');
+    if(!depths.has(key))depths.set(key,new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,map:m.map||null}));
+    o.customDepthMaterial=depths.get(key);
+  });
   const flares=plumes(bird,4,true);
   return {
-    bird,
+    bird,sun,
     update(t){
       yard.update(t);air(t);blasts(t);
+      sun.shadow.needsUpdate=t<9.24;
       bird.visible=t<6.6;
       if(!bird.visible)return;
       // Nose points down local -Z. The ship first clears the headframe,
@@ -45,9 +61,9 @@ function exterior(scene){
       bird.rotation.set(-.046+.078*bank,Math.PI+Math.atan2(2.3-1.942*t,24.9),.043-.206*bank,'YXZ');
       bird.userData.rotor.rotation.y=t*22.64;
       bird.userData.tail.rotation.x=t*61.2;
-      flares.set(0,-1.43,.68,2.74,1.3,2.4,.16,.034,.93);
-      flares.set(1,1.43,.68,2.74,1.3,.03,2.1,1.3,.92);
-      flares.set(2,0,2.21,2.11,2.4,4,.04,.01,Math.pow(Math.max(0,Math.sin(6.8*t)),18));
+      flares.set(0,-1.43,.68,2.74,1.01,2.4,.16,.034,.88);
+      flares.set(1,1.43,.68,2.74,.96,.03,2.1,1.3,.88);
+      flares.set(2,0,2.21,2.11,1.83,3.7,.04,.01,Math.pow(Math.max(0,Math.sin(6.8*t)),18));
       flares.set(3,.61,-.88,-4.83,2.15,1.84,1.37,.83,.84);
       flares.flush();
     },
@@ -55,7 +71,8 @@ function exterior(scene){
       // The transport is a clone of a shared aircraft. Never dispose its kit.
       yard.dispose();bird.removeFromParent();
       flares.mesh.geometry.dispose();flares.mesh.material.dispose();
-      sun.shadow.dispose();
+      for(const m of depths.values())m.dispose();
+      depths.clear();sun.shadow.dispose();
     }
   };
 }
@@ -163,7 +180,8 @@ export function mineOpening(renderer){
       const inside=t>=10.5,{scene,camera,target}=layers[inside?1:0];
       if(inside)fall(t);else yard.update(t);
       cameraMove(camera,t,post.size.x/post.size.y);
-      renderer.setRenderTarget(target);renderer.clear();renderer.render(scene,camera);
+      renderer.setRenderTarget(target);renderer.clear();
+      renderSunScene(renderer,scene,camera,inside?null:yard.sun);
       post.finish(t,smooth(t/.88)*(1-smooth((t-13.45)/.36)),camera,yard.bird);
     },
     stop(){

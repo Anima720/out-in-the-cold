@@ -3,6 +3,7 @@
 // bank, weather, illumination, camera and clock.
 import { THREE as T, V3, clamp, mulberry32 } from './core.js';
 import { Builder, mat4, canvasTex } from './geom.js';
+import { ridgeExposure, mountainMaterial } from './quarry-ridges.js';
 import { M } from './mats.js';
 import { block, beam, cable, sign } from './industry.js';
 
@@ -79,8 +80,10 @@ function terrain(parent,mats,random){
     const rib=Math.abs(noise(s*.079,t*.022))*2;
     const cleft=Math.abs(noise(s*.163+rib,t*.06))*2;
     const shale=noise(x*.304,z*.272)*1.93+noise(x*.146,z*.187)*3.66;
-    const peaks=(1-Math.abs(noise(x*.0081,z*.0091)))*57+dome-scree+
-      (rib-.314)*12+(cleft-.353)*6+shale;
+    const fin=Math.abs(noise(s*.174+warp*.15,t*.043))*2;
+    const fold=noise(s*.084+rib*.74,t*.053+warp*.082);
+    const peaks=(1-Math.abs(noise(x*.0081,z*.0091)))*52+dome-scree+
+      (rib-.314)*14.7+(cleft-.353)*7.15+shale*1.57+(fin-.28)*5.37+12.41*fold;
     const rim=wall*(15.5+noise(x*.032,z*.037)*12);
     const step=rim/4.27,ledge=4.27*(Math.floor(step)+ramp((step%1-.34)*2.8));
     return small+ledge+alpine*Math.max(8,peaks)+wall*(shale*.57+rib*2.9)-.11;
@@ -89,7 +92,9 @@ function terrain(parent,mats,random){
     const a=[h];
     while(a[a.length-1]<bound){
       const t=a.at(-1);
-      a.push(t+(t<41?1.2:t<182?2.26:t<229?3.68:5.7));
+      // Reserve the extra cuts for the escarpments. Keep the level apron
+      // and the opening of the main shaft exact.
+      a.push(t+(t<41?1.2:t<70?2.26:t<182?1.53:t<229?2.83:4.9));
     }
     return [...a.map(v=>-v).reverse(),...a.filter(v=>v<=far)];
   }
@@ -101,7 +106,7 @@ function terrain(parent,mats,random){
     let x=xs[i],z=zs[j];
     // Break up the regular diagonal of the triangulation on cliff faces.
     const n=j*w+i,a=ramp((Math.max(Math.abs(x),Math.abs(z))-70)/34);
-    x+=a*noise(x*7,z*7)*1.41;z+=a*noise(x*7+2,z*7)*1.41;
+    x+=a*noise(x*7,z*7)*.93;z+=a*noise(x*7+2,z*7)*.93;
     const y=land(x,z);
     points.push(x,y,z);uv.push((x-y*.51)*.153,(z+y*.87)*.153);
     if(i===w-1||j===zs.length-1||n===hole)continue;
@@ -143,7 +148,9 @@ function terrain(parent,mats,random){
     rgb.push(blend.r,blend.g,blend.b);
   }
   earth.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
-  const ground=new T.Mesh(earth,mats.rime);
+  ridgeExposure(earth,w);
+  mats.mountain=mountainMaterial(mats.rime);
+  const ground=new T.Mesh(earth,mats.mountain);
   ground.name='Quarry / terraced snowfield';ground.receiveShadow=true;parent.add(ground);
 
   // Wind-bent spruce crowns. Each drooping bough has a pale snowy ridge

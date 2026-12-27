@@ -123,12 +123,29 @@ export function finishes(rescue=false){
     };
     mat.customProgramCacheKey=()=> 'polar-skin';
   }
+  if(!rescue) for(const mat of [coat,metal]){
+    // An upward-facing reflection gets cold skylight. A down-facing
+    // panel picks up the pale snow, including under the tail and engine.
+    mat.onBeforeCompile=sh=>{
+      sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_end>',`
+        #include <lights_fragment_end>
+        vec3 outerN=inverseTransformDirection(normal,viewMatrix);
+        float skyward=max(0.,outerN.y);
+        float groundward=max(0.,-outerN.y);
+        float edge=pow(clamp(1.-dot(normal,normalize(vViewPosition)),0.,1.),3.);
+        totalEmissiveRadiance+=diffuseColor.rgb*(
+          vec3(.21,.28,.37)*(.36+groundward*.83)+vec3(.23,.235,.25)*skyward);
+        totalEmissiveRadiance+=vec3(.069,.095,.12)*edge*(.23+skyward);
+      `);
+    };
+    mat.customProgramCacheKey=()=> 'weathered-flight-skin';
+  }
   const pane=new THREE.MeshStandardMaterial({color:rescue?0x50616c:0x354b5b,map:condensation(),transparent:true,depthWrite:false,
-    roughness:.16,metalness:.35,side:THREE.DoubleSide,envMapIntensity:rescue?4.1:2.2,opacity:rescue?.56:.92});
+    roughness:.16,metalness:.35,side:THREE.DoubleSide,envMapIntensity:rescue?4.1:2.8,opacity:rescue?.56:.827});
   pane.forceSinglePass=true;
   pane.onBeforeCompile=sh=>{
     sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',
-      'float edge=pow(max(0.,1.-abs(dot(normal,normalize(vViewPosition)))),3.); outgoingLight+=vec3(.049,.097,.145)*(.16+.97*edge+1.18*max(0.,diffuseColor.a-.22)); diffuseColor.a=min(.96,diffuseColor.a+.38*edge);\n#include <opaque_fragment>');
+      'float edge=pow(max(0.,1.-abs(dot(normal,normalize(vViewPosition)))),3.); vec3 skyRay=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix); outgoingLight+=vec3(.102,.163,.216)*(.17+edge)*smoothstep(-.22,.33,skyRay.y); outgoingLight+=vec3(.049,.097,.145)*(.16+.97*edge+1.18*max(0.,diffuseColor.a-.22)); diffuseColor.a=min(.96,diffuseColor.a+.38*edge);\n#include <opaque_fragment>');
   };
   pane.customProgramCacheKey=()=> 'polar-glass';
   const basic=(k=1,o={})=>new THREE.MeshBasicMaterial({vertexColors:true,color:new THREE.Color(k,k,k),...o});

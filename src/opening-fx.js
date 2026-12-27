@@ -1,4 +1,6 @@
-import { THREE as T, mulberry32 } from './core.js';
+import { THREE as T, mulberry32, G } from './core.js';
+import { HorizonAO,resolveAO } from './horizon.js';
+import { prefs } from './preferences.js';
 import { lensGLSL, focusUniforms, openingFocus } from './focus.js';
 import { TEX } from './geom.js';
 import { noiseMap, noise } from './cinematic-sky.js';
@@ -121,7 +123,15 @@ export function lens(renderer){
   const target=new T.WebGLRenderTarget(size.x,size.y,{type:T.HalfFloatType});
   target.depthTexture=new T.DepthTexture(size.x,size.y);
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
-  const u={...focusUniforms(),zBuf:{value:target.depthTexture},depthFit:{value:new T.Vector2()},source:{value:target.texture},pixel:{value:new T.Vector2()},time:{value:0},fade:{value:0}};
+  const u={
+    ...focusUniforms(),zBuf:{value:target.depthTexture},depthFit:{value:new T.Vector2()},
+    source:{value:target.texture},pixel:{value:new T.Vector2()},time:{value:0},fade:{value:0},
+    scenePixels:{value:size},projectionInv:{value:new T.Matrix4()},
+    shade:{value:false},contact:{value:null},occlusion:{value:1},worldScale:{value:1}
+  };
+  const relief=new HorizonAO(u,renderer.extensions.has('EXT_color_buffer_float'));
+  const key=new T.Vector3(-76,47,-68).normalize();
+  let quality;
   const plane=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
     uniforms:u,depthTest:false,depthWrite:false,
     vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
@@ -131,6 +141,8 @@ export function lens(renderer){
       uniform highp sampler2D zBuf;
       uniform vec2 depthFit;
       ${lensGLSL}
+      ${resolveAO}
+      uniform float occlusion,worldScale;
       void main(){
         vec2 p=v-.5;
         float shake=exp(-3.*abs(time-8.8))+.9*exp(-4.*abs(time-12.55));
@@ -147,7 +159,15 @@ export function lens(renderer){
         }
         vec2 viewport=vec2(textureSize(source,0));
         vec2 px=clamp(uv*viewport,vec2(.5),viewport-.5);
-        rgb=focalColour(source,zBuf,px,viewport,depthFit,rgb/2.4)+glow*.052;
+        rgb=focalColour(source,zBuf,px,viewport,depthFit,rgb/2.4);
+        if(shade){
+          float z=texelFetch(zBuf,ivec2(px),0).r;
+          float metres=1./max(.00001,depthFit.x*z+depthFit.y);
+          float ambient=1.-smoothstep(.63,1.87,dot(rgb,vec3(.23,.68,.09)));
+          float ao=contactAt(px/viewport,metres*worldScale)*ambient*occlusion;
+          rgb*=1.-min(.74,ao)*vec3(1.,.975,.918);
+        }
+        rgb+=glow*.052;
         rgb*=mix(vec3(.86,.965,1.09),vec3(1.04,1.,.957),smoothstep(.03,.87,rgb.g));
         rgb*=1.12-.86*dot(p,p);
         gl_FragColor=vec4(rgb,1.);
@@ -163,15 +183,23 @@ export function lens(renderer){
     resize(){
       renderer.getDrawingBufferSize(size);
       target.setSize(size.x,size.y);
+      if(quality!==G.quality){quality=G.quality;relief.quality(quality,quality!=='low');}
+      if(relief.width!==size.x||relief.height!==size.y)relief.setSize(size.x,size.y);
       u.pixel.value.set(1/size.x,1/size.y);
     },
     finish(t,fade,view,bird){
       const p=view.projectionMatrixInverse.elements;
       u.depthFit.value.set(2*p[11],p[15]-p[11]);
       openingFocus(u,view,t,size.y,bird);
+      // The long exterior establishing shot needs a wider contact radius.
+      // Scale the linearised view distances, leaving lens focus in metres.
+      const scale=u.worldScale.value=t<6.6?.425:1;
+      const inv=u.projectionInv.value.copy(view.projectionMatrixInverse).elements;
+      inv[11]/=scale;inv[15]/=scale;
+      relief.render(renderer,view,key,t<9.24?1:0,prefs.occlusion*.009);
       u.time.value=t;u.fade.value=fade;
       renderer.setRenderTarget(null);renderer.clear();renderer.render(scene,camera);
     },
-    dispose(){plane.geometry.dispose();plane.material.dispose();target.dispose();}
+    dispose(){relief.dispose();plane.geometry.dispose();plane.material.dispose();target.dispose();}
   };
 }

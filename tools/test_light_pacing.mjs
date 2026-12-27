@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { G, THREE as T, mulberry32 } from '../src/core.js';
 import { initPacing, frameTime, resetScale, stagePacing, DYN } from '../src/pacing.js';
-import { configureLights, prepareSunCull, placeSun } from '../src/sunlight.js';
+import { configureLights, prepareSunCull, placeSun, renderSunScene } from '../src/sunlight.js';
 import { cloudLattice } from '../src/atmosphere.js';
 import { W, updateWorld } from '../src/world.js';
 
@@ -21,6 +21,22 @@ const xAxis=new T.Vector3(), yAxis=new T.Vector3();
 const mesh=new T.Mesh(new T.BoxGeometry(.12,.12,.12));
 let kept=0,offscreen=0,culled=0;
 const depth=T.ShaderLib.standard.uniforms.sunDepth.value[0];
+// Simulate the same precompiled material drawn in the two different sets.
+{
+  const cut=new T.DirectionalLight(), copy=T.UniformsUtils.clone(T.ShaderLib.standard.uniforms);
+  cut.castShadow=true;
+  let drawing;
+  const renderer={shadowMap:{enabled:true},render(){drawing=copy.sunDepth.value[0];}};
+  renderSunScene(renderer,{},camera,cut);
+  assert.notEqual(drawing,depth);
+  assert.equal(drawing,cut.shadow.map.depthTexture);
+  assert.equal(drawing.compareFunction,T.LessEqualCompare);
+  assert.equal(copy.sunDepth.value[0],depth);
+  renderer.render=()=>{throw new Error('interrupted pass');};
+  assert.throws(()=>renderSunScene(renderer,{},camera,cut),/interrupted pass/);
+  assert.equal(copy.sunDepth.value[0],depth);
+  cut.shadow.dispose();
+}
 for(const size of [1024,2048,1024]){
   const grid=52/size;
   sun.shadow.map?.dispose();

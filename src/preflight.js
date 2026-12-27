@@ -398,7 +398,7 @@ export function stage(vm) {
   const pending=advance(r,job,performance.now()+7);
   if(pending){note.textContent=pending;return 1;}
   if(G.opening&&!G.opening.skipped&&!G.opening.black){
-    const shots=[4.45,6.19,9.94,11.98,12.9];
+    const shots=[.04,4.45,6.19,7.48,9.94,11.98,12.9];
     job.shot??=0;
     if(job.shot<shots.length){
       note.textContent='预渲染矿区与井巷';
