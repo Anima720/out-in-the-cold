@@ -27,7 +27,7 @@ export function elevationGrid(plane,n,x0,z0,pitch){
   return height;
 }
 
-function plant(peak,occ,n,x0,z0,pitch,lists,blocks){
+function plant(peak,occ,n,x0,z0,pitch,lists,blocks,buildings){
   function stamp(x,z,radius,fn){
     const u=(x-x0)/pitch-.5,v=(z-z0)/pitch-.5,r=radius/pitch;
     const xmax=Math.min(n-1,Math.floor(u+r)),ymax=Math.min(n-1,Math.floor(v+r));
@@ -66,6 +66,19 @@ function plant(peak,occ,n,x0,z0,pitch,lists,blocks){
       if(height>peak[i])peak[i]=height;
       const k=Math.max(0,1-Math.hypot(dx/(wx+1.31),dz/(wz+1.31)));
       occ[i]=Math.max(occ[i],k*.819);
+    });
+  }
+  // Opaque foundations shade the snow at their feet. Elevated structures
+  // add their skyline without a false contact patch under the walkway.
+  for(const [x,y,z,X,Y,Z] of buildings){
+    const wx=(X-x)*.5,wz=(Z-z)*.5;
+    stamp((x+X)*.5,(z+Z)*.5,Math.max(wx,wz)+2.4,(i,dx,dz)=>{
+      const d=Math.hypot(Math.max(0,Math.abs(dx)-wx),Math.max(0,Math.abs(dz)-wz));
+      if(d<.05)peak[i]=Math.max(peak[i],Y);
+      if(y<1&&d<2.4){
+        const k=1-d/2.4;
+        occ[i]=Math.max(occ[i],.614*k*k);
+      }
     });
   }
 }
@@ -119,12 +132,12 @@ function skylight(height,peak,n,pitch,occ,out){
   }
 }
 
-export function horizonField(plane,trees,rocks,{size=768,x=0,z=-15,span=306}={}){
+export function horizonField(plane,trees,rocks,{size=768,x=0,z=-15,span=306,buildings=[]}={}){
   const pitch=span/size,x0=x-.5*span,z0=z-.5*span;
   const height=elevationGrid(plane,size,x0,z0,pitch);
   const superstructure=height.slice(),ambient=new Float32Array(size*size);
   const data=new Uint8Array(size*size*4);
-  plant(superstructure,ambient,size,x0,z0,pitch,trees,rocks);
+  plant(superstructure,ambient,size,x0,z0,pitch,trees,rocks,buildings);
   for(let c=0;c<bearings.length;c++)horizonProfile(height,superstructure,size,pitch,bearings[c],data,c);
   skylight(height,superstructure,size,pitch,ambient,data);
   const texture=new T.DataTexture(data,size,size,T.RGBAFormat);

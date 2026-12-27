@@ -14,6 +14,10 @@ import { dispatchRoom } from './mine-office.js';
 import { brokenGallery } from './mine-rubble.js';
 import { dressLanding, dressDepot, rockPillar } from './depot.js';
 import { setIndoor, indoorScene, IN } from './indoor.js';
+import { coverWorks } from './yard-cover.js';
+import { sheds } from './depot-ground.js';
+import { flue } from './flue.js';
+import { oreYard } from './ore-yard.js';
 import { forestLight } from './snow-horizon.js';
 import { treeMeshes } from './trees.js';
 import { Human, J } from './humans.js';
@@ -280,14 +284,6 @@ function shedDetail(x, z, w, d, h, g0) {
   // steel door on the south face, frame, lamp over it; two small windows; a downpipe; a vent stack
   const fz = z + d / 2 + 0.02;
   B.boxC(x - w * 0.2, g0 + 1.05, fz + 0.05, 1.1, 2.1, 0.06, 'pGreen', 0xffffff); B.boxC(x - w * 0.2, g0 + 1.1, fz + 0.014, 1.3, 2.25, 0.072, 'steel', 0x4a4c4a);
-  B.boxC(x - w * 0.2 + 0.4, g0 + 1.05, fz + 0.10, 0.05, 0.2, 0.05, 'steel', 0x2a2a2a);
-  B.boxC(x - w * 0.2, g0 + 2.45, fz + 0.12, 0.2, 0.12, 0.2, 'lampOff', 0); B.boxC(x - w * 0.2, g0 + 2.55, fz + 0.06, 0.28, 0.05, 0.2, 'steel', 0x333333);
-  for (const ox of [w * 0.12, w * 0.32]) {
-    B.boxC(x + ox, g0 + 1.75, fz + 0.046, 0.9, 0.7, 0.04, 'glass', 0);
-    B.boxC(x + ox, g0 + 1.75, fz + 0.01, 1.0, 0.8, 0.06, 'steel', 0x5c5f5a);
-    B.boxC(x + ox, g0 + 1.75, fz + 0.075, 0.04, 0.7, 0.03, 'steel', 0x5c5f5a);
-    B.boxC(x + ox, g0 + 1.37, fz + 0.1, 1.05, 0.06, 0.18, 'concrete', 0x77736c);
-  }
   B.cyl(x + w / 2 + 0.08, g0 + h / 2, z + d / 2 + 0.08, 0.05, 0.05, h, 'pGrey', 0x8a8e90, 0, 0, 0, 8);
   B.cyl(x + w * 0.25, top + 1.1, z - d * 0.15, 0.12, 0.12, 1.6, 'pRust', 0xffffff, 0, 0, 0, 10); B.cyl(x + w * 0.25, top + 1.95, z - d * 0.15, 0.2, 0.2, 0.08, 'pRust', 0xffffff, 0, 0, 0, 10);
 }
@@ -465,28 +461,22 @@ function buildSurface() {
   solid(4.4, 0, -5.4, 6.2, 0.7, -4.4, 'paint', 0x4f5b3f, 'metal'); B.boxC(5.3, 0.78, -4.9, 1.0, 0.1, 0.16, 'pGreen', 0xffffff); B.cyl(5.3, 0.84, -4.9, 0.04, 0.012, 0.22, 'pGreen', 0xffffff, 0, 0, Math.PI / 2);
   CV.rpgPos = new THREE.Vector3(5.3, 0, -3.6);
   // yard: sheds, trucks, crates, conveyor, blocks
+  const buildings=[[-8.5,2,-6.5,8.5,9.46,10.5],[-16,.1,-133.2,-8,3.28,-128.2]];
   const shed = (x, z, w, d, h) => {
     const g0 = gLo(x - w / 2, z - d / 2, x + w / 2, z + d / 2);
     solid(x - w / 2, 0, z - d / 2, x + w / 2, h, z + d / 2, 'concrete', 0x8a867e, 'concrete');
+    buildings.push([x-w/2,g0,z-d/2,x+w/2,g0+h+.73,z+d/2]);
     shedDetail(x, z, w, d, h, g0);
     for (const [cx, cz] of [[x, z + d / 2 + 0.7], [x, z - d / 2 - 0.7], [x - w / 2 - 0.7, z], [x + w / 2 + 0.7, z]]) cover(cx, cz, 1);
   };
-  shed(-16, -30, 8, 6, 4); shed(15, -48, 7, 9, 4.5); shed(-14, -78, 10, 6, 5); shed(17, -96, 8, 6, 4);
+  for(const footprint of sheds)shed(...footprint);
   for (const [x, z, ry] of [[9, -22, 0.2], [-8, -60, -0.3], [8, -84, 0.1]]) { truckLike(x, z, ry); cover(x - 2.4, z, 0); cover(x + 2.4, z, 0); }
   for (const [x, z] of [[-4, -40], [5, -66], [-5, -102], [4, -115], [-20, -55], [22, -70]]) { solid(x - 1.1, 0, z - 0.35, x + 1.1, 1.0, z + 0.35, 'concrete', 0xa09d94, 'concrete'); cover(x, z - 0.9, 0); cover(x, z + 0.9, 1); }
   for (const [x, z] of [[-9, -18], [12, -36], [-2, -88], [11, -110]]) { solid(x - 0.7, 0, z - 0.7, x + 0.7, 1.4, z + 0.7, 'crate', 0xffffff, 'wood'); cover(x, z - 1.3, 0); }
   // v7: more cover between the hoist house and the yard (the player and the yard squads both use it) + the spots
   // the door squad runs to (coverHH, tier 0 only) when it storms the hoist house after the ride up
   CV.coverHH = [];
-  const bags = (x, z, len, rows, alongZ) => {
-    const n = Math.round(len / 0.5), g0 = (alongZ ? gLo(x - 0.3, z - len / 2, x + 0.3, z + len / 2) : gLo(x - len / 2, z - 0.3, x + len / 2, z + 0.3)) - 0.06;
-    for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) {
-      const u = -len / 2 + (i + 0.5 + (r % 2) * 0.25) * (len / n); if (Math.abs(u) > len / 2) continue;
-      B.capsule(alongZ ? x : x + u, g0 + 0.13 + r * 0.24, alongZ ? z + u : z, 0.13, 0.36, 'cloth', 0xa39a78, Math.PI / 2, alongZ ? 0 : Math.PI / 2, 0, 1.15, 1.0);
-    }
-    B.box(alongZ ? x - 0.2 : x - len / 2, g0 + rows * 0.24 + 0.02, alongZ ? z - len / 2 : z - 0.2, alongZ ? x + 0.2 : x + len / 2, g0 + rows * 0.24 + 0.08, alongZ ? z + len / 2 : z + 0.2, 'snow', 0xffffff);
-    CV.cols.push(alongZ ? [x - 0.3, g0 - 0.06, z - len / 2, x + 0.3, g0 + rows * 0.24 + 0.05, z + len / 2, 'soft'] : [x - len / 2, g0 - 0.06, z - 0.3, x + len / 2, g0 + rows * 0.24 + 0.05, z + 0.3, 'soft']);
-  };
+  const bags=coverWorks(g,CV.cols,gLo);
   bags(-4.6, -11.6, 2.8, 4, false); cover(-4.6, -12.5, 0, CV.coverHH); cover(-4.6, -10.6, 1);
   solid(4.1, 0, -13.2, 5.5, 1.4, -11.8, 'crate', 0xffffff, 'wood'); solid(4.4, 1.4 + gLo(4.1, -13.2, 5.5, -11.8), -13.0, 5.3, 2.2 + gLo(4.1, -13.2, 5.5, -11.8), -12.1, 'crate', 0xffffff, 'wood'); B.boxC(4.8, gLo(4.1, -13.2, 5.5, -11.8) + 2.25, -12.55, 0.85, 0.08, 0.85, 'snow', 0xffffff);
   cover(4.8, -13.9, 0, CV.coverHH); cover(4.8, -11.1, 1);
@@ -513,7 +503,9 @@ function buildSurface() {
   const lampOff = new THREE.MeshStandardMaterial({ color: 0xd8d2c0, emissive: 0xffd9a0, emissiveIntensity: 0.25, roughness: 0.4 });
   CV.resetPanes=dressHall(g,lampOff);
   B.build({ ...M, ...dressDepot(B, g, tm, gLo, gS), glass: SGLASS(), lampOff }, g);
-  forestLight(tm,mt,CV.cols,W.sunDir,{size:640,x:0,z:-78,span:336});
+  buildings.push(...oreYard(g,CV.cols,gLo));
+  flue(g,33.281,32.93,-38.532,W.sunDir);
+  forestLight(tm,mt,CV.cols,W.sunDir,{size:640,x:0,z:-78,span:336,buildings});
   // the main shaft under the hoist house: lagged rock walls, timber sets every 2.5 m, guides, pipes, lamps, two
   // level stations and the bottom landing (the cage really travels up it, from CV.cageY0 to the floor)
   const sh = new THREE.Group(), sb = new Builder(), RK = 0x5c544c, TB = 0x5a4632, Y0 = CV.cageY0 = -64, YB = -72;

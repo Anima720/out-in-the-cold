@@ -12,12 +12,12 @@ let enamel;
 // An atlas keeps all the chipped safety boards, freight numbers and striped jambs in one batch.
 function plates() {
   if (enamel) return enamel;
-  const map = canvasTex(1024, 768, (c, w, h, rng) => {
-    for (let i = 0; i < 12; i++) {
+  const map = canvasTex(1024, 1024, (c, w, h, rng) => {
+    for (let i = 0; i < 16; i++) {
       c.save();
       c.translate(i % 2 * 512, Math.floor(i / 2) * 128);
       c.beginPath(); c.rect(0, 0, 512, 128); c.clip();
-      const color = ['#ebad39','#12534c','#204666','#983e23','#345858','#954629','#33576b','#785235'][i] || '#3b3029';
+      const color = ['#ebad39','#12534c','#204666','#983e23','#345858','#954629','#33576b','#785235'][i] || (i<12?'#3b3029':['#974530','#1e4547','#854129','#2c3f4a'][i-12]);
       c.fillStyle = color; c.fillRect(0, 0, 512, 128);
       const text = (word, x, y, px, width) => {
         c.font = 'bold ' + px + 'px Arial,sans-serif';
@@ -43,9 +43,11 @@ function plates() {
         } else if (i < 8) {
           text('СКЛАД', 175, 67, 72, 251); c.fillRect(323, 23, 3, 82);
           text('0' + (i - 3), 408, 66, 92, 127);
-        } else {
+        } else if(i<12) {
           text('07–' + [213, 196, 245, 228][i - 8], 188, 68, 83, 285);
           text('2,5 т', 414, 68, 55, 103);
+        } else {
+          text(['ДРОБЛЕНИЕ  07','КОТЕЛЬНАЯ','ВЫСОКОЕ НАПРЯЖЕНИЕ','ЭСТАКАДА  2'][i-12],256,67,77,453);
         }
       }
       const shade = c.createLinearGradient(0, 0, 0, 128);
@@ -71,7 +73,7 @@ function plate(b, id, x, y, z, w, h, yaw = 0, roll = 0) {
   const geo = new THREE.PlaneGeometry(w,h), uv = geo.attributes.uv;
   for (let i = 0; i < uv.count; i++) {
     const u = (id % 2 * 512 + 4 + uv.getX(i) * 504) / 1024;
-    const v = 1 - (Math.floor(id / 2) * 128 + 124 - uv.getY(i) * 120) / 768;
+    const v = 1 - (Math.floor(id / 2) * 128 + 124 - uv.getY(i) * 120) / 1024;
     uv.setXY(i,u,v);
   }
   b.add(geo, 'enamel', 0xffffff, mat4(x,y,z,0,yaw,roll), 0);
@@ -281,6 +283,14 @@ function shipping(b, ground) {
 export function dressDepot(b, g, terrain, ground, height) {
   terrain.material = yardSnow(terrain.material);
   hoist(b); turnout(b,height); shipping(b,ground);
+  plate(b,12,-23.665,5.57,-13.09,5.081,1.243,H);
+  plate(b,13,31.27,8.123,-27.035,4.256,.889);
+  block(b,31.27,8.123,-27.12,4.411,.972,.154,'steel',iron);
+  plate(b,15,-25.128,9.348,-46.456,1.918,.472);
+  for(const [x,z,w,d] of sheds){
+    const y=ground(x-w/2,z-d/2,x+w/2,z+d/2);
+    plate(b,14,x-.503*w+1.04,y+1.665,z+d*.5+.28,.501,.112);
+  }
   const vents = sheds.map((_,i) => warehouse(b,ground,i));
   vents.push([-10.9,ground(-16,-133.2,-8,-128.2)+5.41,-131.1]);
   air(g,vents,false);
