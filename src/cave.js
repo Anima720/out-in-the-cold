@@ -17,6 +17,7 @@ import { setIndoor, indoorScene, IN } from './indoor.js';
 import { coverWorks } from './yard-cover.js';
 import { sheds } from './depot-ground.js';
 import { flue } from './flue.js';
+import { depotLamps } from './warehouse.js';
 import { oreYard } from './ore-yard.js';
 import { forestLight } from './snow-horizon.js';
 import { treeMeshes } from './trees.js';
@@ -833,7 +834,8 @@ G.startCave = (k, cont) => {
       [addBox(-1.92, 0, 7.78, 1.92, 0, 7.98, 'metal'), 0, 2.78], [addBox(-1.92, 0, 4.4, 1.92, 0, 4.6, 'metal'), 0, 2.78], [addBox(-1.92, 0, 4.4, 1.92, 0, 8.0, 'metal'), 2.72, 2.95]];
     CV.gateBox = CV.cageBoxes[4][0];
     lights([[0, F + 2.45, 6.8, 0xffd9a0, 6.5, 11], [-4, 5.9, -.5, 0xffb469, 37, 10], [5, 5.9, 3.5, 0x92dfff, 29, 9]]);
-    G.hoist={lights:[...CV.lights,CV.supplyLamp],daylight:daylightSurvey};
+    G.hoist={lights:[...CV.lights,CV.supplyLamp],daylight:daylightSurvey,
+      yard:depotLamps(CV.lights,gLo,()=>rideLights(CV.lights,0))};
     setCageY(Y0, 0); CV.gateK = 0; CV.cageObj.setGate(0);
     resetPlayer(new THREE.Vector3(0.35, F, 7.05), 0.08);
     placeMate(t, -1.05, 5.3, F); placeMate(g, 1.15, 6.55, F);
@@ -923,6 +925,7 @@ function updateMine(dt) {
 
 function updateSurface(dt) {
   CV.forest.userData.refresh(G.camera.position.x,G.camera.position.z);
+  if(CV.cageY>=0)G.hoist?.yard(P.pos);
   const C = D.cv; if (!C) return;
   C.t += dt;
   { const inside = inHH(P.pos.x, P.pos.z, -0.4) || P.pos.y < -2; // no falling snow under the hoist house roof or down the shaft

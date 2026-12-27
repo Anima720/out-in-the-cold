@@ -1,6 +1,6 @@
 // Details on the original concrete sheds. Each additional draw uses the
 // same material as the large processing buildings, including the frost.
-import { mulberry32 } from './core.js';
+import { mulberry32,smooth } from './core.js';
 import { Fabrication,ice,glazing,sheet,lantern,cast } from './mill-skin.js';
 import { sheds } from './depot-ground.js';
 
@@ -42,6 +42,12 @@ function shutter(b,x,y,z,d,side,paint){
     panel(.116,3.332,s*1.298,.179,.327,.144,iron);
     panel(.177,3.336,s*1.298,.13,.213,.107,brass);
   }
+  // Shielded loading lamp. Project the diffuser past the number board.
+  panel(.298,3.808,0,.692,.092,1.706,iron);
+  panel(.297,3.881,0,.703,.064,1.711,snow,ice);
+  panel(.469,3.709,0,.261,.118,1.49,coal);
+  panel(.469,3.642,0,.208,.048,1.386,0xd3eaff,lantern);
+  for(const s of signs)panel(.283,3.719,s*.756,.534,.141,.055,oxide);
   panel(.173,1.167,0,.126,.066,.59,coal);
   panel(.255,1.157,0,.083,.127,.117,brass);
   panel(.091,.137,0,.105,.217,span,iron);
@@ -178,4 +184,46 @@ export function storageSheds(group,mat,ground){
     }
     b.finish(group,'warehouse 0'+(index+1),mat);
   }
+}
+
+// Once the winding hall has dropped out of range, its pair of work
+// lights can serve the sidings. Cut the power before moving a source.
+// This keeps the shadow, depth and colour passes on the same light count.
+export function depotLamps(bank,ground,restore){
+  const sites=sheds.map(([x,z,w,d])=>{
+    const y=ground(x-w/2,z-d/2,x+w/2,z+d/2),s=-Math.sign(x);
+    return [
+      [x-.2*w,y+2.251,z+d*.5+.418,0xffb464,9.8,4.83],
+      [x+s*(w*.5+.815),y+3.385,z,0xbadfff,15.4,6.34]
+    ];
+  });
+  // Less than half the minimum separation of equivalent sockets.
+  // The changeover is dark even on a diagonal between warehouses 3 and 4.
+  const range=13.4;
+  let outside=false;
+  return (p)=>{
+    if(p.z>=-11.3){
+      if(outside)restore();
+      outside=false;return;
+    }
+    outside=true;
+    if(p.z>-17.5){
+      restore();
+      const fade=smooth((p.z+17.5)/6.2);
+      bank[1].intensity*=fade;bank[2].intensity*=fade;return;
+    }
+    for(let i=0;i<2;i++){
+      let nearest=null,r2=range*range;
+      for(const pair of sites){
+        const a=pair[i],d=(p.x-a[0])**2+(p.z-a[2])**2;
+        if(d<r2){nearest=a;r2=d;}
+      }
+      const light=bank[i+1];
+      if(!nearest){light.intensity=0;continue;}
+      light.position.set(nearest[0],nearest[1],nearest[2]);
+      light.color.setHex(nearest[3]);
+      light.distance=nearest[5];
+      light.intensity=nearest[4]*smooth((range-Math.sqrt(r2))/4.7)*smooth((-p.z-17.5)/4.6);
+    }
+  };
 }

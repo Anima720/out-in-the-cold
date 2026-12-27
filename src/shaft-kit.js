@@ -217,9 +217,10 @@ const point=new T.Vector3(),dir=new T.Vector3(),radiance=new T.Color();
 // A travelling rack lamp and two successive levels illuminate the gun in
 // the same colour, direction and phase as the soldier opposite the player.
 export function lightArmsAtHoist(w,receiver,inverse,bank) {
-  if(!bank||receiver.z< -6.6||receiver.z>9.7||Math.abs(receiver.x)>8.1)return;
-  const below=1-ramp(receiver.y,-3.35,.46);
-  const shelter=1-ramp(-receiver.z,5.3,6.54);
+  const yard=receiver.z< -17;
+  if(!bank||(!yard&&(receiver.z< -6.6||receiver.z>9.7||Math.abs(receiver.x)>8.1)))return;
+  const below=yard?0:1-ramp(receiver.y,-3.35,.46);
+  const shelter=yard?1:1-ramp(-receiver.z,5.3,6.54);
   let energy=0;
   radiance.setRGB(0,0,0);dir.set(0,.003,0);
   for(let i=0;i<bank.length;i++){
