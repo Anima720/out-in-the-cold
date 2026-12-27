@@ -15,7 +15,7 @@ const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const cover = fs.readFileSync('assets/art/threshold.webp').toString('base64');
 const lobby = fs.readFileSync('src/lobby.css', 'utf8').replace('/*COVER*/', () => cover)
   + '\n' + fs.readFileSync('src/reel.css','utf8') + '\n' + fs.readFileSync('src/north.css','utf8')
-  + '\n' + fs.readFileSync('src/survival.css','utf8') + '\n' + fs.readFileSync('src/cold-road.css','utf8')+'\n'+fs.readFileSync('src/front.css','utf8')+'\n'+fs.readFileSync('src/opening.css','utf8');
+  + '\n' + fs.readFileSync('src/survival.css','utf8') + '\n' + fs.readFileSync('src/cold-road.css','utf8')+'\n'+fs.readFileSync('src/front.css','utf8')+'\n'+fs.readFileSync('src/opening.css','utf8')+'\n'+fs.readFileSync('src/photo.css','utf8');
 const fieldPhotos=Object.fromEntries(['extraction','pit','ridge','shore','river','iron'].map(id=>
   [id,fs.readFileSync('assets/art/front/'+id+'.webp').toString('base64')]));
 // The album is only shown when the project has actual team photographs.

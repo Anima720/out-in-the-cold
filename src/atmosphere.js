@@ -253,7 +253,7 @@ export function airShader(rt) {
         // Read depth for the affected annulus; foreground cover remains still.
         if(refraction>0.){
           vec2 slope=vec2(projectionInv[0][0],projectionInv[1][1]);
-          vec2 delta=((vUv*2.-1.)*slope*(-pressure.z)-pressure.xy)/pressure.w;
+          vec2 delta=(((vUv*2.-1.)*slope+projectionInv[3].xy)*(-pressure.z)-pressure.xy)/pressure.w;
           float d2=dot(delta,delta);
           if(d2>.37&&d2<1.78){
             float z=texelFetch(zBuf,ivec2(gl_FragCoord.xy),0).x;

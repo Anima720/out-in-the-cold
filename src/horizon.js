@@ -115,7 +115,7 @@ const search = `
       gl_FragColor=vec4(0.,min(depth,80.),0.,0.); return;
     }
     vec2 pitch=2.*vec2(projectionInv[0][0],projectionInv[1][1])/scenePixels;
-    vec3 ray=vec3((vec2(p)+.5-scenePixels*.5)*pitch,-1.);
+    vec3 ray=vec3((vec2(p)+.5-scenePixels*.5)*pitch+projectionInv[3].xy,-1.);
     float pixel=pitch.y*depth;
     // Pick the nearer derivative on each side of a silhouette. Thin
     // branches with no continuous neighbours must not blacken the sky.

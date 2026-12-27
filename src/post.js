@@ -74,7 +74,8 @@ class ScenePass extends Pass {
   }
   render(r, writeBuffer) {
     const fx=G.fx, wave=fx.wave, u=this.resolve.uniforms, camera=G.camera;
-    worldFocus(u,camera,PP.vm.get(),thermalActive());
+    if(G.photo)u.aperture.value.set(0,0,0,0);
+    else worldFocus(u,camera,PP.vm.get(),thermalActive());
     u.dust.value = G.lvl === 1 && G.quality !== 'low' ? 1 : 0;
     if (u.dust.value && G.mineLamps) u.mineHeads.value = G.mineLamps.field;
     // Simulation moves the player after updateWorld. Use the camera being
@@ -113,7 +114,7 @@ class ScenePass extends Pass {
       q==='high'&&G.lvl!==1&&!thermalActive()?Math.min(1,.26+W.sun.intensity*.314):0);
     if(clouds.pending.length)for(const slot of fx.lights)clouds.illuminate(slot.l,camera);
     const gas=prime || fx.alpha.n || fx.add.n || clouds.pending.length;
-    const needDepth=!!(gas || u.dust.value || u.refraction.value || u.aperture.value.z>=.48 || this.ao.enabled || this.volume.enabled);
+    const needDepth=!!(G.photo || gas || u.dust.value || u.refraction.value || u.aperture.value.z>=.48 || this.ao.enabled || this.volume.enabled);
     const direct=!this.rt.samples && !needDepth;
     this.rt.resolveDepthBuffer=needDepth;
     const road=G.coldRoad;
@@ -149,7 +150,9 @@ class ScenePass extends Pass {
 class ViewmodelPass extends Pass {
   constructor(get) { super(); this.needsSwap = false; this.get = get; this.receive=.94; this.rigShadow=true; }
   render(r, writeBuffer, readBuffer) {
-    const v = this.get();
+    this.draw(r,readBuffer,this.get());
+  }
+  draw(r,readBuffer,v) {
     const contact=G.quality==='high'&&!thermalActive()?prefs.occlusion/100:0;
     setGear(PP.output.uniforms,readBuffer.depthTexture,v?.cam,readBuffer.height,contact);
     if (!v) return;

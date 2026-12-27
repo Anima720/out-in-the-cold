@@ -10,6 +10,7 @@ import { makeTextures } from './geom.js';
 import { gorge } from './physics.js';
 import { initWorld, updateWorld, QUALITY, onResize, W, createRenderer } from './world.js';
 import { makePBR, M } from "./mats.js";
+import { openCamera } from './photo.js';
 import { PP, initPost, applyPost, resizePost, renderPost } from './post.js';
 import { FX } from './fx.js';
 import { updateNades, NADES } from './grenade.js';
@@ -79,7 +80,7 @@ async function boot() {
   // test hooks
   window.__THREE = THREE; window.__M = M;
   if (params.profile) window.__profile = { PP, W, setQuality, applyRes };
-  window.__sim = (sec, step = 1 / 60) => { for (let t = 0; t < sec; t += step) { G.real += step; tick(step, false); } };
+  window.__sim = (sec, step = 1 / 60) => { if(G.photo)return;for (let t = 0; t < sec; t += step) { G.real += step; tick(step, false); } };
   // The scripted simulation entry has no physical mouse gesture.
   window.__begin = (k,step) => begin(k,step,true);
   window.__P = P; window.__input = input; window.__T = T; window.__gorge = gorge; window.__WP = WP; window.__NADES = NADES;
@@ -190,6 +191,7 @@ function tickOpening(dt,render){
   endFrame();
 }
 function leaveExtras(){
+  G.photo?.close(false);
   stopOpening();
   detachLamp();D.lamp=null;HUD.root.classList.remove('letterbox');
   stopSortie();
@@ -208,6 +210,19 @@ function goHome() {
   showTitle(Q.name, setQuality, begin);
 }
 
+function cameraAvailable(){
+  return G.state==='play'&&P.alive&&!G.photo&&!G.opening&&!G.wingFilm&&!G.sortie&&
+    !G.stillFrame&&!needsStage()&&!G.survival?.shopping&&!G.survival?.battery?.filming&&
+    !['victory','dead'].includes(G.survival?.phase)&&!input.lockFailed;
+}
+function photoMode(){
+  if(!cameraAvailable()||(G.paused&&!HUD.menu.classList.contains('pause')))return;
+  if(!G.paused)pause(true);
+  HUD.hideMenu();
+  const place=G.survival?'长夜守望':G.north?'留灯人':CHECKPOINT.get(D.ck)||'行动现场';
+  openCamera(place,()=>pause(true),applyRes);
+}
+
 let pausedAt=-Infinity;
 function pause(on,keysOnly=false) {
   clearInput();
@@ -217,12 +232,14 @@ function pause(on,keysOnly=false) {
     pausedAt=performance.now();releaseLock();
     const denied=input.lockFailed;
     const message=denied?'浏览器未锁定鼠标。请允许本页控制鼠标，然后点击重试。':'继续时锁定鼠标　·　Esc 暂停并释放';
+    const camera=cameraAvailable()?'<button class="btn" data-a="photo">战地摄影　P</button>':'';
     const keyboard=denied?'<button class="btn" data-a="keylook">仅用方向键转向</button>':'';
     HUD.showMenu('pause', `<div class="m-card pause-card"><div class="m-eyebrow">${D.ck===NORTH?'留灯人 · 十四号道岔':D.ck===SURVIVAL?'长夜守望 · 雷达站':CHECKPOINT.get(D.ck)}</div><div class="m-h">${denied?'鼠标未锁定':'行动暂停'}</div>
       <div class="lock-message" role="status">${message}</div>
-      <div class="m-actions"><button class="btn primary" data-a="resume">${denied?'重新锁定鼠标':'继续游戏'}</button>${keyboard}<button class="btn" data-a="restart">${D.ck===SURVIVAL?'重新挑战':'重试检查点'}</button><button class="btn" data-a="home">返回标题</button></div>
+      <div class="m-actions"><button class="btn primary" data-a="resume">${denied?'重新锁定鼠标':'继续游戏'}</button>${keyboard}${camera}<button class="btn" data-a="restart">${D.ck===SURVIVAL?'重新挑战':'重试检查点'}</button><button class="btn" data-a="home">返回标题</button></div>
       ${settings(Q.name)}</div>`, {
-      '[data-a=resume]': () => pause(false),
+      '[data-a=resume]': () => pause(false,input.keyLook),
+      '[data-a=photo]': photoMode,
       ...(denied?{'[data-a=keylook]':()=>pause(false,true)}:{}),
       '[data-a=restart]': () => begin(D.ck), '[data-a=home]': goHome,
     });
@@ -285,11 +302,14 @@ function begin(k,step,keysOnly=false) {
 }
 
 addEventListener('keydown', (e) => {
+  if(e.code==='KeyP'&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&cameraAvailable()){
+    e.preventDefault();photoMode();return;
+  }
   if (e.code !== 'Escape' || e.repeat) return;
   if (G.state === 'title') closePanel();
   else if (G.state === 'play') {
     if(!G.paused) pause(true);
-    else if(performance.now()-pausedAt>190&&!input.lockFailed) pause(false);
+    else if(performance.now()-pausedAt>190&&!input.lockFailed) pause(false,input.keyLook);
   }
 });
 document.addEventListener('visibilitychange', () => {
@@ -393,6 +413,11 @@ function frame(now) {
   const raw = Math.max(0, (now - last) / 1000);
   let rdt = Math.min(0.05, raw); last = now;
   try {
+    if(G.photo){
+      G.photo.frame();
+      window.__frames=(window.__frames||0)+1;
+      return;
+    }
     // Allow a single Space press to bypass the deck, even during its
     // first compilation. Never forward that input to the ground player.
     if (needsStage() && G.opening && !G.paused && !document.hidden && input.pressed.has('Space')){
