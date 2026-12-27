@@ -60,18 +60,27 @@ async def main():
             assert await ev("!__dn.h.alive && !!__dn.h.rag"), "downed death capture is not a corpse"
         if "melee" in PH:
             await ev("__begin(4)"); await ev("__sim(0.3)"); await ev("__hud(false)")
-            # enemy butt-stroke on the player, seen from the player's eyes
+            # Keep the old 1.70 m setup as a negative control. Step into
+            # arm's reach before sampling a real wind-up and strike.
             await ev("""(()=>{ __P.pos.set(-3,__G.groundFn(-3,40),40); __P.yaw=0; __P.pitch=0.02;
               const e=new window.__Raider(-3,38.3,{maxTier:0,wk:'ak'}); e.h.pos.y=__G.groundFn(-3,38.3); e.state='cover'; e.coverT=99; e.t=9; window.__me=e; e.h.firstPose=true; __sim(0.05); })()""")
+            assert await ev("!__me.mel && __me.h.meleeT<0"), "enemy lunged from rifle range"
+            await ev("""()=>{
+              window.__strikeBase=__ai.stats.melee.enemyHits;
+              const {x,z}=__me.h.pos;
+              __P.pos.set(x,__G.groundFn(x,z+.99),z+.99);__P.vel.setScalar(0);
+            }""")
             for i in range(40):
                 await ev("__sim(1/60)")
                 if await ev("__me.h.meleeT>=0.26"): break
             assert await ev("__me.h.meleeT>=0.26 && __me.h.meleeT<0.42"), "enemy melee wind-up was missed"
+            assert await ev("__me.mel?.tgt===__P && !__me.mel.hit && __ai.stats.melee.enemyHits===__strikeBase")
             await snap("ai_melee_windup.png")
             for i in range(20):
                 await ev("__sim(1/60)")
-                if await ev("__me.h.meleeT>=0.43"): break
+                if await ev("__me.h.meleeT>=0.43 && __me.mel?.hit"): break
             assert await ev("__me.h.meleeT>=0.43 && __me.h.meleeT<0.85"), "enemy melee strike was missed"
+            assert await ev("__me.mel?.tgt===__P && __me.mel.hit && __ai.stats.melee.enemyHits===__strikeBase+1")
             await snap("ai_melee_strike.png")
             await ev("__me.h.die(new __THREE.Vector3(0,0,-1),2,1); __sim(0.1)")
             # mate (Truck) melee on an enemy, third person from the side; then a knife stab by an enemy on Grinch
@@ -95,7 +104,8 @@ async def main():
             # single-sided visual sample; the live Raider must start and land its own stab.
             # Otherwise Grinch kills it at meleeT=.433, before the .44 strike sample.
             await ev("""(()=>{ window.__knifeMates=__G.mates.map(m=>[m,m.custom]); for(const [m] of __knifeMates){m.custom=()=>{};m.h.vel.set(0,0,0);}
-              const g=__G.mates[1]; const e=new window.__Raider(g.h.pos.x+1.3,g.h.pos.z,{maxTier:0,wk:'smg'}); e.h.pos.y=g.h.pos.y; e.state='cover'; e.coverT=99; e.t=9; e.h.firstPose=true; window.__mk2=e;
+              // Non-player targets have a tighter contact threshold.
+              const g=__G.mates[1]; const e=new window.__Raider(g.h.pos.x+.79,g.h.pos.z,{maxTier:0,wk:'smg'}); e.h.pos.y=g.h.pos.y; e.state='cover'; e.coverT=99; e.t=9; e.h.firstPose=true; window.__mk2=e;
               window.__knifeHits=__ai.stats.melee.enemyOnMate||0; window.__knifeStep=0;
               window.__knifeSample=()=>{const a=o=>({alive:o.h.alive,hp:o.h.hp,meleeT:o.h.meleeT,kind:o.h.meleeKind,mel:!!o.mel,hit:o.mel?.hit??false,
                 target:o.mel?.tgt===__P?'player':o.mel?.tgt?.name||(o.mel?.tgt?'enemy':null),targetAlive:o.mel?.tgt?.h?.alive??null,pos:o.h.pos.toArray()});
