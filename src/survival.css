@@ -372,8 +372,13 @@
   font:600 clamp(14px,2.05vh,27px)/1.3 "Microsoft YaHei",sans-serif; letter-spacing:.18em;
   --arrival:0;
 }
-.watch-dawn > :not(small) { display:block; opacity:var(--arrival); translate:0 calc((1 - var(--arrival)) * 12px); }
-.watch-dawn > div { font-size:.82em; color:#ffdfa6; }
+/* One composited title already includes the scrim. Leave the skip key fixed. */
+.watch-dawn section {
+  will-change:opacity,transform; opacity:var(--arrival); transform:translateY(calc((1 - var(--arrival)) * 12px));
+}
+#ui:has(.watch-warm) .watch-dawn section { visibility:visible; opacity:.006; }
+.watch-dawn section > * { display:block; }
+.watch-dawn section > div { font-size:.82em; color:#ffdfa6; }
 .watch-dawn i { display:inline-block; vertical-align:middle; width:2em; height:1px; background:currentColor; margin:0 .6em; }
 .watch-dawn b { font-size:3.1em; line-height:1.65; letter-spacing:.1em; }
 .watch-dawn span { font-weight:450; letter-spacing:.12em; }
@@ -408,8 +413,8 @@
 .watch-awards .locked span { color:#8298a9; }
 .watch-awards em { font:700 .73em system-ui; margin-left:.46em; background:#eab362; color:#172536; padding:.05em .24em; }
 .watch-awards span { margin-top:.28em; }
-.watch-dawn::before {
-  position:absolute; content:''; inset:-16vh -15vw; z-index:-1; opacity:var(--arrival);
+.watch-dawn section::before {
+  position:absolute; content:''; inset:-16vh -15vw; z-index:-1;
   background:radial-gradient(ellipse at 35% 50%,#16213298,transparent 65%);
 }
 @media(max-width:685px) {

@@ -92,7 +92,7 @@ export function prepareDawn(s){
   const el=document.createElement('div');
   el.className='watch-dawn';
   el.style.visibility='hidden';
-  el.innerHTML='<div>雪隼小队 <i></i> 雷达站</div><b>天　明</b><span>防线坚守至最后一波</span><small><kbd>空格</kbd> 结算</small>';
+  el.innerHTML='<section><div>雪隼小队 <i></i> 雷达站</div><b>天　明</b><span>防线坚守至最后一波</span></section><small><kbd>空格</kbd> 结算</small>';
   HUD.root.appendChild(el);s.titleCard=el;
 }
 export function standDown(s){
