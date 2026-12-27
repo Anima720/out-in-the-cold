@@ -153,6 +153,7 @@ export class BatteryView {
     const {sun,naval,dir}=key;
     const low=this.quality==='low';
     sun.shadow.needsUpdate=sun.castShadow;
+    key.reflect?.(r,camera,sun,this.quality,t);
     r.setRenderTarget(target);r.clear();
     renderSunScene(r,scene,camera,sun);
     // The naval establishing shot spans 240 m. Scale only contact

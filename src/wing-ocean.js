@@ -59,6 +59,9 @@ varying vec3 wp;
 varying vec3 slope;
 #ifdef GUNLINE
   uniform vec4 pressure[3];
+  uniform int mirrorMode;
+  uniform sampler2D mirrorImage;
+  uniform mat4 mirrorVP;
 #endif
 float trail(vec2 p,float size,float noise){
   p/=size;
@@ -90,6 +93,18 @@ void main(){
   c+=hit*smoothstep(.043,.154,refl.y)*(1.-smoothstep(100.,153.,abs(rays.y)))*
      mix(vec3(.013,.081,.131),vec3(.284,.126,.037),pools)*(.47+w.y);
   #ifdef GUNLINE
+    if(mirrorMode==1){
+      vec4 image=mirrorVP*vec4(wp.x,-16.,wp.z,1.);
+      vec2 loc=image.xy/max(.001,image.w)*.5+.5;
+      vec2 bend=(mat3(viewMatrix)*vec3(norm.x,0.,norm.z)).xy;
+      // Fragment the waterline horizontally. Long vertical glints follow
+      // the swell; the broad lobe remains stable on distant wave crests.
+      loc+=bend*vec2(.105,.474)+vec2(wr.x*.036,wr.y*.192);
+      vec2 border=min(loc,1.-loc);
+      float bounds=smoothstep(.005,.063,min(border.x,border.y));
+      vec3 reflected=textureLod(mirrorImage,loc,1.17+length(wr)*4.65).rgb;
+      c=mix(c,reflected*vec3(.81,.894,.962),(.217+.511*fresnel)*bounds);
+    }
     // Use the ignition positions, not the recoiling barrels. The flash
     // travels with the reflection vector. Pressure reaches the surface
     // later and kicks a thin, broken scarf of spray off the swells.

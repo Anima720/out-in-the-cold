@@ -217,6 +217,29 @@ function battery(kit,root,b){
     [steel,grey,grey,grey,steel,grey,grey,grey],steel);
   casing(shell,0,2.77,1.43,6.96,6.82,.17,1.31,edge,grey);
   for(const s of LR){
+    // Flush service panel and steps on the inclined outer armour.
+    const face=(y,z,d=.034)=>[s*(7.54-(y+2.25)*.12948+d),y,z];
+    const side=[0,0,.12876*s];
+    shell.box(face(.167,-.924,.027),[.082,2.263,1.66],slate,'coat',side);
+    shell.box(face(.167,-.924,.094),[.123,2.117,1.531],grey,'coat',side);
+    for(const y of [-.753,.146,1.037]){
+      shell.box(face(y,-1.711,.161),[.083,.117,.441],steel,'metal',side);
+      line(shell,face(y-.151,-1.713,.205),face(y+.151,-1.713,.205),.068,edge);
+    }
+    for(let i=0;i<4;i++)
+      shell.box(face(.496+i*.132,-.857,.171),[.117,.073,1.083],steel,'coat',side);
+    shell.ring(face(-.217,-.39,.227),[s,0,0],.185,.038,pale,'metal',12);
+    shell.tube(face(-.217,-.39,.093),face(-.217,-.39,.239),.062,steel,'metal',8);
+    for(const y of [-1.82,2.379]){
+      for(let j=0;j<10;j++){
+        const z=-3.21+j*.861;
+        shell.tube(face(y,z),face(y,z,.107),.069,j%3?steel:edge,'metal',6);
+      }
+    }
+    // A short armoured drip shield with an amber inspection slit.
+    shell.box(face(1.761,-.95,.067),[.22,.319,1.084],slate,'coat',side);
+    shell.box(face(1.792,-.95,.182),[.085,.109,.79],0xffb462,'lit',side);
+    shell.box(face(1.987,-.95,.219),[.62,.134,1.267],edge,'coat',side);
     const x=s*6.9;
     // Rangefinder end boxes, armoured shutters and recessed glass.
     casing(shell,x,.17,3.61,1.61,1.32,1.95,.36,grey,steel,.17);
@@ -280,6 +303,18 @@ function battery(kit,root,b){
       const a=i*TAU/24,x=Math.sin(a),u=Math.cos(a);
       line(b,[x*6.81,deck,z+u*6.81],[x*6.81,deck+h-.35,z+u*6.81],.058,slate);
       mast(b,x*7.16,z+u*7.16,deck+.07,.24,.106,steel,.106,6);
+    }
+    // Broken safety circle follows the sheer of the deck. Paint only
+    // the exposed sectors, keeping the maintenance access lane open.
+    for(let i=0;i<56;i++){
+      const a=i*TAU/56;
+      if(Math.abs(Math.sin(a))<.52)continue;
+      const point=(r,t)=>{
+        const q=z+Math.cos(t)*r;
+        return [Math.sin(t)*r,top(q)+.034,q];
+      };
+      b.quad(point(8.28,a),point(8.28,a+.078),point(8.44,a+.078),point(8.44,a),
+        i%4?0xc8a363:0x8c806a,'coat',Y);
     }
     if(name==='B'){
       mast(b,0,z,deck+2.43,.24,6.94,slate,6.94,40);

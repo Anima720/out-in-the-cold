@@ -36,12 +36,17 @@ def check():
               scene.traverse(o=>{if(o.isMesh&&o.castShadow)cast.push(o)});
               window.keyView={casts:cast.length,shadow:key.castShadow};
               const ocean=scene.getObjectByName('swell and bow wake');
+              window.mirror=ocean?[
+                ocean.material.uniforms.mirrorMode.value,
+                ocean.material.uniforms.mirrorImage.value?.uuid||null,
+                ocean.material.uniforms.mirrorImage.value?.image?.height||0
+              ]:null;
               window.overSea=ocean?ocean.material.uniforms.pressure.value.map(o=>o.w):null;
             }
             const u=scene.children?.[0]?.material?.uniforms;
             if(u?.outputPixels&&u.feed){
               const ids=[u.feed.value,u.zBuf.value,u.contact.value].map(t=>t?.uuid||null);
-              views.push({...keyView,ids,sea:overSea,focus:u.aperture.value.toArray(),
+              views.push({...keyView,ids,sea:overSea,mirror, focus:u.aperture.value.toArray(),
                 res:u.scenePixels.value.toArray(),light:u.flash.value,ring:u.shock.value.toArray(),
                 ao:u.shade.value,bounce:u.bounce.value,rect:u.outputPixels.value.toArray()});
             }
@@ -69,7 +74,10 @@ def check():
         assert shot['light']>.24 and close['light']>.24 and after['light']==0
         assert close['ring'][2]>0 and not field['ring'][2]
         assert shot['sea'][0]>shot['sea'][1]>0>shot['sea'][2]
-        assert not close['sea']
+        assert not close['sea'] and close['mirror'] is None
+        assert [v['mirror'][0] for v in (over,shot,after)]==[1,2,1]
+        last=shot['mirror'][1]
+        assert last and over['mirror']==after['mirror']==[1,last,360]
         assert ev("__G.renderer.info.programs.length===linkCount")
         print('PASS field and ship, common target, shadowed geometry, focus pulls, three independent wavefronts and prewarm',flush=True)
         ev("__input.down.delete('KeyZ');__input.rmb=true")
@@ -89,9 +97,16 @@ def check():
             assert pg.evaluate('ids=>ids.every(k=>!k||cleaned.has(k))',ids),ev('[...cleaned]')
             if level=='low':assert current['focus'][2]==current['ring'][2]==0
             ids=current['ids']
+            sea=peek('naval',1.36)
+            mode,ref,h=sea['mirror']
+            assert h=={'medium':216,'low':0,'high':360}[level],sea
+            assert mode==(0 if level=='low' else 2) and bool(ref)==(level!='low')
+            if last:assert pg.evaluate('id=>cleaned.has(id)',last)
+            last=ref
         ev("__begin(4)")
         frame(pg,4)
         assert ev("!__G.survival&&!document.querySelector('.battery-film')")
-        assert pg.evaluate('ids=>ids.every(k=>cleaned.has(k))',ids)
+        assert pg.evaluate('ids=>ids.every(k=>cleaned.has(k))',ids+[last])
+        print('PASS waterline and deck reflection cuts, mip buffer lifetime and low preset fallback',flush=True)
         print('PASS ADS suppression, resize during salvo, three presets, disposal and return to campaign',flush=True)
 if __name__=='__main__':check()

@@ -8,6 +8,7 @@ import { plumeMap } from './plume.js';
 import { billboards } from './wing-fx.js';
 import { howitzers } from './watch-howitzers.js';
 import { BatteryView,keyLight } from './battery-optics.js';
+import { navalFinish } from './naval-finish.js';
 import { battleship } from './watch-battleship.js';
 
 const {sin,cos,exp,max,sqrt}=Math;
@@ -44,7 +45,7 @@ function offshore(kit,scene,camera){
     ship.updateMatrixWorld(true);
     return rig.pose(t);
   }
-  return {pose,pressure,dispose:rig.dispose};
+  return {pose,pressure,reflect:navalFinish(kit,scene,ship),dispose:rig.dispose};
 }
 
 // Lock the cloud origin at ignition. Later recoil and roll move the gun
@@ -177,6 +178,7 @@ export function batteryFilm(kind,spec,shared){
   const rig=naval?offshore(kit,scene,camera):howitzers(kit,scene,camera);
   const pose=discharge(kit,scene,camera,rig,spec);
   const keySun=keyLight(scene,kit,naval);
+  keySun.reflect=rig.reflect;
   const view=shared.view??=new BatteryView(G.renderer);
   const label=document.createElement('div');
   label.className='battery-film';label.dataset.kind=kind;
