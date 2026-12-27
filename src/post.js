@@ -9,6 +9,7 @@ import { setGear } from './optic-contact.js';
 import { HorizonAO } from './horizon.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { smokeShadows } from './soot-shadow.js';
 import { thermalActive, renderThermal } from './sortie-sensor.js';
 import { IN } from './indoor.js';
 import { G } from './core.js';
@@ -106,7 +107,12 @@ class ScenePass extends Pass {
     // Three clears colour and depth for a solid scene background. Only copy
     // multisample depth when a subsequent pass actually consumes it.
     const prime=this.primeGas;this.primeGas=false;
-    const gas=prime || fx.alpha.n || fx.add.n;
+    const clouds=fx.clouds,q=G.renderQuality||G.quality;
+    clouds.collect((G.sunI??1.3)/1.95,W.sunDir);
+    smokeShadows(u,clouds,camera,
+      q==='high'&&G.lvl!==1&&!thermalActive()?Math.min(1,.26+W.sun.intensity*.314):0);
+    if(clouds.pending.length)for(const slot of fx.lights)clouds.illuminate(slot.l,camera);
+    const gas=prime || fx.alpha.n || fx.add.n || clouds.pending.length;
     const needDepth=!!(gas || u.dust.value || u.refraction.value || u.aperture.value.z>=.48 || this.ao.enabled || this.volume.enabled);
     const direct=!this.rt.samples && !needDepth;
     this.rt.resolveDepthBuffer=needDepth;
@@ -122,6 +128,7 @@ class ScenePass extends Pass {
       thermalActive()?0:prefs.occlusion/100,G.scene,G.lvl);
     r.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.fsq.render(r);
     if(gas) {
+      clouds.render(r,camera,this.rt,this.width,this.height,q,prime);
       fx.alpha.mesh.material.uniforms.sceneDepth.value=this.rt.depthTexture;
       fx.add.mesh.material.uniforms.sceneDepth.value=this.rt.depthTexture;
       if(prime){
@@ -131,7 +138,7 @@ class ScenePass extends Pass {
         const ac=a.instanceCount,bc=b.instanceCount;
         a.instanceCount=ac||1;b.instanceCount=bc||1;
         try{r.render(fx.vapor,camera);}
-        finally{a.instanceCount=ac;b.instanceCount=bc;}
+        finally{a.instanceCount=ac;b.instanceCount=bc;clouds.resolve.visible=false;}
       }else r.render(fx.vapor,camera);
     }
   }

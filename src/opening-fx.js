@@ -1,4 +1,5 @@
 import { THREE as T, mulberry32, G } from './core.js';
+import { Combustion,resolveFlame } from './combustion.js';
 import { HorizonAO,resolveAO } from './horizon.js';
 import { prefs } from './preferences.js';
 import { lensGLSL, focusUniforms, openingFocus } from './focus.js';
@@ -119,12 +120,13 @@ export function blizzard(scene,stacks){
 // One linear HDR target for both sets. Resolve the lens, highlights and
 // print grain just once, without changing the gameplay post chain.
 export function lens(renderer){
+  const gas=new Combustion();
   const size=renderer.getDrawingBufferSize(new T.Vector2());
   const target=new T.WebGLRenderTarget(size.x,size.y,{type:T.HalfFloatType});
   target.depthTexture=new T.DepthTexture(size.x,size.y);
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
   const u={
-    ...focusUniforms(),zBuf:{value:target.depthTexture},depthFit:{value:new T.Vector2()},
+    volume:gas.u.volume,hasGas:{value:false},...focusUniforms(),zBuf:{value:target.depthTexture},depthFit:{value:new T.Vector2()},
     source:{value:target.texture},pixel:{value:new T.Vector2()},time:{value:0},fade:{value:0},
     scenePixels:{value:size},projectionInv:{value:new T.Matrix4()},
     reflected:{value:null},bounce:{value:false},
@@ -142,6 +144,8 @@ export function lens(renderer){
       uniform highp sampler2D zBuf;
       uniform vec2 depthFit;
       ${lensGLSL}
+      ${resolveFlame}
+      uniform bool hasGas;
       ${resolveAO}
       uniform float occlusion,worldScale;
       void main(){
@@ -169,6 +173,10 @@ export function lens(renderer){
           float ao=min(.74,light.x*ambient*occlusion);
           rgb=rgb*(1.-ao*vec3(1.,.975,.918))+diffuseReturn(rgb,light,ambient*occlusion);
         }
+        if(hasGas){
+          vec4 vapour=gasAt(zBuf,viewport,depthFit,uv);
+          rgb=rgb*(1.-vapour.a)+vapour.rgb;
+        }
         rgb+=glow*.052;
         rgb*=mix(vec3(.86,.965,1.09),vec3(1.04,1.,.957),smoothstep(.03,.87,rgb.g));
         rgb*=1.12-.86*dot(p,p);
@@ -181,7 +189,7 @@ export function lens(renderer){
   }));
   plane.frustumCulled=false;
   scene.add(plane);
-  return {target,layer:{scene,camera,target:null},size,
+  return {target,gas,layer:{scene,camera,target:null},size,
     resize(){
       renderer.getDrawingBufferSize(size);
       target.setSize(size.x,size.y);
@@ -198,10 +206,12 @@ export function lens(renderer){
       const scale=u.worldScale.value=t<6.6?.425:1;
       const inv=u.projectionInv.value.copy(view.projectionMatrixInverse).elements;
       inv[11]/=scale;inv[15]/=scale;
+      gas.u.keyDir.value.copy(key);
+      u.hasGas.value=gas.render(renderer,view,target,size.x,size.y,quality);
       relief.render(renderer,view,key,t<9.24?1:0,prefs.occlusion*.009,set);
       u.time.value=t;u.fade.value=fade;
       renderer.setRenderTarget(null);renderer.clear();renderer.render(scene,camera);
     },
-    dispose(){relief.dispose();plane.geometry.dispose();plane.material.dispose();target.dispose();}
+    dispose(){gas.dispose();relief.dispose();plane.geometry.dispose();plane.material.dispose();target.dispose();}
   };
 }

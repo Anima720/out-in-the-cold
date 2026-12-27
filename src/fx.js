@@ -3,6 +3,7 @@ import { groundY } from './physics.js';
 import { initBlood, updateBlood, clearBlood, BLOOD } from './blood.js';
 import { Streaks } from './streaks.js';
 import { plumeMap } from './plume.js';
+import { BattleClouds } from './combustion.js';
 import { firelight } from './firelight.js';
 import { snowTraces } from './snow-traces.js';
 import { indoorAt } from './indoor.js';
@@ -263,7 +264,8 @@ export function initFX() {
   FX.tracers=FX.streaks.rounds;
   FX.wave={p:new THREE.Vector3(),age:1,size:0,wind:0};
   FX.vapor=new THREE.Scene();
-  FX.vapor.add(FX.add.mesh, FX.alpha.mesh);
+  FX.clouds=new BattleClouds();
+  FX.vapor.add(FX.add.mesh, FX.alpha.mesh,FX.clouds.resolve);
   G.scene.add(FX.tracerMesh);
   // Permanent marks share one material and a rolling instance buffer.
   const dg = new THREE.PlaneGeometry(1, 1);
@@ -314,7 +316,7 @@ function priority(pos,intensity){
   return intensity/(4+pos.distanceToSquared(G.camera.position));
 }
 
-FX.flash = (pos, color = 0xffb060, I = 30, dist = 16, dur = 0.06, wind = 0) => {
+FX.flash = (pos, color = 0xffb060, I = 30, dist = 16, dur = 0.06, wind = 0, burst = 0) => {
   const sun=G.sunI??0, exposure=clamp(1.2-(sun/1.9)*.8,.45,1);
   const strength=I*exposure;
   // A volley of distant rifles must not evict a nearby explosion.
@@ -326,6 +328,7 @@ FX.flash = (pos, color = 0xffb060, I = 30, dist = 16, dur = 0.06, wind = 0) => {
   }
   if(!best) return;
   best.l.position.copy(pos); best.l.color.set(color); best.l.distance=dist;
+  best.burst=burst;best.baseY=pos.y;
   best.t=0; best.max=dur; best.wind=wind; best.I=best.l.intensity=strength;
 };
 
@@ -506,7 +509,9 @@ function frozenEjecta(x,y,z,size,k){
 FX.explosion = (pos,size=1,o={}) => {
   const close=G.camera.position.distanceToSquared(pos)<9*size*size;
   const k=detail(pos)*(close ? .67 : 1),wind=o.wind??.28;
-  FX.flash(pos,0xff9a40,120*size,30*size,.25,wind);
+  const volume=size>=.41&&G.renderQuality!=='low'&&!!FX.clouds;
+  if(volume)FX.clouds.ignite(pos,size,wind);
+  FX.flash(pos,0xff9a40,120*size,30*size,volume?.672:.25,wind,volume?size:0);
   const shock=FX.wave;
   if(shock.age>.18 || priority(pos,size)>priority(shock.p,shock.size*(1-shock.age/.2))) {
     shock.p.copy(pos); shock.age=0; shock.size=size; shock.wind=wind;
@@ -522,7 +527,7 @@ FX.explosion = (pos,size=1,o={}) => {
     const dx=Math.cos(a)*r,dz=Math.sin(a)*r,dy=rr(1.23,8.6)*size;
     const life=rr(.38,.77),width=rr(.57,1.17)*size;
     FX.add.spawn(x,y,z,dx,dy,dz,{
-      life,size:width,grow:rr(1.76,2.37),heat:rr(.96,1.76),c:[1,rr(.19,.34),.046],alpha:.69,
+      life,size:width,grow:rr(1.76,2.37),heat:rr(.96,1.76),c:[1,rr(.19,.34),.046],alpha:volume?.433:.69,
       drag:3.3,rv:rr(-1.7,1.7),wind
     });
     if(i%2===0){
@@ -584,6 +589,7 @@ FX.splash = (pos, size = 1) => { // ice & water burst
 
 export function updateFX(dt) {
   FX.snow?.update(dt);
+  FX.clouds?.update(dt,G.v||0,G.crosswind||0);
   FX.decalMesh.position.z=G.coldRoad?.riding?G.s:0;
   for(const L of FX.lights){
     if(L.t>=L.max) continue;
@@ -591,7 +597,15 @@ export function updateFX(dt) {
     L.t+=L.t===0?Math.min(.017,dt):dt;
     L.l.position.z+=L.wind*G.v*dt;
     const u=Math.min(1,L.t/L.max),tail=1-u;
-    L.l.intensity=L.I*tail*(L.max>=.19?(.74+.26*tail):1);
+    if(L.burst){
+      // A brief flash gives way to red light from the rising fireball.
+      // Reuse the same slot so simultaneous flashes keep the fixed budget.
+      const t=L.t,flare=Math.max(0,1-t/.226);
+      const burn=tail*tail*(.331+.037*Math.sin(t*67)+.029*Math.sin(t*91));
+      L.l.position.y=L.baseY+L.burst*(.467*(1-Math.exp(-10*t))+1.742*t);
+      L.l.color.setRGB(1,.071+flare*.296,.009+flare*.052);
+      L.l.intensity=L.I*(.689*flare+burn);
+    }else L.l.intensity=L.I*tail*(L.max>=.19?(.74+.26*tail):1);
   }
   FX.embers?.resolve(dt);
   if(FX.wave.age<.26){
@@ -628,6 +642,7 @@ export function updateFX(dt) {
 export function clearFX() {
   FX.snow?.reset(); FX.embers?.reset();
   G.airScene=null;G.crosswind=G.storm=0;
+  FX.clouds?.clear();
   FX.add.clear(); FX.alpha.clear(); FX.streaks.clear();
   FX.debris.length=FX.debrisMesh.count=0;
   FX.decalN=FX.decalCount=FX.decalMesh.count=0;

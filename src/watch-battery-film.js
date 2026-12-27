@@ -50,7 +50,7 @@ function offshore(kit,scene,camera){
 
 // Lock the cloud origin at ignition. Later recoil and roll move the gun
 // underneath it. Gas initially follows the bore, then curls up and downwind.
-function discharge(kit,scene,camera,rig,spec){
+function discharge(kit,scene,camera,rig,spec,gas){
   const naval=spec.pattern.length===3,k=naval?3.82:1;
   const fire=billboards(kit,scene,camera,128,true);
   // The common plume packs two independent noise fields into R/G.
@@ -80,7 +80,7 @@ function discharge(kit,scene,camera,rig,spec){
     right.setFromMatrixColumn(camera.matrixWorld,0);
     up.setFromMatrixColumn(camera.matrixWorld,1);
     shock.set(0,0,0,0);
-    fire.begin();flame.begin();haze.begin();
+    gas.begin();fire.begin();flame.begin();haze.begin();
     for(const {pos,dir,at,smoke,id} of rounds){
       const age=t-at;
       if(naval)rig.pressure[id].set(pos.x,pos.y,pos.z,age);
@@ -136,6 +136,10 @@ function discharge(kit,scene,camera,rig,spec){
       }
       const puff=sqrt(age),spread=travel*.2+puff*k;
       const opacity=smooth(age/.093)*smooth((2.16-age)/1.52);
+      temp.copy(pos).addScaledVector(dir,travel);
+      const curl=k*(.137+1.435*(1-exp(-age*5.1))+1.16*puff);
+      gas.add(temp.x+k*.64*age,temp.y+k*age*1.48,temp.z+1.42*age,
+        curl,age*1.41,1.32*exp(-age*7.92),.784*smooth(age/.042)*smooth((2.16-age)/1.43),id*.391+at);
       for(const {a,b,s,v,spin} of smoke){
         const r=spread*b*1.52;
         temp.copy(pos).addScaledVector(dir,travel*v);
@@ -163,6 +167,7 @@ function discharge(kit,scene,camera,rig,spec){
         if(!naval||temp.x>17)haze.add(temp,k*(.42+puff*1.7),opacity*.38,0xcce4f2,0,1.78);
       }
     }
+    gas.illuminate(lamp);
     fire.end();flame.end();haze.end();
     return {barrels,shock,flash:Math.min(1,lamp.intensity/(naval?1950:69))};
   }
@@ -176,10 +181,10 @@ export function batteryFilm(kind,spec,shared){
   scene.environment=G.scene.environment;
   scene.environmentIntensity=.44;
   const rig=naval?offshore(kit,scene,camera):howitzers(kit,scene,camera);
-  const pose=discharge(kit,scene,camera,rig,spec);
+  const view=shared.view??=new BatteryView(G.renderer);
+  const pose=discharge(kit,scene,camera,rig,spec,view.gas);
   const keySun=keyLight(scene,kit,naval);
   keySun.reflect=rig.reflect;
-  const view=shared.view??=new BatteryView(G.renderer);
   const label=document.createElement('div');
   label.className='battery-film';label.dataset.kind=kind;
   label.innerHTML='<b>'+(naval?'北海舰队　/　战列舰 27':'雪线阵地　/　野战炮连')+'</b><span>按住 Z 放大</span>';

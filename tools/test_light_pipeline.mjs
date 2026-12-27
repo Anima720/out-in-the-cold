@@ -2,6 +2,7 @@
 // check_light_frames.py separately for shader compilation and pixel tests.
 import assert from 'node:assert/strict';
 import { THREE as T, G, mulberry32 } from '../src/core.js';
+import { BattleClouds } from '../src/combustion.js';
 import { PP, initPost, applyPost, resizePost, renderPost } from '../src/post.js';
 import { W, QUALITY, updateWorld } from '../src/world.js';
 import { IN } from '../src/indoor.js';
@@ -18,7 +19,7 @@ world.fog=new T.FogExp2();
 G.groundFn=()=>0;
 const gas=()=>({n:0,mesh:{material:{uniforms:{sceneDepth:{value:null}}}}});
 const vapor=new T.Scene(),vm={scene:new T.Scene(),cam:new T.PerspectiveCamera()};
-G.fx={alpha:gas(),add:gas(),vapor};
+G.fx={alpha:gas(),add:gas(),vapor,clouds:new BattleClouds(),lights:[]};
 W.root=new T.Group();
 W.sun=new T.DirectionalLight();
 W.hemi=new T.HemisphereLight(0xc3dcff,0x5a6e85,1);

@@ -154,7 +154,7 @@ export const lensGLSL=`
       float q=dot(vec2(texelFetch(depthTex,ivec2(tap),0).r,1.),ab);
       float border=max(0.,abs(q-mid)-tolerance)*aperture.y;
       float w=1.-smoothstep(.25*radius,.94*radius+1.,border);
-      vec3 col=texture2D(colorTex,tap*texel).rgb;
+      vec3 col=textureLod(colorTex,tap*texel,0.).rgb;
       // Hold the energy of small light sources without growing hot pixels.
       float peak=max(col.r,max(col.g,col.b));
       w*=1.+.46*smoothstep(.52,3.,peak);

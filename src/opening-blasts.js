@@ -1,4 +1,4 @@
-import { THREE as T, mulberry32, smooth } from './core.js';
+import { G, THREE as T, mulberry32, smooth } from './core.js';
 import { noiseMap, noise } from './cinematic-sky.js';
 import { plumes } from './opening-fx.js';
 
@@ -9,7 +9,7 @@ const events=[
   [-41,12,-10,6.90,.67],[-53,11,-17,7.16,.65],[-61,10,-25,7.44,.69]
 ];
 
-export function surfaceBlasts(scene){
+export function surfaceBlasts(scene,gas){
   const random=mulberry32(4419),pi2=Math.PI*2;
   const glows=plumes(scene,events.length*2,true);
   const billows=new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1));
@@ -79,6 +79,7 @@ export function surfaceBlasts(scene){
   });
   return t=>{
     uniforms.seconds.value=t;
+    const detailed=G.renderQuality!=='low';
     let n=0,k=0;
     for(let i=0;i<events.length;i++){
       const [x,y,z,at,q]=events[i],age=t-at;
@@ -90,6 +91,11 @@ export function surfaceBlasts(scene){
       glows.set(2*i,x,y+2,z,51*q,4.8,2.13,.55,flash*.89);
       glows.set(2*i+1,x,y+3.15,z,32*q,1.48,.26,.04,power*.29);
       if(age<0||age>4.6)continue;
+      const hot=1.-smooth((age-.206)/1.23);
+      const lift=1.-Math.exp(-age*4.19);
+      gas.add(x-1.6*age*age,y+q*(1.17+6.54*age),z,
+        q*(1.45+8.25*lift+1.49*Math.sqrt(age)),age*.674,
+        hot*(1.002+.34*flash),.84*(1-smooth((age-.876)/2.08)),.156+.472*i);
       for(let j=0;j<per;j++){
         const p=puff[i*per+j],d=age-p.at;
         if(d<0)continue;
@@ -102,7 +108,8 @@ export function surfaceBlasts(scene){
         const alpha=smooth(d/.064)*(1-smooth(p.snow?d:(d-2.08)/2));
         const heat=p.snow?0:p.core?flicker*(.87-.22*smooth(d)):Math.max(0,1.47-d*1.17-.0145*p.y);
         centers.setXYZW(n,cx,cy,cz,radius);
-        forms.setXYZW(n++,heat,p.seed,alpha*(p.snow?.65:.97),p.snow?1:0);
+        const dim=detailed&&!p.core&&!p.snow;
+        forms.setXYZW(n++,heat*(dim?.79:1),p.seed,alpha*(p.snow?.65:dim?.686:.97),p.snow?1:0);
       }
       for(let j=0;j<128;j++){
         const p=pieces[i*128+j],d=age-p.at;
@@ -119,6 +126,7 @@ export function surfaceBlasts(scene){
         fragments.setMatrixAt(k++,pivot.matrix);
       }
     }
+    for(const light of lights)gas.illuminate(light);
     glows.flush();billows.instanceCount=n;fragments.count=k;
     centers.needsUpdate=forms.needsUpdate=true;
     fragments.instanceMatrix.needsUpdate=fragments.instanceColor.needsUpdate=true;

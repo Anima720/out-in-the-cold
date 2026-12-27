@@ -14,7 +14,7 @@ import { broadcast, BULLETIN } from './opening-radio.js';
 const duration=BULLETIN+15.6;
 const focus=new T.Vector3();
 
-function exterior(scene){
+function exterior(scene,gas){
   scene.environment=G.scene.environment;
   scene.environmentIntensity=.57;
   scene.fog=new T.FogExp2(0x708498,.00335);
@@ -30,7 +30,7 @@ function exterior(scene){
   // the light's view too. The last cut is wholly inside the shaft.
   sun.shadow.autoUpdate=false;sun.shadow.needsUpdate=true;
   const yard=buildQuarry(scene);
-  const air=blizzard(scene,yard.stacks),blasts=surfaceBlasts(scene);
+  const air=blizzard(scene,yard.stacks),blasts=surfaceBlasts(scene,gas);
   const bird=buildTransportHeli();
   scene.add(bird);
   bird.traverse(o=>{o.castShadow=o.isMesh&&o.name==='coat';});
@@ -145,7 +145,7 @@ export function mineOpening(renderer){
       if(!post)post=lens(renderer);
       const layer=()=>({scene:new T.Scene(),camera:new T.PerspectiveCamera(48,1,.07,595),target:post.target});
       if(!yard){
-        const view=layer();layers.push(view);yard=exterior(view.scene);
+        const view=layer();layers.push(view);yard=exterior(view.scene,post.gas);
         return '准备提升井架';
       }
       if(!fall){
@@ -178,6 +178,7 @@ export function mineOpening(renderer){
       }
       post.resize();
       const inside=t>=10.5,{scene,camera,target}=layers[inside?1:0];
+      post.gas.begin();
       if(inside)fall(t);else yard.update(t);
       cameraMove(camera,t,post.size.x/post.size.y);
       renderer.setRenderTarget(target);renderer.clear();

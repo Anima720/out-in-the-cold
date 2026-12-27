@@ -4,6 +4,7 @@ import { G, THREE } from './core.js';
 import { polarLights } from './polar-light.js';
 import { focusUniforms,lensGLSL } from './focus.js';
 import { volumeBindings,volumeResolve } from './sun-volume.js';
+import { sootBindings,sootGLSL } from './soot-shadow.js';
 import { resolveAO } from './horizon.js';
 
 // Preserve the transparent ridges' original (far-to-near) triangle order.
@@ -214,7 +215,7 @@ export function airShader(rt) {
   const cam=G.camera;
   return new THREE.ShaderMaterial({
     uniforms: {
-      ...focusUniforms(), ...volumeBindings(),
+      ...focusUniforms(), ...volumeBindings(),...sootBindings(),
       t:{value:rt.texture}, zBuf:{value:rt.depthTexture},
       scenePixels:{value:new THREE.Vector2()},
       projectionInv:{value:cam.projectionMatrixInverse}, cameraWorld:{value:cam.matrixWorld},
@@ -239,10 +240,11 @@ export function airShader(rt) {
       uniform float refraction;
       varying vec2 vUv;
       ${resolveAO}
+      ${sootGLSL}
       ${volumeResolve}
       ${lensGLSL}
       void main(){
-        if(!shade && scattering.w<=0. && refraction<=0. && dust<=0. && aperture.z<.48) {
+        if(!shade && sootCount==0 && scattering.w<=0. && refraction<=0. && dust<=0. && aperture.z<.48) {
           gl_FragColor=texelFetch(t,ivec2(gl_FragCoord.xy),0);
           return;
         }
@@ -274,6 +276,13 @@ export function airShader(rt) {
           vec4 light=contactAt(screenUv,depth);
           float ao=min(.82,light.x*ambient*occlusion);
           c=c*(1.-ao*vec3(1.,.968,.906))+diffuseReturn(c,light,ambient*occlusion);
+        }
+        if(sootCount>0){
+          float z=texelFetch(zBuf,ivec2(px),0).r;
+          vec4 hit=projectionInv*vec4(screenUv*2.-1.,z*2.-1.,1.);
+          vec3 pos=cameraWorld[3].xyz+mat3(cameraWorld)*(hit.xyz/hit.w);
+          float ambient=1.-smoothstep(.396,1.948,dot(c,vec3(.217,.712,.071)));
+          c*=mix(1.,extinction(pos),ambient);
         }
         if(scattering.w>.0001){
           float z=texelFetch(zBuf,ivec2(px),0).x;

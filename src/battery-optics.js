@@ -3,6 +3,7 @@
 import { THREE as T } from './core.js';
 import { prefs } from './preferences.js';
 import { batteryFocus,focusUniforms,lensGLSL } from './focus.js';
+import { Combustion,resolveFlame } from './combustion.js';
 import { HorizonAO,resolveAO } from './horizon.js';
 import { renderSunScene } from './sunlight.js';
 
@@ -57,6 +58,8 @@ const fragmentShader=`
   varying vec2 st;
   ${lensGLSL}
   ${resolveAO}
+  ${resolveFlame}
+  uniform bool hasGas;
   void main(){
     vec2 p=st-.5;
     vec2 uv=st;
@@ -78,6 +81,10 @@ const fragmentShader=`
       float a=occlusion*(1.-smoothstep(.54,2.,dot(c,vec3(.21,.72,.07))));
       vec4 closeLight=contactAt(uv,dist);
       c=c*(1.-min(.8,a*closeLight.x)*vec3(1.,.97,.91))+diffuseReturn(c,closeLight,a);
+    }
+    if(hasGas){
+      vec4 smoke=gasAt(zBuf,scenePixels,depthFit,uv);
+      c=c*(1.-smoke.a)+smoke.rgb;
     }
     // Only HDR emitter pixels bloom. The core stays white hot while the
     // expanding plume and ice catch a much softer amber fringe.
@@ -115,7 +122,9 @@ export class BatteryView {
     this.panel=new T.Scene();
     this.flat=new T.OrthographicCamera(-1,1,1,-1,0,1);
     this.tile=new T.Vector4();
+    this.gas=new Combustion(1);
     this.u={
+      hasGas:{value:false},volume:this.gas.u.volume,
       shock:{value:new T.Vector4()},outputPixels:{value:new T.Vector2(32,18)},
       ...focusUniforms(),tile:{value:this.tile},feed:{value:null},zBuf:{value:null},flash:{value:0},
       worldScale:{value:1},scenePixels:{value:new T.Vector2()},projectionInv:{value:new T.Matrix4()},
@@ -167,6 +176,9 @@ export class BatteryView {
     if(low)u.shock.value.z=0;
     if(low)u.aperture.value.set(0,0,0,0);
     else batteryFocus(u,camera,target.height,naval,t,frame.barrels);
+    this.gas.u.keyDir.value.copy(dir);
+    this.gas.u.day.value=naval?.427:.82;
+    u.hasGas.value=this.gas.render(r,camera,target,target.width,target.height,this.quality);
     this.relief.render(r,camera,dir,sun.castShadow?1:0,prefs.occlusion*.0096,scene);
   }
   blit(r,rect){
@@ -182,7 +194,7 @@ export class BatteryView {
     r.setRenderTarget(null);r.autoClear=false;r.render(this.panel,this.flat);
   }
   dispose(){
-    this.relief.dispose();this.target?.dispose();
+    this.gas.dispose();this.relief.dispose();this.target?.dispose();
     this.plane.material.dispose();this.plane.geometry.dispose();
   }
 }

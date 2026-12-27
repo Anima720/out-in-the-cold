@@ -29,6 +29,7 @@ CASES = {
     'daybreak': ('90',''),
     'blackout': ('90',''),
     'deck': ("90,'sortie'",''),
+    'shock': ('90','place(-6,0,-6.21,0,-.016);__sim(.27)'),
     'gunline': ('90','place(1.45,4.3,-3.05,0,-.27);__sim(.25)'),
     'barrage': ('90','place(1.45,4.3,-3.05,0,-.27);__sim(.25)'),
     'support': ('90','place(1.45,4.3,-3.05,0,-.27);__sim(.25)'),
@@ -84,6 +85,18 @@ Object.assign(window,{
         for(const [n,k] of [[24,'field'],[name==='gunline'?484:105,'naval']])if(frame===n){
           const ok=s.battery.call(k,new __THREE.Vector3(1,0,-18));
           if(ok)__events.push(k);
+        }
+      }
+      if(name==='shock'){
+        // The first shell bursts behind opaque crates. The nearest shells
+        // approach the eye, followed by a short chain of secondary blasts.
+        for(const [n,x,z,size] of [[14,-5.61,-21,1.76],[112,-6,-12,1.75],
+          [191,-4,-9.1,1.39],[272,-6.2,-11,2.03],[280,-9,-15,1.38],
+          [288,-3.6,-14,1.68],[296,-6,-23,1.51],[308,-6,-9,1.27]]){
+          if(n===frame){
+            __G.fx.explosion(new __THREE.Vector3(x,.36,z),size);
+            __events.push(['boom',n]);
+          }
         }
       }
       if(name==='support'){
