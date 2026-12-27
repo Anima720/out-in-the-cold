@@ -455,8 +455,10 @@ function poseShot(t){
     cam.lookAt(_l.set(OASIS.x-5,lerp(199,230,u),OASIS.z));cam.fov=42;
   } else if (t>=NIGHT && C.heli) {
     searchPass(C.heli,t-NIGHT,cam,W);
+    _l.copy(C.heli.g.position);
     C.heliSnd?.setPos(C.heli.g.position);
   }
+  cam.focus=Math.max(.5,cam.position.distanceTo(_l));
   if (C.humans) for (const h of C.humans) h.vel.set(0, 0, 0);
   cam.updateProjectionMatrix();
 }

@@ -18,7 +18,7 @@ export const W = { chunks: new Map(), L: 80, fogTarget: 0.0115, fogDensity: 0.01
 
 export const QUALITY = {
   low: { name: 'low', dpr: 0.85, aa: false, shadows: false, shadowSize: 1024, snow: 2500, msaa: 0, ao: false, bloom: false },
-  medium: { name: 'medium', dpr: 1, aa: false, shadows: true, shadowSize: 1024, snow: 6000, msaa: 2, ao: false, bloom: true },
+  medium: { name: 'medium', dpr: 1, aa: false, shadows: true, shadowSize: 1024, snow: 6000, msaa: 2, ao: true, bloom: true },
   high: { name: 'high', dpr: 1.5, aa: false, shadows: true, shadowSize: 2048, snow: 9000, msaa: 4, ao: true, bloom: true },
 };
 

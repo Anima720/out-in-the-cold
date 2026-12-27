@@ -1,6 +1,7 @@
 // A compact light pyramid. Each step integrates four bilinear footprints.
 // Fold the smaller images back into the next level before the ACES transform.
 import * as THREE from 'three';
+import { gearUniforms,gearContact } from './optic-contact.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
 const vertexShader = 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
@@ -51,15 +52,18 @@ export class Glow extends Pass {
     }`);
     this.quad=new FullScreenQuad(this.step);
     this.output=screen({
+      ...gearUniforms(),
       tDiffuse:{value:null},halation:{value:this.up[0].texture},gain:{value:.72},toneMappingExposure:{value:1},
     },`
       #include <tonemapping_pars_fragment>
       uniform sampler2D tDiffuse,halation;
       uniform float gain;
       varying vec2 vUv;
+      ${gearContact}
       void main(){
         vec3 c=texture2D(tDiffuse,vUv).rgb;
         if(any(isnan(c)) || any(isinf(c))) c=vec3(0.);
+        c=nearSurface(c);
         if(gain>0.) c+=texture2D(halation,vUv).rgb*(gain*vec3(1.,.98,.95));
         // A fixed, luminance-driven toe keeps the mine's timber legible.
         // Black stays black; a muzzle flash cannot change exposure elsewhere.

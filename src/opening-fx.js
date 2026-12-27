@@ -1,4 +1,5 @@
 import { THREE as T, mulberry32 } from './core.js';
+import { lensGLSL, focusUniforms, openingFocus } from './focus.js';
 import { TEX } from './geom.js';
 import { noiseMap, noise } from './cinematic-sky.js';
 
@@ -118,14 +119,18 @@ export function blizzard(scene,stacks){
 export function lens(renderer){
   const size=renderer.getDrawingBufferSize(new T.Vector2());
   const target=new T.WebGLRenderTarget(size.x,size.y,{type:T.HalfFloatType});
+  target.depthTexture=new T.DepthTexture(size.x,size.y);
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
-  const u={source:{value:target.texture},pixel:{value:new T.Vector2()},time:{value:0},fade:{value:0}};
+  const u={...focusUniforms(),zBuf:{value:target.depthTexture},depthFit:{value:new T.Vector2()},source:{value:target.texture},pixel:{value:new T.Vector2()},time:{value:0},fade:{value:0}};
   const plane=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
     uniforms:u,depthTest:false,depthWrite:false,
     vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
     fragmentShader:`
       varying vec2 v;uniform sampler2D source;
       uniform vec2 pixel;uniform float time,fade;
+      uniform highp sampler2D zBuf;
+      uniform vec2 depthFit;
+      ${lensGLSL}
       void main(){
         vec2 p=v-.5;
         float shake=exp(-3.*abs(time-8.8))+.9*exp(-4.*abs(time-12.55));
@@ -140,7 +145,9 @@ export function lens(renderer){
           vec3 h=texture2D(source,uv+d*pixel*(4.+mod(float(i),2.)*6.)).rgb;
           glow+=max(min(h,vec3(6.))-.69,0.);
         }
-        rgb=rgb/2.4+glow*.052;
+        vec2 viewport=vec2(textureSize(source,0));
+        vec2 px=clamp(uv*viewport,vec2(.5),viewport-.5);
+        rgb=focalColour(source,zBuf,px,viewport,depthFit,rgb/2.4)+glow*.052;
         rgb*=mix(vec3(.86,.965,1.09),vec3(1.04,1.,.957),smoothstep(.03,.87,rgb.g));
         rgb*=1.12-.86*dot(p,p);
         gl_FragColor=vec4(rgb,1.);
@@ -158,7 +165,10 @@ export function lens(renderer){
       target.setSize(size.x,size.y);
       u.pixel.value.set(1/size.x,1/size.y);
     },
-    finish(t,fade){
+    finish(t,fade,view,bird){
+      const p=view.projectionMatrixInverse.elements;
+      u.depthFit.value.set(2*p[11],p[15]-p[11]);
+      openingFocus(u,view,t,size.y,bird);
       u.time.value=t;u.fade.value=fade;
       renderer.setRenderTarget(null);renderer.clear();renderer.render(scene,camera);
     },

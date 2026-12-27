@@ -33,6 +33,7 @@ function exterior(scene){
   bird.traverse(o=>{o.castShadow=false;});
   const flares=plumes(bird,4,true);
   return {
+    bird,
     update(t){
       yard.update(t);air(t);blasts(t);
       bird.visible=t<6.6;
@@ -163,7 +164,7 @@ export function mineOpening(renderer){
       if(inside)fall(t);else yard.update(t);
       cameraMove(camera,t,post.size.x/post.size.y);
       renderer.setRenderTarget(target);renderer.clear();renderer.render(scene,camera);
-      post.finish(t,smooth(t/.88)*(1-smooth((t-13.45)/.36)));
+      post.finish(t,smooth(t/.88)*(1-smooth((t-13.45)/.36)),camera,yard.bird);
     },
     stop(){
       radio.stop();sound.stop();releaseSets();

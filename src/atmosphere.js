@@ -1,6 +1,7 @@
 // Linear HDR sky and participating dust. Render the latter in the existing resolve pass,
 // before the weapon. The resolved scene depth stops shafts at solid walls and actors.
 import { G, THREE } from './core.js';
+import { focusUniforms,lensGLSL } from './focus.js';
 import { resolveAO } from './horizon.js';
 
 // Preserve the transparent ridges' original (far-to-near) triangle order.
@@ -191,10 +192,11 @@ export function airShader(rt) {
   const cam=G.camera;
   return new THREE.ShaderMaterial({
     uniforms: {
+      ...focusUniforms(),
       t:{value:rt.texture}, zBuf:{value:rt.depthTexture},
       scenePixels:{value:new THREE.Vector2()},
       projectionInv:{value:cam.projectionMatrixInverse}, cameraWorld:{value:cam.matrixWorld},
-      contact:{value:null},shade:{value:false},
+      contact:{value:null},shade:{value:false},occlusion:{value:1},
       dust:{value:0}, flicker:{value:1},
       pressure:{value:new THREE.Vector4()},refraction:{value:0},
     },
@@ -208,13 +210,14 @@ export function airShader(rt) {
       uniform highp sampler2D zBuf;
       uniform vec2 scenePixels;
       uniform mat4 projectionInv, cameraWorld;
-      uniform float dust, flicker;
+      uniform float dust, flicker, occlusion;
       uniform vec4 pressure;
       uniform float refraction;
       varying vec2 vUv;
       ${resolveAO}
+      ${lensGLSL}
       void main(){
-        if(!shade && refraction<=0. && dust<=0.) {
+        if(!shade && refraction<=0. && dust<=0. && aperture.z<.48) {
           gl_FragColor=texelFetch(t,ivec2(gl_FragCoord.xy),0);
           return;
         }
@@ -235,12 +238,17 @@ export function airShader(rt) {
         }
         vec2 px=clamp(screenUv*scenePixels,vec2(.5),scenePixels-.5);
         vec3 c=texture2D(t,px/vec2(textureSize(t,0))).rgb;
+        float az=projectionInv[2][3];
+        c=focalColour(t,zBuf,px,scenePixels,vec2(2.*az,projectionInv[3][3]-az),c);
         if(shade){
           float z=texelFetch(zBuf,ivec2(px),0).x;
           float depth=1./(projectionInv[2][3]*(z*2.-1.)+projectionInv[3][3]);
           // Light emitted by a lamp or a fire isn't ambient illumination.
-          float ambient=1.-smoothstep(.56,1.46,dot(c,vec3(.23,.68,.09)));
-          c*=1.-contactAt(screenUv,depth)*ambient;
+          float l=dot(c,vec3(.23,.68,.09));
+          float ambient=(1.-.38*smoothstep(.37,1.52,l))*(1.-smoothstep(1.51,3.1,l));
+          // Preserve cold sky fill and a little reflected colour in crevices.
+          float ao=min(.82,contactAt(screenUv,depth)*ambient*occlusion);
+          c*=1.-ao*vec3(1.,.968,.906);
         }
         if(dust>0.){
           float z=texelFetch(zBuf,ivec2(gl_FragCoord.xy),0).x;

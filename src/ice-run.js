@@ -22,7 +22,7 @@ import { iceDash } from './ice-instruments.js';
 const vec=(x,y,z)=>new T.Vector3(x,y,z);
 function movie(r){
   const cam=G.camera;
-  const shot=(eye,target,fov)=>{cam.position.copy(eye);cam.lookAt(target);
+  const shot=(eye,target,fov)=>{cam.position.copy(eye);cam.lookAt(target);cam.focus=eye.distanceTo(target);
     cam.fov=cam.aspect<.95?Math.min(100,360/Math.PI*Math.atan(Math.tan(fov*Math.PI/360)*.95/cam.aspect)):fov;
     cam.updateProjectionMatrix();
   };

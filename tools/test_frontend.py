@@ -59,7 +59,7 @@ def main():
         ev('__sim(.5)')
         frame()
         assert ev("__G.state==='play' && !__P.god && __A.scoreLevel.gain.value===0 && __A.fxLevel.gain.value===1")
-        assert ev("__G.camera.fov>80 && __D.ck===10 && __G.diffKey==='recruit' && Math.abs(__P.yaw)<.1")
+        assert ev("__G.camera.fov>80 && __D.ck===10 && __G.diffKey==='recruit' && __P.wake?.follow && Math.abs(__P.yaw+.34)<.001 && __P.lookDX===0")
         pg.keyboard.down('w')
         pg.keyboard.press('Escape')
         assert ev("__G.paused && !__input.down.size")

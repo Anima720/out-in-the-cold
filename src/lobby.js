@@ -47,11 +47,21 @@ export function applyPrefs() {
   setMix();updateTitleVolume();
 }
 export function bindSettings(setQuality) {
+  function optics(q) {
+    for(const el of HUD.menu.querySelectorAll('[data-pref=focus],[data-pref=occlusion]')){
+      const off=q==='low';
+      el.disabled=off;
+      el.nextElementSibling.textContent=off?'中 / 高':formatted(el.dataset.pref);
+      el.parentElement.title=off?'切换到中或高画质后启用':el.dataset.pref==='focus'?
+        '过场跟焦、武器检视和举镜近景。设为 0 可关闭。':'调节物体交界处的阴影。高画质还会处理第一人称武器和手套。';
+    }
+  }
+  optics(G.renderQuality);
   for (const tag of ['q', 'd', 'rate']) {
     const buttons = HUD.menu.querySelectorAll(`[data-${tag}]`);
     for (const b of buttons) b.addEventListener('click', e => {
       e.stopPropagation();
-      if (tag === 'q') setQuality(b.dataset.q);
+      if (tag === 'q') {setQuality(b.dataset.q);optics(b.dataset.q);}
       else if (tag === 'rate') setAdaptive(b.dataset.rate==='1');
       else {
         G.setDiff(b.dataset.d);

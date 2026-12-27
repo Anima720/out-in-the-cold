@@ -3,12 +3,15 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Glow } from './glow.js';
+import { worldFocus } from './focus.js';
+import { setGear } from './optic-contact.js';
 import { HorizonAO } from './horizon.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { thermalActive, renderThermal } from './sortie-sensor.js';
 import { IN } from './indoor.js';
 import { G } from './core.js';
+import { prefs } from './preferences.js';
 import { airShader, RidgeView } from './atmosphere.js';
 import { placeRange } from './alpine.js';
 import { prepareFoliage } from './foliage.js';
@@ -65,6 +68,7 @@ class ScenePass extends Pass {
   }
   render(r, writeBuffer) {
     const fx=G.fx, wave=fx.wave, u=this.resolve.uniforms, camera=G.camera;
+    worldFocus(u,camera,PP.vm.get(),thermalActive());
     u.dust.value = G.lvl === 1 && G.quality !== 'low' ? 1 : 0;
     u.flicker.value = G.workLamp ?? 1;
     // Simulation moves the player after updateWorld. Use the camera being
@@ -96,7 +100,7 @@ class ScenePass extends Pass {
     // multisample depth when a subsequent pass actually consumes it.
     const prime=this.primeGas;this.primeGas=false;
     const gas=prime || fx.alpha.n || fx.add.n;
-    const needDepth=!!(gas || u.dust.value || u.refraction.value || this.ao.enabled);
+    const needDepth=!!(gas || u.dust.value || u.refraction.value || u.aperture.value.z>=.48 || this.ao.enabled);
     const direct=!this.rt.samples && !needDepth;
     this.rt.resolveDepthBuffer=needDepth;
     r.setRenderTarget(direct?writeBuffer:this.rt);
@@ -104,7 +108,8 @@ class ScenePass extends Pass {
     if(thermalActive())renderThermal(r,G.scene,camera,G.survival);
     else r.render(G.scene,camera);
     if(direct)return;
-    this.ao.render(r);
+    this.ao.render(r,camera,W.sunDir,W.sun.castShadow?Math.min(1,W.sun.intensity*.68):0,
+      thermalActive()?0:prefs.occlusion/100);
     r.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.fsq.render(r);
     if(gas) {
       fx.alpha.mesh.material.uniforms.sceneDepth.value=this.rt.depthTexture;
@@ -125,7 +130,10 @@ class ScenePass extends Pass {
 class ViewmodelPass extends Pass {
   constructor(get) { super(); this.needsSwap = false; this.get = get; }
   render(r, writeBuffer, readBuffer) {
-    const v = this.get(); if (!v) return;
+    const v = this.get();
+    const contact=G.quality==='high'&&!thermalActive()?prefs.occlusion/100:0;
+    setGear(PP.output.uniforms,readBuffer.depthTexture,v?.cam,readBuffer.height,contact);
+    if (!v) return;
     r.setRenderTarget(readBuffer);
     const ac = r.autoClear; r.autoClear = false; r.clearDepth();
     const sc = IN.u.uSnowCov.value; IN.u.uSnowCov.value = 0; // the gun sits at the origin of its own scene: no world weathering
@@ -205,6 +213,9 @@ export function initPost(renderer, Q, getVM) {
   const {width:w,height:h}=renderer.domElement;
   const composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(w,h,{type:THREE.HalfFloatType}));
   composer.setPixelRatio(1);
+  // Only the first buffer receives the viewmodel. Do this after composer
+  // clones its targets so the second one remains colour-only.
+  composer.renderTarget1.depthTexture=new THREE.DepthTexture(w,h);
   const floatColor=renderer.extensions.has('EXT_color_buffer_float');
   PP.scene = new ScenePass(Q.msaa || 0,floatColor);
   PP.gtao = PP.scene.ao;
@@ -222,8 +233,7 @@ export function initPost(renderer, Q, getVM) {
   composer.addPass(PP.bloom);
   PP.output = new ShaderPass(PP.bloom.output); composer.addPass(PP.output);
   PP.film = new ShaderPass(FILM); composer.addPass(PP.film);
-  // Exactly two swaps at every preset. Contact shadows are already in
-  // the world image and never applied to a first-person mesh.
+  // Exactly two swaps at every preset keep the two depth sources separate.
   PP.film.needsSwap=false;
   PP.composer = composer;
   applyPost(Q);
@@ -232,7 +242,7 @@ export function initPost(renderer, Q, getVM) {
 
 export function applyPost(Q) {
   if (!PP.composer) return;
-  PP.gtao.enabled = !!Q.ao;
+  PP.gtao.quality(Q.name,!!Q.ao);
   PP.bloom.quality(Q.name);
   G.quality = Q.name;
   PP.film.uniforms.uGrain.value = Q.name === 'low' ? 0.006 : 0.008;
@@ -247,7 +257,7 @@ export function applyPost(Q) {
   }
   // The second buffer only holds the display-referred image. Preserve
   // gradients at half float on high but never allocate depth for it.
-  const c=PP.composer, dst=c.renderTarget2, type=Q.ao?THREE.HalfFloatType:THREE.UnsignedByteType;
+  const c=PP.composer, dst=c.renderTarget2, type=Q.name==='high'?THREE.HalfFloatType:THREE.UnsignedByteType;
   if(dst.texture.type!==type || dst.depthBuffer) {
     dst.dispose();
     dst.texture.type=type;
