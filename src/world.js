@@ -66,7 +66,7 @@ export function initWorld(canvas, Q) {
   // sky dome
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { lattice:{value:cloudLattice()},lunar:{value:lunarAtlas()},uDawn:{value:0},uStormSky:{value:0}, top: { value: new THREE.Color(0x39516e) }, bot: { value: W.fogColor.clone() }, sunDir: { value: new THREE.Vector3(.63, .36, -.84).normalize() }, uT: { value: 0 }, uFog: { value: 1 }, uPolar: { value: .32 }, uNight:{value:0} },
+    uniforms: { uShift:{value:new THREE.Vector2()},lattice:{value:cloudLattice()},lunar:{value:lunarAtlas()},uDawn:{value:0},uStormSky:{value:0}, top: { value: new THREE.Color(0x39516e) }, bot: { value: W.fogColor.clone() }, sunDir: { value: new THREE.Vector3(.63, .36, -.84).normalize() }, uT: { value: 0 }, uFog: { value: 1 }, uPolar: { value: .32 }, uNight:{value:0} },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
     fragmentShader: polarSky,
   });

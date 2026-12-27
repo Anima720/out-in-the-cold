@@ -235,6 +235,9 @@ function launch(r, vm, key) {
       }
       // The chain writes to linear intermediate buffers, then the display.
       const passes = [PP.scene.resolve, PP.output.material];
+      if(G.quality!=='low'&&PP.scene.cover){
+        passes.push(PP.scene.cover.quad.material,PP.scene.volume.march);
+      }
       if (PP.bloom.enabled) {
         passes.push(PP.bloom.step);
       }

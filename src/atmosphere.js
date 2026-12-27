@@ -1,6 +1,8 @@
 // Linear HDR sky and participating dust. Render the latter in the existing resolve pass,
 // before the weapon. The resolved scene depth stops shafts at solid walls and actors.
 import { G, THREE } from './core.js';
+import { pattern,thickness } from './sky-pattern.js';
+export {fieldGradient} from './sky-pattern.js';
 import { polarLights } from './polar-light.js';
 import { focusUniforms,lensGLSL } from './focus.js';
 import { volumeBindings,volumeResolve } from './sun-volume.js';
@@ -87,63 +89,26 @@ export function cloudLattice() {
   return tex;
 }
 
-export const fieldGradient = `
-vec3 fieldSlope(sampler2D grid,vec2 p){
-  ivec2 i=(ivec2(floor(p))+ivec2(256))&ivec2(511);
-  vec4 z=texelFetch(grid,i,0);
-  vec2 f=fract(p),s=f*f*(3.-2.*f);
-  vec2 q=mix(z.rb,z.ga,s.x);
-  vec2 grad=vec2(mix(z.g-z.r,z.a-z.b,s.y),q.y-q.x);
-  return vec3(mix(q.x,q.y,s.y),grad*(6.*f*(1.-f)));
-}`;
-
 export const polarSky = `
 uniform vec3 top, bot, sunDir;
+uniform vec2 uShift;
 uniform float uT, uFog, uPolar, uNight;
 uniform sampler2D lattice;
 varying vec3 vP;
-${fieldGradient}
+${pattern}
 float hash(vec2 p) {
   vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
   q += dot(q, q.yzx + 33.33);
   return fract((q.x + q.y) * q.z);
 }
-float noise(vec2 p) {
-  vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-  return texture2D(lattice,(i+f+256.5)/512.).r;
-}
 ${polarLights}
-const mat2 turn=mat2(1.62,1.22,-1.22,1.62);
-// The broad bank casts its own shadow. Limit the finer layer to the
-// available angular resolution, especially close to the horizon.
-float detail(vec2 p,float footprint){
-  float sum=0.,a=.56;
-  for(int i=0;i<3;++i){
-    sum+=(noise(p)-.5)*a*(1.-smoothstep(.42,1.35,footprint));
-    a*=.5; footprint*=2.03; p=turn*p+2.4;
-  }
-  return .5+sum;
-}
 void main() {
   vec3 d=normalize(vP);
   float h=max(d.y,0.), sd=clamp(dot(d,sunDir),0.,1.);
-  vec2 wind=vec2(.012,.004)*uT;
-  vec2 p=d.xz/(h+.14)*vec2(1.,1.45);
-  vec2 footprint=fwidth(p),bank=p*1.35+wind;
-  float stepPx=max(footprint.x,footprint.y);
-  vec3 loft=fieldSlope(lattice,bank);
-  bank=turn*bank+2.4;
-  vec3 roll=fieldSlope(lattice,bank);
-  float cloud=loft.x*.52+roll.x*.26+.22*detail(turn*bank+2.4,5.55*stepPx);
-  float veil=detail(p*3.2-wind*.58+cloud*.7,3.2*stepPx);
-  float wisps=(noise(p*vec2(14.,24.)+wind*3.1+veil*1.73)-.5)*
-    (1.-smoothstep(.36,1.04,stepPx*24.));
-  float n=cloud*.74+veil*.35+wisps*.083;
+  vec2 p=d.xz/(h+.14)*vec2(1.,1.45)+uShift;
+  ${thickness}
   vec3 col=mix(bot,top,pow(min(h*2.2,1.),.8));
   float pixel=clamp(length(fwidth(d))*.525, .00006,.019);
-  float optical=clamp(n+.114*uPolar+.092*uStormSky,0.,1.);
-  float cover=smoothstep(.34,.716,optical);
-  float core=smoothstep(.51,.898,optical);
   vec2 slope=loft.yz*.52+(roll.yz*turn)*.26;
   float face=clamp(.49-.85*dot(slope,sunDir.xz),0.,1.);
   // Sample the bank above and ahead of the illuminated edge. Grazing
@@ -153,7 +118,6 @@ void main() {
   float upstream=.6*noise(base+incident)+.4*noise(turn*(base+.35*incident)+2.4);
   float silver=clamp(.45+(cloud-upstream)*1.61+.62*(face-.5),.012,1.);
   float feather=smoothstep(.32,.57,n)*(1.-smoothstep(.56,.79,n));
-  float through=1.-cover*(.476+.507*core);
   if(uPolar>0.) {
     float bright=pow(sd,6.);
     float haze=exp(-abs(h-.079)*7.56);

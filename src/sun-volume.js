@@ -4,14 +4,33 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
+import { IN } from './indoor.js';
+import { cloudLight,transmission } from './cloud-filter.js';
 const march=`
+  ${transmission}
   varying vec2 vUv;
   uniform highp sampler2D zBuf;
   uniform highp sampler2DShadow umbra;
   uniform vec2 scenePixels;
   uniform mat4 eyeToLight,projectionInv;
   uniform vec3 toward;
-  uniform int steps;
+  uniform int steps,roomCount;
+  uniform mat4 eyeToWorld;
+  uniform vec3 roomMin[4],roomMax[4];
+  // The outdoor snow fog stops at the opening, even when looking into
+  // the workshop from outside. Intersect each ray once, not each step.
+  void indoorSpans(vec3 ray,out vec4 enter,out vec4 leave){
+    vec3 p=eyeToWorld[3].xyz,d=mat3(eyeToWorld)*ray;
+    vec3 inv=mix(vec3(-1.),vec3(1.),step(vec3(0.),d))/max(abs(d),vec3(.000001));
+    enter=vec4(1.e4);leave=-enter;
+    for(int i=0;i<4;i++){
+      if(i>=roomCount)break;
+      vec3 a=(roomMin[i]-p)*inv,b=(roomMax[i]-p)*inv;
+      vec3 lo=min(a,b),hi=max(a,b);
+      enter[i]=max(max(lo.x,lo.y),lo.z);
+      leave[i]=min(min(hi.x,hi.y),hi.z);
+    }
+  }
   void main(){
     ivec2 pixel=ivec2(clamp(floor(vUv*scenePixels),vec2(0.),scenePixels-1.));
     float z=texelFetch(zBuf,pixel,0).x;
@@ -25,7 +44,9 @@ const march=`
     float phase=.031+.076*pow(facing,7.)+.187*pow(facing,33.);
     float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
     float spacing=reach/float(steps);
-    float lit=0.,blocked=0.;
+    float lit=0.,blocked=0.,beam=1.;
+    vec4 enter=vec4(0.),leave=vec4(0.);
+    if(roomCount>0)indoorSpans(ray,enter,leave);
     // Integrate only as far as the first solid. No screen-space spreading
     // across tree silhouettes and no samples from beyond the light frustum.
     for(int i=0;i<steps;i++){
@@ -37,7 +58,16 @@ const march=`
       float visibility=texture(umbra,p-vec3(0.,0.,.000057));
       float w=smoothstep(0.,.094,border)*(1.-smoothstep(.0,4.,t)*.219)
              /(1.+.00162*t*t);
-      lit+=w*visibility;
+      if(roomCount>0){
+        // Fraction of this interval in sheltered air. Use the largest
+        // overlap so two adjoining rooms never subtract the same fog twice.
+        float lo=float(i)*spacing;
+        vec4 cut=min(leave,vec4(lo+spacing))-max(enter,vec4(lo));
+        float inside=max(max(cut.x,cut.y),max(cut.z,cut.w));
+        w*=1.-.729*clamp(inside/max(.00001,spacing),0.,1.);
+      }
+      if((i&3)==0)beam=overhead(p.xy+1.5*slope.xy*spacing);
+      lit+=w*visibility*beam;
       blocked+=w*(1.-visibility);
     }
     gl_FragColor=vec4(phase*lit*spacing*.052,reach,blocked*spacing*.052,1.);
@@ -85,7 +115,8 @@ export class SunVolume {
     this.rt.texture.name='Local sunlight in snow';
     this.march=new THREE.ShaderMaterial({
       name:'Snow in the light frustum',
-      uniforms:{zBuf:air.zBuf,projectionInv:air.projectionInv,scenePixels:air.scenePixels,
+      uniforms:{cloudLight:{value:cloudLight},zBuf:air.zBuf,projectionInv:air.projectionInv,scenePixels:air.scenePixels,
+        roomCount:IN.u.uInN,roomMin:IN.u.uInMin,roomMax:IN.u.uInMax,eyeToWorld:{value:new THREE.Matrix4()},
         eyeToLight:{value:new THREE.Matrix4()},umbra:{value:null},
         toward:{value:new THREE.Vector3()},steps:{value:36}},
       toneMapped:false,depthWrite:false,depthTest:false,
@@ -119,6 +150,7 @@ export class SunVolume {
     u.umbra.value=depth;
     u.toward.value.copy(world.sunDir).transformDirection(camera.matrixWorldInverse);
     u.eyeToLight.value.multiplyMatrices(shadow.matrix,camera.matrixWorld);
+    u.eyeToWorld.value.copy(camera.matrixWorld);
     this.air.inScatter.value=this.rt.texture;
     renderer.setRenderTarget(this.rt);
     this.quad.render(renderer);

@@ -2,6 +2,7 @@
 // map and frustum. The mine's spot shadow retains Three's stock packing.
 import { G, THREE } from './core.js';
 import { drawRigShadow, orientReflection, rigSample } from './rig-shadow.js';
+import { cloudLight, transmission } from './cloud-filter.js';
 
 function sunReceiver(w,h) {
   const depth=new THREE.DepthTexture(w,h);
@@ -14,12 +15,14 @@ function sunReceiver(w,h) {
 const sunlight={0:sunReceiver(1,1),length:1};
 const filter = `
 #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+${transmission}
 uniform highp sampler2DShadow sunDepth[1];
 float sunVisibility(vec2 size, float strength, float bias, vec4 clip) {
   vec3 p=clip.xyz/clip.w;
   vec2 edge=.5-abs(p.xy-.5);
   float border=min(edge.x,edge.y);
-  if (border<=.0 || p.z>1.) return 1.;
+  float incident=overhead(p.xy);
+  if (border<=.0 || p.z>1.) return incident;
   // Three's soft PCF assigns [1-f, 1, 1, f] to each axis of a 4x4
   // footprint. Pair adjacent taps and let the sampler interpolate their
   // depth tests. The weights still sum to nine, independent of phase.
@@ -32,7 +35,7 @@ float sunVisibility(vec2 size, float strength, float bias, vec4 clip) {
            +b.y*(a.x*texture(sunDepth[0],vec3(lo.x,hi.y,z))
                 +b.x*texture(sunDepth[0],vec3(hi,z)));
   // The last four metres used to be cut off on a moving square.
-  return mix(1.,sum/9.,strength*smoothstep(.002,.078,border));
+  return incident*mix(1.,sum/9.,strength*smoothstep(.002,.078,border));
 }
 #endif
 `;
@@ -52,6 +55,7 @@ const carried={lightSpace:new THREE.Matrix4(),map:unlit,mixK:0,pitch:0,
 const viewmodel=`
 #if NUM_DIR_LIGHTS == 2 && NUM_POINT_LIGHTS == 2 && NUM_DIR_LIGHT_SHADOWS == 0
   #define CARRIED_LIGHT
+  ${transmission}
   struct FirstPersonSun {
     mat4 lightSpace;
     highp sampler2DShadow map;
@@ -72,7 +76,7 @@ const viewmodel=`
     float vis=texture(carried.map,p)*2.;
     vis+=texture(carried.map,p+d.xyy)+texture(carried.map,p-d.xyy);
     vis+=texture(carried.map,p+d.yxy)+texture(carried.map,p-d.yxy);
-    return mix(1.,vis/6.,carried.mixK);
+    return overhead(p.xy)*mix(1.,vis/6.,carried.mixK);
   }
 #endif
 `;
@@ -150,6 +154,7 @@ export function configureLights() {
     if(uniforms.directionalShadowMap){
       uniforms.sunDepth={value:sunlight};
       uniforms.carried={value:carried};
+      uniforms.cloudLight={value:cloudLight};
     }
   }
   hardwarePCF=true;
@@ -167,9 +172,10 @@ export function renderSunScene(renderer,scene,camera,sun){
     s.map=new THREE.WebGLRenderTarget(x,y,{format:THREE.RedFormat,depthTexture:depth});
     s.needsUpdate=true;s.camera.updateProjectionMatrix();
   }
+  const weight=cloudLight.weight;cloudLight.weight=0;
   sunlight[0]=s.map.depthTexture;
   try{return renderer.render(scene,camera);}
-  finally{sunlight[0]=previous;}
+  finally{sunlight[0]=previous;cloudLight.weight=weight;}
 }
 
 // A caster outside the view can still be important. Sweep its bounding

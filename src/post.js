@@ -6,6 +6,7 @@ import { Glow } from './glow.js';
 import { worldFocus } from './focus.js';
 import { exposeProbe } from './scene-probe.js';
 import { setGear } from './optic-contact.js';
+import { SkyCover } from './cloud-filter.js';
 import { HorizonAO } from './horizon.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
@@ -49,6 +50,7 @@ class ScenePass extends Pass {
     this.resolve = airShader(this.rt);
     this.ao = new HorizonAO(this.resolve.uniforms,rg);
     this.volume = new SunVolume(this.resolve.uniforms);
+    this.cover = new SkyCover();
     this.fsq = new FullScreenQuad(this.resolve);
     this.surfaces=[];
     this.surfaceViews=new WeakMap();
@@ -82,6 +84,7 @@ class ScenePass extends Pass {
     // drawn for both the light grid and the camera-relative weather.
     exposeProbe(r,camera,false);
     placeSun(W,camera);
+    this.cover.update(r,W,camera,this.primeGas);
     lightCanopy(W);
     prepareFoliage(camera,W.sun);
     updateActorDetail(camera);

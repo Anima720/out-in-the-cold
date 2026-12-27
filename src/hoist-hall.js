@@ -85,8 +85,11 @@ function frost() {
       c.fillStyle='rgba(57,74,80,.4)';c.fillRect(x,y+d*1.34,d,1);
     }
   },{repeat:false,seed:174});
+  // Transmission still lets the window collect diffuse light. The frosted
+  // face stops the view ray, so outdoor fog cannot march through the pane.
+  // breakPaneAt opens both the visible glass and this depth in one edit.
   const mat = new T.MeshStandardMaterial({map,roughness:.29,metalness:.16,envMapIntensity:1.24,
-    vertexColors:true,transparent:true,opacity:.83,depthWrite:false,side:T.DoubleSide});
+    vertexColors:true,transparent:true,opacity:.83,depthWrite:true,side:T.DoubleSide});
   mat.forceSinglePass=true;
   return mat;
 }
@@ -280,6 +283,7 @@ export function dressHall(g,lampOff) {
   facade(b,g);
   b.build({...M,lampOff},g);
   const [glass]=panels.build({glass:frost()},g,{cast:false});
+  glass.name='Hoist / frosted clerestory';
   const light=new T.MeshBasicMaterial({color:new T.Color(3.4,3.4,3.4),vertexColors:true});
   bulbs.build({lamp:light},g,{cast:false,receive:false});
   return breakablePanes(frames,glass.geometry);

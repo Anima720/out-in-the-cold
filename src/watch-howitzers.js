@@ -197,7 +197,7 @@ function skyLight(kit,scene){
   scene.add(sun,fill,new T.HemisphereLight(0xc1dfff,0x768698,1.17));
   const uniforms={
     top:{value:new T.Color(0x293e65)},bot:{value:fogColor},sunDir:{value:sunDir},
-    lattice:W.sky?.material.uniforms.lattice||{value:kit.own(cloudLattice())},
+    uShift:{value:new T.Vector2()},lattice:W.sky?.material.uniforms.lattice||{value:kit.own(cloudLattice())},
     lunar:{value:lunarAtlas()},uDawn:{value:0},uStormSky:{value:0},
     uT:{value:0},uFog:{value:.35},uPolar:{value:.65},uNight:{value:.22}
   };
