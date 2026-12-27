@@ -92,7 +92,7 @@ def main():
         assert ev("grid.power.damaged.value===0&&!station.powered&&Math.abs(__G.groundFn(0,-19))<.01")
         ev("__begin(10);__sim(.2)")
         frame(pg)
-        assert ev("!snow.mesh.visible&&!snow.mesh.count&&!__G.storm&&!__G.stationBattle&&!__G.boxes.some(b=>b.breakLamp)")
+        assert ev("!snow.mesh.visible&&!snow.mesh.count&&!__G.storm&&!__G.stationBattle&&!__G.boxes.some(b=>b.breakLamp&&b.tag!=='mineLamp')")
         print('PASS main upload, blackout, crater on mission terrain and reset underground',flush=True)
 
 if __name__=='__main__':

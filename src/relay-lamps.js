@@ -4,6 +4,23 @@ import { G,THREE as T } from './core.js';
 import { play } from './audio.js';
 
 const warm=new T.Color(6.4,3.92,1.77),dark=new T.Color(.045,.047,.048);
+export function shatterLight(at,axis,live=true){
+  const fx=G.fx;
+  play('glass',{pos:at,vol:.62,ref:8,rev:.31,rate:1.47});
+  if(fx){
+    fx.debrisBurst?.(at,13,{mat:'glass',shape:'shard',speed:3.2,size:.087,min:.019,dir:axis});
+    if(live){
+      fx.flash?.(at,0xacddff,17,6,.09);
+      play('snap',{pos:at,ref:9,vol:.87,rate:.83});
+      for(let j=0;j<19;j++){
+        const a=j*3.88,d=.15+(j%5)*.55;
+        fx.add?.spawn?.(at.x,at.y,at.z,axis.x+Math.cos(a)*d,2.6*Math.sin(j*2.83)-1,axis.z+Math.sin(a)*d,
+          {life:.28+.23*Math.sin(j)**2,size:.037,c:j%2?[1,.61,.19]:[.67,.88,1],alpha:.96,grav:10,drag:1.4});
+      }
+    }
+  }
+}
+
 export function lampGrid(root,power,heads){
   const n=heads.length;
   const lamps=new T.InstancedMesh(new T.BoxGeometry(.542,.298,.043),
@@ -27,20 +44,7 @@ export function lampGrid(root,power,heads){
     if(!pool?.w)return false;
     pool.w=0;dim.value++;refresh();
     const [at,,axis]=heads[i];
-    const fx=G.fx;
-    play('glass',{pos:at,vol:.62,ref:8,rev:.31,rate:1.47});
-    if(fx){
-      fx.debrisBurst?.(at,13,{mat:'glass',shape:'shard',speed:3.2,size:.087,min:.019,dir:axis});
-      if(power.value){
-        fx.flash?.(at,0xacddff,17,6,.09);
-        play('snap',{pos:at,ref:9,vol:.87,rate:.83});
-        for(let j=0;j<19;j++){
-          const a=j*3.88,d=.15+(j%5)*.55;
-          fx.add?.spawn?.(at.x,at.y,at.z,axis.x+Math.cos(a)*d,2.6*Math.sin(j*2.83)-1,axis.z+Math.sin(a)*d,
-            {life:.28+.23*Math.sin(j)**2,size:.037,c:j%2?[1,.61,.19]:[.67,.88,1],alpha:.96,grav:10,drag:1.4});
-        }
-      }
-    }
+    shatterLight(at,axis,power.value);
     return true;
   }
   function shock(p,size){

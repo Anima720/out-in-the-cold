@@ -197,7 +197,7 @@ export function airShader(rt) {
       scenePixels:{value:new THREE.Vector2()},
       projectionInv:{value:cam.projectionMatrixInverse}, cameraWorld:{value:cam.matrixWorld},
       contact:{value:null},shade:{value:false},occlusion:{value:1},
-      dust:{value:0}, flicker:{value:1},
+      dust:{value:0}, mineHeads:{value:new Float32Array(48)},
       pressure:{value:new THREE.Vector4()},refraction:{value:0},
     },
     depthTest:false, depthWrite:false,
@@ -210,7 +210,8 @@ export function airShader(rt) {
       uniform highp sampler2D zBuf;
       uniform vec2 scenePixels;
       uniform mat4 projectionInv, cameraWorld;
-      uniform float dust, flicker, occlusion;
+      uniform float dust, occlusion;
+      uniform vec4 mineHeads[12];
       uniform vec4 pressure;
       uniform float refraction;
       varying vec2 vUv;
@@ -261,8 +262,8 @@ export function airShader(rt) {
           // cones. Clip the sample range but keep the same integration
           // lattice so that crossing its bounds never changes the phase.
           vec3 inv=mix(vec3(-1.),vec3(1.),step(vec3(0.),dir))/max(abs(dir),vec3(.00001));
-          vec3 ta=(vec3(-.75,-.5,-120.)-origin)*inv;
-          vec3 tb=(vec3(3.75,4.05,-2.)-origin)*inv;
+          vec3 ta=(vec3(-2.84,-.5,-120.)-origin)*inv;
+          vec3 tb=(vec3(5.73,4.1,-2.)-origin)*inv;
           vec3 lo=min(ta,tb),hi=max(ta,tb);
           float entry=max(0.,max(lo.x,max(lo.y,lo.z)));
           float exitDist=min(min(dist,19.),min(hi.x,min(hi.y,hi.z)));
@@ -275,13 +276,14 @@ export function airShader(rt) {
           vec3 p=origin+dir*(stride*(dither+first));
           float air=0.;
           for(int i=int(first);i<int(last);++i) {
-            float h=4.-p.y;
-            vec2 offset=vec2(p.x-1.5,mod(p.z+11.,10.)-5.);
+            float index=clamp(floor((-p.z-1.)*.1),0.,11.);
+            vec4 head=mineHeads[int(index)];
+            float h=head.y-p.y;
+            vec2 offset=vec2(p.x-head.x-head.z*h,p.z+6.+index*10.);
             float r=.2+clamp(h,0.,4.)*.51;
             float cone=max(0.,1.-dot(offset,offset)/(r*r));
             float volume=cone*cone*smoothstep(-.05,.25,h)*smoothstep(-.5,.75,p.y);
-            float lit=abs(p.z+26.)<4.?flicker:1.;
-            air+=volume*lit/(1.+h*h*.43);
+            air+=volume*head.w/(1.+h*h*.43);
             p+=dir*stride;
           }
           c+=vec3(1.,.49,.18)*air*stride*dust*.063;

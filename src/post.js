@@ -70,7 +70,7 @@ class ScenePass extends Pass {
     const fx=G.fx, wave=fx.wave, u=this.resolve.uniforms, camera=G.camera;
     worldFocus(u,camera,PP.vm.get(),thermalActive());
     u.dust.value = G.lvl === 1 && G.quality !== 'low' ? 1 : 0;
-    u.flicker.value = G.workLamp ?? 1;
+    if (u.dust.value && G.mineLamps) u.mineHeads.value = G.mineLamps.field;
     // Simulation moves the player after updateWorld. Use the camera being
     // drawn for both the light grid and the camera-relative weather.
     placeSun(W,camera);

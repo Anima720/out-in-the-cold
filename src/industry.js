@@ -173,7 +173,6 @@ function dressOffice(b,g) {
 
 export function dressMine(b,g) {
   const r=mulberry32(8818);
-  const fault=lit(0xffb465,5);
   // Trussed timber portals, ventilation trunk, cable runs and rail fastenings.
   for(let i=0;i<20;i++) {
     const z=-2-5*i;
@@ -202,19 +201,7 @@ export function dressMine(b,g) {
     block(b,x,.087,z,.27,.03,.155,'pRust',0xffffff);
     block(b,x,.135,z,.108,.029,.74,'steel',0xa8abb0);
   }
-  // Dust-covered work lights. Geometry and the resolve shader use the same 10 m rhythm.
-  for(let z=-6;z>-124;z-=10) {
-    const top=z<-100?7:4.48;
-    b.cyl(1.5,(top+4.12)/2,z,.019,.019,top-4.12,'dark',black);
-    b.cyl(1.5,4.09,z,.09,.245,.141,'pRust',0xffffff,0,0,0,14);
-    b.cyl(1.5,4.012,z,.235,.2,.015,'paper',0);
-    b.cyl(1.5,3.942,z,.097,.087,.131,z===-26?'fault':'lamp',0,0,0,0,12);
-    b.cyl(1.5,3.868,z,.098,.085,.024,'steel',steel);
-    for(let i=0;i<5;i++) {
-      const a=i*Math.PI*2/5;
-      block(b,1.5+.097*Math.sin(a),3.94,z+.097*Math.cos(a),.009,.137,.009,'dark',black);
-    }
-  }
+  // Cool emergency luminaires on the service wall.
   for(let z=-11;z>-107;z-=20) {
     block(b,-3.42,2.38,z,.19,.78,.43,'pGreen',0xffffff);
     block(b,-3.308,2.42,z,.05,.51,.155,'strip');
@@ -254,7 +241,7 @@ export function dressMine(b,g) {
   sign(g,[0,3.69,-119.735],2.56,.46,'СТВОЛ   2    ↑','',0,'#352522');
   dressOffice(b,g);
   dust(g);
-  return {fault,lamp:lit(0xffb561,5),strip:lit(0x99efff,2.35),paper:painted(0xc2bc9e),file:painted(0xe19c35)};
+  return {strip:lit(0x99efff,2.35),paper:painted(0xc2bc9e),file:painted(0xe19c35)};
 }
 
 function dust(g) {

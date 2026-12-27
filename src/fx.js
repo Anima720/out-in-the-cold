@@ -553,6 +553,7 @@ FX.explosion = (pos,size=1,o={}) => {
   const floor=groundY(x,z);
   // A shell beside a lamp head can break glass well above the snow.
   // Keep the ground cut and its particle budget strictly terrain-bound.
+  if(G.lvl===1&&size>=.38)G.mineLamps?.shock(pos,size);
   if(G.lvl===5&&(G.survival||G.stationBattle)&&size>=.38)G.relayLighting?.shock(pos,size);
   if(o.snow!==false&&y-floor<3){
     const frozen=G.lvl!==1&&indoorAt(pos)<.1;

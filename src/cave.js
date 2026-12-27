@@ -6,6 +6,7 @@ import { Builder, canvasTex, labelTex, gable } from './geom.js';
 import { M } from './mats.js';
 import { W } from './world.js';
 import { dressMine, dressHoist, laptop } from './industry.js';
+import { mineLamps } from './mine-lights.js';
 import { dispatchRoom } from './mine-office.js';
 import { brokenGallery } from './mine-rubble.js';
 import { dressLanding, dressDepot, rockPillar } from './depot.js';
@@ -90,7 +91,7 @@ function mineLights(t) {
   // The farther end of the sliding bank is always at least 15 m away.
   // Lend it to the reading lamp while inside the dispatch wing.
   const spare = Math.abs(P.pos.z + 62) < 12 ? (P.pos.z+6+10*first < -15 ? 0 : 3) : -1;
-  const flicker = G.workLamp = .96 + .04*Math.sin(t*9) - .6*Math.pow(Math.max(0,Math.sin(t*2.8)*Math.sin(t*5.9)), 8);
+  G.mineLamps.update(t,G.dt);
   for (let i = 0; i < 4; i++) {
     const n = i + first, l = CV.lights[i];
     if(i===spare){
@@ -99,8 +100,12 @@ function mineLights(t) {
       continue;
     }
     l.color.set(0xffac58);l.distance=13.5;
-    l.position.set(1.5, 3.72, -6-10*n);
-    l.intensity = n < 0 || n > 11 ? 0 : (n === 2 ? flicker : 1)*(n >= 10 ? 45 : 31);
+    const head=G.mineLamps.heads[n];
+    if(!head){l.intensity=0;continue;}
+    l.position.copy(head.at);
+    l.position.y-=.222;
+    l.position.x+=.222*Math.sin(head.angle);
+    l.intensity = head.power*(n >= 10 ? 45 : 31);
   }
   const cool = CV.lights[4], side = CV.lights[5];
   const sign = Math.round((-P.pos.z - 11) / 20);
@@ -111,7 +116,6 @@ function mineLights(t) {
   } else {
     side.position.set(7.5, 2.76, -62); side.color.set(0xd7e9ec); side.intensity = 10.7; side.distance = 11;
   }
-  if (CV.fault) CV.fault.emissiveIntensity = 5*flicker;
   CV.flash.intensity = damp(CV.flash.intensity, P.pos.x > 3.35 ? 10.5 : 22.2, 4.5, G.dt);
 }
 
@@ -256,7 +260,8 @@ function buildMine() {
   B.boxC(0, 6.98, CZ, 4.6, 0.04, 4.2, 'dark', 0x050505);                                                   // shaft mouth in the roof
   CV.cols.push([-1.9, 0, CZ - 1.75, 1.9, 3.0, CZ - 1.55, 'metal'], [-1.9, 0, CZ - 1.6, -1.65, 3, CZ + 1.6, 'metal'], [1.65, 0, CZ - 1.6, 1.9, 3, CZ + 1.6, 'metal']);
   CV.cage = new THREE.Vector3(0, 0, CZ);
-  const dress = dressMine(B,g); CV.fault = dress.fault;
+  const dress = dressMine(B,g);
+  G.mineLamps = mineLamps(g,B,CV.lights);
   B.build({ ...M, ...dress, ...dressLanding(B, g), ...dispatchRoom(B, CV.cols) }, g);
   CV.colsMine = CV.cols;
 }
@@ -735,6 +740,7 @@ G.leaveCave = () => {
   G.groundFn = null; G.lvl = 2;
 };
 function colliders() {
+  if (G.lvl===1) G.mineLamps.reset(addBox);
   if (G.lvl===3) for (const truck of CV.trucks) attachBody(truck,'mine');
   for (const c of CV.cols) addBox(c[0], c[1], c[2], c[3], c[4], c[5], c[6] || 'rock', c[7] || '');
   for (const l of [CV.coverMine, CV.coverB, CV.coverS]) if (l) for (const c of l) c.used = null;

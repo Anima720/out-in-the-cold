@@ -19,6 +19,7 @@ import { workshop } from './model-kit.js';
 import { airDefenceTube, grenadeTube, rocketBody } from './model-launcher.js';
 import { armoryMaterials } from './armory.js';
 import { coatEquipment,onSleeves } from './winter-kit.js';
+import { lightArmsInMine } from './mine-lights.js';
 import { sampleWorkLight } from './station-night.js';
 import { driveHands, rigArm } from './hand-motion.js';
 import { input, key } from './input.js';
@@ -737,6 +738,10 @@ export function updateViewmodel(dt, p) {
     W.fill.intensity=.68+(1-Math.min(1,sk))*.21+ind*.04;
   }
   fieldLight(W,dt,IN.cam||0);
+  if(G.lvl===1){
+    workPoint.set(.104,-.186,-.419).applyQuaternion(G.camera.quaternion).add(G.camera.position);
+    lightArmsInMine(W,workPoint,_viewQ);
+  }
   // The viewmodel uses a separate scene. Borrow the direction of the
   // reflected flame, including the falloff across the station windows.
   const heat=G.fx?.embers;
