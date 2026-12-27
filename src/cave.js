@@ -815,7 +815,7 @@ G.startCave = (k, cont) => {
     t.h.crouchT = 1; t.p5 = 'kneel'; t.look = new THREE.Vector3(-0.5, 0, -2.5);
     C.ph = 'wake';
     if (!G.opening) musicMode('p1dark');
-    after(1.0, () => HUD.locCard(['坍塌', '西伯利亚 · 钻石矿 · 地下 430 米', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第一部分']));
+    after(1.0, HUD.prepareLoc(['坍塌', '西伯利亚 · 钻石矿 · 地下 430 米', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第一部分']));
     say('P1_TRUCK_00', 1.5); say('P1_GRIN_01', 0.6); say('P1_SAND_02', 0.4);
     after(9.0, () => {
       C.ph = 'adv1'; HUD.objective('带队找到出路');
@@ -841,7 +841,7 @@ G.startCave = (k, cont) => {
     C.ph = 'ride'; C.rideT = 0; C.v = 0; HUD.objective(null); HUD.setMarker(null);
     blendLook(0);
     musicMode('p2ride');
-    after(0.8, () => HUD.locCard(['升井', '西伯利亚 · 钻石矿 · 主井提升机', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第二部分']));
+    after(0.8, HUD.prepareLoc(['升井', '西伯利亚 · 钻石矿 · 主井提升机', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第二部分']));
     say('P2_GRIN_01', 5.2); say('P2_TRUCK_03', 0.8); say('P2_SAND_01', 0.8); say('P2_TRUCK_01', 0.9);
   }
   HUD.show(true);

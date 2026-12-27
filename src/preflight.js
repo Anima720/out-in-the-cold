@@ -376,7 +376,8 @@ export function needsStage() {
 }
 
 // 1 holds the loading display. -1 submits the frozen scene behind the
-// curtain. -2 reveals it after the GPU retires the first actual render.
+// curtain. -3 draws the ordinary (non-priming) pass under the same
+// screen. -2 releases the simulation after both surfaces have retired.
 export function stage(vm) {
   if(firstDraw){
     if(firstDraw.key!==section())cancelPreparation();
@@ -385,6 +386,15 @@ export function stage(vm) {
       if(f&&!gl.isContextLost()&&performance.now()-firstDraw.start<10000&&
           gl.clientWaitSync(f,0,0)===gl.TIMEOUT_EXPIRED)return 1;
       if(f)gl.deleteSync(f);
+      firstDraw.fence=null;
+      // A prime pass can force different shading paths: empty gas,
+      // distant surfaces and the scene-probe capture. Submit the normal
+      // pass too, with the live minimap, location and weapon layers. The
+      // compositor and WebGL process deliver separate command streams.
+      if(!firstDraw.normal&&G.state==='play'&&!G.opening&&!G.wingFilm){
+        firstDraw.normal=true;
+        return -3;
+      }
       firstDraw=null;
       return -2;
     }
@@ -448,13 +458,13 @@ export function stage(vm) {
   return -1;
 }
 
-export function submitted(){
+export function submitted(normal=false){
   const gl=G.renderer.getContext();
   // Compilation alone doesn't submit any geometry. Wait asynchronously for
   // VAOs, the complete post chain, first shadow map and any deferred links.
-  firstDraw={key:section(),start:performance.now(),fence:gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)};
+  firstDraw={key:section(),normal,start:performance.now(),fence:gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)};
   if(firstDraw.fence)gl.flush();
-  if(note)note.textContent='检查画面';
+  if(note&&!normal)note.textContent='检查画面';
 }
 
 export function staged() {

@@ -347,7 +347,7 @@ G.startPart5 = (k, cont) => {
     for (const m of [t, g]) m.h.yaw = 0;
     P5.ph = 'approach';
     HUD.fade(1, 0); setTimeout(() => HUD.fade(0, 3), 50);
-    after(1.2, () => HUD.locCard(['最后阵地', '西伯利亚 · 废弃预警雷达站 · 07:40', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第六部分']));
+    after(1.2, HUD.prepareLoc(['最后阵地', '西伯利亚 · 废弃预警雷达站 · 07:40', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第六部分']));
     musicMode('p5calm');
     say('P5_GRIN_01', cont ? 1.5 : 2.5); say('P5_TRUCK_00', 0.5); say('P5_SAND_02', 0.5);
     after(5.5, () => { for (const m of [t, g]) toPost(m); });

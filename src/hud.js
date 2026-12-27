@@ -99,7 +99,7 @@ HUD.clearScene = () => {
   HUD.objective(null); HUD.setMarker(null); HUD.setThreat(null); HUD.setPrompt(null);
   HUD.setUpload(null); HUD.setHold(null); HUD.setLock(null); HUD.hideBig(); HUD.say(null);
   HUD._locT = HUD._toT = HUD._objT = HUD.hitT = 0; HUD._pT = undefined;
-  HUD.loc.classList.remove('on'); HUD.toastEl.classList.remove('on');
+  HUD.loc.classList.remove('on','primed'); HUD.toastEl.classList.remove('on');
   HUD.dmg.replaceChildren(); HUD.dmgList.length = 0;
   G.otherPrompt = false; G.pickPrompt = null; G.clearDrops?.();
 };
@@ -135,9 +135,23 @@ HUD.damage = (ang, amt) => {
   HUD.dmgList.push({ el, t: 0, a: clamp(amt / 25, 0.4, 1) });
 };
 HUD.setMarker = (pos, label) => { HUD.mk = pos ? { pos, label } : null; };
-HUD.locCard = (lines) => {
+function placeCard(lines) {
   HUD.loc.innerHTML = `<i></i><b>${lines[0]}</b>` + lines.slice(1).map((l) => `<span>${l}</span>`).join('');
-  HUD.loc.classList.remove('on'); void HUD.loc.offsetWidth; HUD.loc.classList.add('on');
+}
+// Chapter typography is ready while the stage is covered. The original
+// director delay is still in charge of when the seven-second fade begins.
+HUD.prepareLoc = lines => {
+  placeCard(lines);
+  HUD.loc.classList.remove('on');
+  HUD.loc.classList.add('primed');
+  return () => {
+    if(!HUD.loc.classList.replace('primed','on'))return HUD.locCard(lines);
+    HUD._locT=7;
+  };
+};
+HUD.locCard = (lines) => {
+  placeCard(lines);
+  HUD.loc.classList.remove('on','primed'); void HUD.loc.offsetWidth; HUD.loc.classList.add('on');
   HUD._locT = 7;
 };
 HUD.fade = (to, dur = 1, color = '#000') => {
@@ -176,7 +190,10 @@ HUD.showMenu = (cls, html, handlers = {}) => {
   HUD.menu.className = 'menu on ' + cls; HUD.menu.innerHTML = html;
   for (const [sel, fn] of Object.entries(handlers)) HUD.menu.querySelectorAll(sel).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); fn(e); }));
 };
-HUD.show = (on) => { HUD.root.classList.toggle('hud-on', on); };
+HUD.show = (on) => {
+  if(on)MM.acc=1;
+  HUD.root.classList.toggle('hud-on',on);
+};
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
 // Null also covers throw-back and the follow-through after release. Zero is visible.

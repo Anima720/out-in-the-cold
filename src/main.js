@@ -440,7 +440,7 @@ function frame(now) {
     // Prime the playable camera once, behind the same gate as the opening.
     tick(rdt, true, loading===-1);
     if (needsStage()) return;
-    if (loading === -1) { submitted(); return; }
+    if (loading === -1 || loading === -3) { submitted(loading===-3); return; }
     if (loading === -2) { staged(); last = performance.now(); }
     window.__frames = (window.__frames || 0) + 1;
   }

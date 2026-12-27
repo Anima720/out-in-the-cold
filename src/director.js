@@ -108,7 +108,7 @@ export function startCheckpoint(k) {
     setInvWalls(false);
     D.phase = 'board';
     HUD.fade(1, 0); setTimeout(() => HUD.fade(0, 2.5), 50);
-    after(1.0, () => HUD.locCard(['铁马', '西伯利亚 · 钻石矿运矿支线 · 06:12', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第三部分']));
+    after(1.0, HUD.prepareLoc(['铁马', '西伯利亚 · 钻石矿运矿支线 · 06:12', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第三部分']));
     musicMode('intro');
     say('SAND_01', 0.8); say('GRIN_01', 3.6);
     after(1.4, () => { HUD.objective('追上列车'); HUD.setMarker(new THREE.Vector3(0.8, DECK + 0.6, 31.5), ''); });
