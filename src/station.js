@@ -12,6 +12,7 @@ import { play } from './audio.js';
 import { W } from './world.js';
 import { setIndoor, IN } from './indoor.js';
 import { stationRack, updateRack } from './station-armory.js';
+import { roofPlant, roofBoxes, dishBase, dishDrive } from './relay-roof.js';
 import { relayInterior } from './relay-interior.js';
 import { dressStation } from './relay.js';
 import { stationFence, finishStation } from './station-finish.js';
@@ -228,8 +229,7 @@ export function buildStation() {
     const a=-1.2+i*.4;
     post.capsule(1.5+Math.sin(a)*.85,R+.18,-3.75-Math.cos(a)*.85,.16,.3,'cloth',0xb3a383,0,a,Math.PI/2,1.1,1);
   }
-  solid(3.5, R, -3.0, 5.0, R + 0.9, -1.8, 'steel', 0x7b7f80, 'metal');
-  solid(2.0, R, 2.0, 3.2, R + 0.7, 3.4, 'steel', 0x7b7f80, 'metal');
+  roofBoxes(R,solid);
   for (let i = 0; i < 6; i++) B.boxC(-6.5 + i * 2.4, R + 0.08, -2.3, 0.3, 0.16, 0.3, 'steel', 0x45484a);
   B.boxC(1, R + 0.06, -2.3, 14, 0.06, 0.18, 'steel', 0x45484a);
   // --- generator (west side)
@@ -364,7 +364,9 @@ export function buildStation() {
   S.instruments = dressStation(B, root, mats, R);
   S.serviceLights=serviceBeacons(B,root);
   finishStation(S,B,ground,R);
-  relayInterior(B,mats);
+  const print=relayInterior(B,mats);
+  S.spinFan=roofPlant(B,root,mats,R,print);
+  dishBase(B,R,print);
   post.build(mats,S.roofPost.root);
   for(const stack of S.stacks){
     const b=new Builder();
@@ -398,6 +400,7 @@ export function buildStation() {
     seg(db, V3(Math.cos(a) * r, Math.sin(a) * r, zAt(r)), V3(Math.cos(a) * 0.1, Math.sin(a) * 0.1, FZ - 0.2), 0.026, 'steel', 0x8b8f90); }
   { const a = Math.PI * 1.25, r = RR * 0.97; seg(db, V3(Math.cos(a) * 0.14, Math.sin(a) * 0.14, FZ - 0.3), V3(Math.cos(a) * r, Math.sin(a) * r - 0.05, zAt(r) - 0.03), 0.013, 'dark', DK); // feed cable down a strut,
     seg(db, V3(Math.cos(a) * r, Math.sin(a) * r - 0.05, zAt(r) + 0.1), V3(Math.cos(a) * 0.4, Math.sin(a) * 0.4, DZ + 0.15), 0.013, 'dark', DK); } // round the rim to the hub
+  dishDrive(yb,db,mats.dish,zAt);
   const dishYaw = new THREE.Group(); dishYaw.position.set(-3.5, R + 2.2, -0.5); root.add(dishYaw); yb.build(mats, dishYaw);
   const dishEl = new THREE.Group(); dishEl.position.set(0, 0.85, 0.05); dishYaw.add(dishEl); db.build(mats, dishEl);
   S.feedLocal = new THREE.Vector3(0, 0, FZ - 0.3);
@@ -569,6 +572,7 @@ export function updateStation(dt) {
   updateRack(S.rack);
   if (S.powered&&!G.survival?.facility?.units.radar.broken) S.radar.rotation.y += dt * 1.1;
   S.serviceLights?.(G.t,S.powered);
+  S.spinFan?.(dt,S.powered);
   S.instruments(dt, S.powered, S.uplink, S.dish);
   const dr = S.door;
   if (dr) {

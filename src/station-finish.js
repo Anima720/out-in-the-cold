@@ -5,6 +5,7 @@ import { THREE, mulberry32 } from './core.js';
 import { canvasTex } from './geom.js';
 import { yardDetail } from './station-yard.js';
 import { block, beam } from './industry.js';
+import { crust } from './winter-crust.js';
 import { snowBrush, surfaceSnow } from './north-snow.js';
 
 const sides=[-1,1], iron=0x595e5b, dark=0x2e3637, nickel=0x898e89;
@@ -305,13 +306,14 @@ function operations(s,power,wear){
     sh.uniforms.relayRect={value:rect};
     sh.uniforms.relayPower=power;
     sh.uniforms.roofSlush={value:roof};
+    sh.uniforms.roofCrystals={value:crust()};
     sh.uniforms.watchNight=s.nightActive;
     sh.uniforms.winterWear={value:wear};
     sh.vertexShader='varying vec4 vBlock;\n'+sh.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\nvBlock=vec4(position,normal.y);');
     sh.fragmentShader=`
       varying vec4 vBlock;
-      uniform sampler2D relayMask,winterWear,roofSlush;
+      uniform sampler2D relayMask,winterWear,roofSlush,roofCrystals;
       uniform vec4 relayRect;
       uniform float relayPower,watchNight;
       `+sh.fragmentShader
@@ -348,16 +350,23 @@ function operations(s,power,wear){
       `)
       .replace('#include <lights_physical_fragment>',`
         ${blockGloss}
-        if(watchNight>.5){
-          if(abs(vBlock.y-4.3)<.006 && vBlock.w>.9){
-            vec4 marks=texture2D(roofSlush,(vBlock.xz-relayRect.xy)*relayRect.zw);
-            vec3 crystals=texture2D(normalMap,vNormalMapUv*1.8).xyz;
-            float crust=clamp(marks.g*(.71+crystals.r)+marks.b*.72,0.,1.);
-            diffuseColor.rgb*=1.-.69*marks.r-.37*crust+.122*marks.a;
-            diffuseColor.rgb*=.738+.428*crystals.r+.086*(grain.b-age.r);
-            normal=normalize(normal+mat3(viewMatrix)*vec3(crystals.x-.5,0.,crystals.y-.5)*.32);
-            roughnessFactor=mix(roughnessFactor,.406,crust);
-          }else if(vertical>.74){
+        {
+          if(abs(vBlock.y-4.3)<.006 && vBlock.w>.9 && qBlock.x<8.22 && qBlock.z<5.21){
+            vec2 t=(vBlock.xz-relayRect.xy)*relayRect.zw;
+            vec4 crystals=texture2D(roofCrystals,vBlock.xz*.371);
+            vec4 drift=texture2D(roofCrystals,mat2(.057,.1,-.125,.062)*vBlock.xz);
+            vec4 marks=texture2D(roofSlush,t+.0026*(drift.rg-.5));
+            vec4 trace=texture2D(roofSlush,t+vec2(.002,.0029));
+            float crush=clamp(marks.g*(.596+drift.b)+marks.b*.87,0.,1.);
+            float raised=(trace.b-marks.b)*.385+(trace.g-marks.g)*.201;
+            vec2 slope=.377*(crystals.rg-.5)+.215*(drift.rg-.5)+raised;
+            float frost=clamp(.52+.77*(drift.b-.47)+.594*(crystals.b-.49),0.,1.);
+            diffuseColor.rgb=mix(vec3(.326,.39,.469),vec3(.756,.78,.784),frost);
+            diffuseColor.rgb*=max(.155,1.-.61*marks.r-.54*crush+.16*marks.a+raised);
+            diffuseColor.rgb*=1.-.29*smoothstep(.815,.94,crystals.a)*crush;
+            normal=normalize(nonPerturbedNormal+mat3(viewMatrix)*vec3(slope.x,0.,slope.y));
+            roughnessFactor=mix(.791,.398,crush);
+          }else if(vertical>.74 && hall<.5){
             // Cast panels have slightly recessed anchors, a capillary
             // band at the snow line and deposits below the coping.
             vec2 panel=vec2(vBlock.x+vBlock.z,vBlock.y);
@@ -386,7 +395,7 @@ function operations(s,power,wear){
         ${blockLighting}
       `);
   };
-  mat.customProgramCacheKey=()=> 'relayConcrete4';
+  mat.customProgramCacheKey=()=> 'relayConcrete5';
 }
 
 function portal(b){

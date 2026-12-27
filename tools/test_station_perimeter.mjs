@@ -52,6 +52,28 @@ function walk(x,z,dx,dz,steps=60){
   return e.pos;
 }
 enter(true);
+{
+  const fans=S.root.children.filter(m=>m.name==='Relay / air handler');
+  assert.equal(fans.length,2);
+  const sample=()=>fans.map(m=>m.rotation.y);
+  const angle=sample();
+  setPower(true);
+  for(let i=0;i<50;i++)updateStation(.02);
+  const spin=sample();
+  setPower(false);
+  updateStation(.1);
+  const runout=sample();
+  for(let i=0;i<300;i++)updateStation(.04);
+  const coast=sample();
+  updateStation(.1);
+  for(const [i,m] of fans.entries()){
+    const {x,y,z}=m.position;
+    assert.ok(G.boxes.some(c=>c.min.x<x&&x<c.max.x&&c.min.z<z&&z<c.max.z
+      &&Math.abs(c.max.y-y-.091)<.001),'rotor outside its cover');
+    assert.ok(spin[i]-angle[i]>2&&runout[i]>spin[i]&&m.rotation.y-coast[i]<.001);
+  }
+  console.log('PASS two roof air handlers match their covers and coast to a stop without power');
+}
 const meshOf=material=>S.root.children.find(m=>m.material===material);
 const fabric=meshOf(S.mats.fence);
 const fences=G.boxes.filter(b=>b.tag==='fence');

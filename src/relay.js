@@ -154,7 +154,7 @@ function exterior(b,root,h) {
       const anchor=-7.68+i*1.16+r()*.35;
       for(let j=0;j<6;j++){
         const len=.06+Math.pow(r(),2)*.42;
-        b.cyl(anchor+j*.07,4.86-len*.5,edge,.022+r()*.025,.003,len,'icicle',0,0,0,(r()-.5)*.1,5);
+        b.cyl(anchor+j*.07,4.918-len*.5,edge,.022+r()*.025,.003,len,'icicle',0,0,0,(r()-.5)*.1,5);
       }
     }
     for(let i=0;i<16;i++) block(b,i-7.5,4.91,edge*.97,1,.055+r()*.08,.39,'snow',0xf4f5ff);
