@@ -15,7 +15,16 @@
 #ui:has(.menu.on) .watch-status,
 .watch-status[hidden],
 .watch-status [hidden] { display:none; }
-#ui:has(.watch-status) .toast { left:50%; right:auto; bottom:24%; translate:-50% 0; text-align:center; }
+#ui:has(.watch-status) .toast {
+  left:50%; right:auto; bottom:24%; translate:-50% 0; text-align:center;
+  color:#ffdda0; padding:.38em .83em .44em; text-shadow:none;
+  background:rgba(5,15,22,.81); border-left:2px solid currentColor;
+  width:max-content; max-width:min(75vw,28em); box-sizing:border-box;
+}
+/* Rasterize the actual support strip under the loading cover. Keep
+   opacity as the only transition, including the first radio call. */
+#ui:has(.watch-warm) > .toast:not(.on) { opacity:.005; transition:none; will-change:opacity; }
+#ui:has(.watch-warm) > .toast:empty::before { content:"长夜守望　·　支援"; }
 .watch-status section { position:absolute; box-sizing:border-box; }
 .watch-status kbd, .watch-overlay kbd {
   display:inline-block; padding:.06em .34em; font:600 .95em/1.2 var(--f);

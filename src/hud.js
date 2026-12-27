@@ -181,7 +181,10 @@ HUD.bigCard = (title, sub, dur = 5) => {
 };
 HUD.hideBig = () => { HUD._bigT = 0; HUD.big.classList.remove('on'); };
 HUD.toast = (t) => {
-  HUD.toastEl.textContent = t; HUD.toastEl.classList.remove('on'); void HUD.toastEl.offsetWidth; HUD.toastEl.classList.add('on');
+  // A second message refreshes this one in place. Do not measure layout
+  // in the middle of a squad spawn or while changing weapons.
+  HUD.toastEl.textContent = t;
+  HUD.toastEl.classList.add('on');
   HUD._toT = 1.8;
 };
 HUD.setSlowmo = (on) => { HUD.slow.classList.toggle('on', on); };
