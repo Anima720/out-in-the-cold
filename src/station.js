@@ -1,6 +1,7 @@
 import { attachRadio } from './signals.js';
 // Part 5 "最后阵地": the abandoned Soviet early-warning radar station.
 // Static level (no train frame). North = -z. The station sits on a plateau at y=0; ridge to the north.
+import { forestLight } from './snow-horizon.js';
 import { treeMeshes } from './trees.js';
 import { G, THREE, clamp, lerp, mulberry32 } from './core.js';
 import { Builder, mat4 } from './geom.js';
@@ -362,6 +363,7 @@ export function buildStation() {
   S.instruments = dressStation(B, root, mats, R);
   S.serviceLights=serviceBeacons(B,root);
   finishStation(S,B,ground,R);
+  forestLight(ground,mtx,S.cols,W.sunDir);
   const print=relayInterior(B,mats);
   S.spinFan=roofPlant(B,root,mats,R,print);
   dishBase(B,R,print);

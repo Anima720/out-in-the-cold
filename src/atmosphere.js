@@ -1,6 +1,7 @@
 // Linear HDR sky and participating dust. Render the latter in the existing resolve pass,
 // before the weapon. The resolved scene depth stops shafts at solid walls and actors.
 import { G, THREE } from './core.js';
+import { polarLights } from './polar-light.js';
 import { focusUniforms,lensGLSL } from './focus.js';
 import { volumeBindings,volumeResolve } from './sun-volume.js';
 import { resolveAO } from './horizon.js';
@@ -110,6 +111,7 @@ float noise(vec2 p) {
   vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return texture2D(lattice,(i+f+256.5)/512.).r;
 }
+${polarLights}
 const mat2 turn=mat2(1.62,1.22,-1.22,1.62);
 // The broad bank casts its own shadow. Limit the finer layer to the
 // available angular resolution, especially close to the horizon.
@@ -137,25 +139,41 @@ void main() {
     (1.-smoothstep(.36,1.04,stepPx*24.));
   float n=cloud*.74+veil*.35+wisps*.083;
   vec3 col=mix(bot,top,pow(min(h*2.2,1.),.8));
+  float pixel=clamp(length(fwidth(d))*.525, .00006,.019);
+  float optical=clamp(n+.114*uPolar+.092*uStormSky,0.,1.);
+  float cover=smoothstep(.34,.716,optical);
+  float core=smoothstep(.51,.898,optical);
+  vec2 slope=loft.yz*.52+(roll.yz*turn)*.26;
+  float face=clamp(.49-.85*dot(slope,sunDir.xz),0.,1.);
+  // Sample the bank above and ahead of the illuminated edge. Grazing
+  // light is screened farther into the cloud at sunrise.
+  vec2 incident=sunDir.xz*vec2(1.,1.45)*(.19+.21*uDawn);
+  vec2 base=p*1.35+wind;
+  float upstream=.6*noise(base+incident)+.4*noise(turn*(base+.35*incident)+2.4);
+  float silver=clamp(.45+(cloud-upstream)*1.61+.62*(face-.5),.012,1.);
+  float feather=smoothstep(.32,.57,n)*(1.-smoothstep(.56,.79,n));
+  float through=1.-cover*(.476+.507*core);
   if(uPolar>0.) {
-    float bright=pow(sd,7.);
-    float haze=exp(-abs(h-.09)*6.);
-    vec3 warm=vec3(1.,.68,.42);
-    vec2 slope=loft.yz*.52+(roll.yz*turn)*.26;
-    float face=clamp(.49-.82*dot(slope,sunDir.xz),0.,1.);
-    float cover=smoothstep(.34,.71,n+.115*uPolar);
-    float core=smoothstep(.45,.85,n+.048*uPolar);
-    float lining=smoothstep(.37,.55,n)*(1.-smoothstep(.56,.73,n));
-    col+=vec3(.16,.17,.18)*haze+warm*bright*.24;
-    vec3 ice=mix(top,bot,.215+.51*veil);
-    ice*=1.23-.68*core+.35*face+.16*wisps;
-    ice+=warm*(.57*bright+.19*haze)*lining*(.43+.8*face);
-    col=mix(col,ice,cover*smoothstep(.01,.2,h)*.94);
-    float t=1.-cover*(.51+.39*core);
+    float bright=pow(sd,6.);
+    float haze=exp(-abs(h-.079)*7.56);
+    float altitude=smoothstep(.019,.21,h);
+    vec3 warm=mix(vec3(1.,.769,.563),vec3(1.,.476,.163),uDawn);
+    vec3 vapour=mix(1.14*top,bot,.17+.45*veil);
+    vapour*=1.24-.823*core+.38*silver+.21*wisps;
+    vapour*=mix(vec3(1.),vec3(.81,.889,1.03),core);
+    vapour+=warm*(.514*bright+.192*haze)*feather*(.236+1.1*silver);
+    vec3 high=mix(top,vec3(.054,.123,.232),.42*uDawn);
+    vec3 air=mix(bot,high,pow(min(h*1.991,1.),.82));
+    air+=vec3(.171,.17,.169)*haze+warm*bright*(.13+.108*uDawn);
+    air+=warm*exp(-abs(h-.151)*8.)*uDawn*(.085+.34*bright);
+    float sweep=detail((p+wind*.54)*vec2(3.14,17.2),stepPx*14.);
+    air+=vec3(.124,.144,.159)*smoothstep(.41,.8,sweep)*smoothstep(.16,.46,h);
+    col=mix(air,vapour,cover*altitude*.964);
+    vec3 edge=warm*(.48+.53*silver)*pow(sd,14.)*feather;
+    col+=edge*(.49+.57*uDawn);
     float a=length(d-sunDir);
-    col+=warm*t*(.81*pow(sd,15.)+.58*pow(sd,100.)+.98*pow(sd,850.));
-    col+=vec3(4.5,3.5,2.15)*t*(1.-smoothstep(.017,.023,a));
-    col=mix(bot,col,smoothstep(-.015,.16,d.y));
+    col+=lowSun(d,pixel,a,sd,core,through)*(1.-.51*uStormSky);
+    col=mix(bot,col,smoothstep(-.021,.144,d.y));
   } else {
     // Preserve the epilogue's own palettes.
     float cut=smoothstep(.35,.75,n);
@@ -163,26 +181,29 @@ void main() {
     col+=vec3(1.,.86,.68)*(pow(sd,18.)*.35+pow(sd,3.)*.08)*(1.-cut*.6);
     col=mix(col,bot,(1.-smoothstep(0.,.22,h))*uFog);
   }
-  // Dawn and dusk are continuous. The visible disc and the directional
-  // shadow share the chapter's light vector through the transition.
-  if(uNight>.27){
-    float radius=length(d-sunDir);
-    vec2 cell=p*135.;
-    float width=stepPx*135.;
-    float st=hash(floor(cell));
-    float star=(1.-smoothstep(.3,1.25,width))*
-      (1.-smoothstep(.29-.24*width,.51+.24*width,length(fract(cell)-.5)));
-    float veilWind=p.x*.67+sin(p.y*1.54+uT*.055)*.38+uT*.047;
-    float ribbons=pow(max(0.,1.-abs(d.y-.36-.1*sin(veilWind*3.6))*4.4),2.);
-    float striations=noise(vec2(veilWind*23.,d.y*2.1));
-    vec3 moon=mix(bot,top,smoothstep(-.02,.32,h));
-    moon+=smoothstep(.9988,1.,st)*.79*star*smoothstep(.12,.33,h);
-    moon+=vec3(.035,.137,.117)*ribbons*(.59+.41*striations);
-    moon+=vec3(.34,.48,.73)*(.12*exp(-radius*6.)+.35*exp(-radius*20.));
-    moon+=vec3(1.87,2.12,2.22)*(.6+.48*noise(d.xz*140.))*(1.-smoothstep(.02,.023,radius));
-    moon=mix(moon,vec3(.091,.143,.201),smoothstep(.32,.72,n)*.7*smoothstep(.03,.17,h));
-    moon+=vec3(.13,.045,.019)*exp(-h*12.)*pow(max(0.,-d.z),5.);
-    col=mix(col,mix(bot,moon,smoothstep(.0,.132,h)),smoothstep(.27,.72,uNight));
+  // Keep the moon above the ridge until it fades. The sun emerges
+  // separately, instead of the moon itself changing colour and falling.
+  if(uNight>.105){
+    vec3 axis=uDawn>.001?normalize(vec3(.395,.524,-.78)):sunDir;
+    float a=length(d-axis);
+    float phase=pow(clamp(dot(d,axis),0.,1.),10.);
+    vec3 sky=mix(bot,top,smoothstep(-.009,.365,h));
+    float open=clamp(1.-.89*cover-.31*uStormSky,0.,1.);
+    sky+=constellations(d,pixel)*open*smoothstep(.133,.378,h);
+    if(d.y>.04&&d.y<.83)
+      sky+=curtain(d,pixel)*smoothstep(.044,.189,h)*(.24+.69*open)*(1.-.78*uStormSky);
+    vec3 reflected=vec3(.36,.59,.87);
+    vec3 halo=reflected*(.112*exp(-a*5.3)+.342*exp(-a*28.)+.018*exp(-abs(a-.382)*93.));
+    vec3 ice=mix(vec3(.046,.085,.145),vec3(.071,.143,.224),face*.46+.34*veil);
+    ice*=1.19-.91*core+.26*silver+.27*wisps;
+    ice+=reflected*feather*(.01+.129*phase)*(.31+.86*silver);
+    float cloudEnd=smoothstep(.024,.183,h);
+    sky=mix(sky,ice,cover*cloudEnd*.72);
+    float moonlight=1.-smoothstep(.24,.94,uDawn);
+    sky+=halo*(.342+.62*through)*moonlight;
+    sky+=lunarDisc(d,axis,pixel,a)*(.21+.79*through)*(1.-.71*uStormSky)*moonlight;
+    sky+=vec3(.109,.044,.018)*exp(-h*11.)*pow(max(0.,-d.z),5.);
+    col=mix(col,mix(bot,sky,smoothstep(.0,.136,h)),smoothstep(.105,.602,uNight));
   }
   gl_FragColor=vec4(col,1.);
   #include <tonemapping_fragment>

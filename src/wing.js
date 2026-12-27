@@ -14,7 +14,7 @@ const tmp=()=>new T.Vector3();
 
 function strikePass(kit,world,parent,sound,camera,groundY,strike,effects,random){
   const scene=new T.Group();scene.name='strike flight';scene.visible=false;parent.add(scene);
-  const plane=buildJet(kit),mark=targetBeacon(kit,scene),vapor=vaporPair(kit,scene);
+  const plane=buildJet(kit),mark=targetBeacon(kit,scene),vapor=vaporPair(kit,scene,true);
   scene.add(plane.root);
   const loads=plane.stores.map((store,i)=>{
     const model=store.clone();
@@ -42,7 +42,7 @@ function strikePass(kit,world,parent,sound,camera,groundY,strike,effects,random)
   for(const side of [-1,1]){
     const aircraft=buildWingman(kit,plane,side<0?28:29);
     escort.add(aircraft.root);
-    flight.push({aircraft,side,wake:vaporPair(kit,escort),dist:0});
+    flight.push({aircraft,side,wake:vaporPair(kit,escort,true),dist:0});
   }
   let tracked=null,salute=false;
   function call(pos,armor){
@@ -104,7 +104,7 @@ function strikePass(kit,world,parent,sound,camera,groundY,strike,effects,random)
       root.position.set(-3.12+d*dx-offset*dz,altitude+side*.37*Math.sin(elapsed*1.8),-6.1+d*dz+offset*dx);
       root.rotation.set(Math.atan(slope),-course,roll+.034*side*Math.sin(u*2.13),'YXZ');
       aircraft.animate(elapsed+side*.283+.34,.79+.174*smooth(u+.18)+side*.018);
-      f.wake(root,elapsed,.45*envelope,51+Math.max(0,u)*5.41);
+      f.wake(root,elapsed+side*.38,.43*envelope,45+Math.max(0,u)*5.41);
       const dist=root.position.distanceTo(camera.position);
       const shift=dt?clamp((f.dist-dist)/(dt*343),-.27,.27):0;
       f.engine?.set(camera,root.position,(side?.63:.81)*envelope,.993+shift+.035*side,41);
@@ -168,7 +168,7 @@ function strikePass(kit,world,parent,sound,camera,groundY,strike,effects,random)
   }
   function warm(renderer){monitor.warm(renderer,parent);}
   function dispose(){stop();monitor.dispose();}
-  return {stop,saluteRun,call,update,dispose,render,warm,get active(){return scene.visible;}};
+  return {stop,saluteRun,call,update,dispose,render,warm,get active(){return scene.visible;},get formation(){return salute?flight:null;}};
 }
 
 export function createAirWing({scene,camera,getTargets=()=>[],strike,groundY=()=>0,center=new T.Vector3(0,0,-20),random=Math.random,radio}){
@@ -183,6 +183,7 @@ export function createAirWing({scene,camera,getTargets=()=>[],strike,groundY=()=
     standDown(){if(!disposed)jet.stop();},
     flyover(){if(!disposed&&!paused)jet.saluteRun();},
     get jetActive(){return jet.active;},
+    get formation(){return jet.formation;},
     get heloActive(){return helo.active;},
     get helo(){return helo.unit;},
     // Include hidden aircraft in the station's parallel shader compilation.

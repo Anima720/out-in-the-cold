@@ -63,24 +63,29 @@ export function closingWave(s){
   }
 }
 const tones=[
-  [0x385570,0xc49d83],[0x081c36,0x597690],[0x465e78,0xf5b584],
-  [0xa6cfff,0xffca93],[0x93beec,0xcadbf6],[0x6e89ad,0x977e70]
+  [0x385570,0xb6937b],[0x081c36,0x365673],[0x465e78,0xe58d52],
+  [0xa6cfff,0xffbf77],[0x93beec,0xc2dbfc],[0x6e89ad,0x94735e]
 ].map(([a,b])=>[new T.Color(a),new T.Color(b)]);
 const look=V3();
 function firstLight(s,t){
   const sky=W.sky.material.uniforms;
-  const k=smooth((t-.74)/8.15),sunrise=smooth((t-4.9)/6.1);
+  const k=smooth((t-2.51)/5.86),sunrise=smooth((t-3.74)/6.08);
+  const handoff=smooth((t-1.23)/.937),air=smooth((t-1.53)/3.05);
+  s.sunrise.air=air;
   s.night=(s.sunrise.night??.78)*(1-k);
   const ramp=(dest,i)=>dest.lerpColors(s.sunrise.colors?.[i]??tones[i][0],tones[i][1],k);
   ramp(W.fogColor,0);ramp(sky.top.value,1);ramp(sky.bot.value,2);
   G.scene.fog.color.copy(W.fogColor);G.scene.background.copy(W.fogColor);
   ramp(W.sun.color,3);ramp(W.hemi.color,4);ramp(W.hemi.groundColor,5);
-  W.fogTarget=lerp(.0162,.0059,k);
-  W.sunDir.set(lerp(.395,.267,k),.524-.326*k+.093*sunrise,lerp(-.78,-1,k)).normalize();
+  // Bring the mist below the crest before the three jets pass. They
+  // keep the same atmospheric extinction as the forest underneath.
+  W.fogTarget=W.fogDensity=lerp(s.sunrise.fog,.00552,smooth((t-2.03)/4.22));
+  const elevation=lerp(.524,.064+.177*sunrise,handoff);
+  W.sunDir.set(lerp(.395,.282-.046*sunrise,handoff),elevation,lerp(-.78,-1,handoff)).normalize();
   sky.sunDir.value.copy(W.sunDir);
-  W.sun.intensity=1.04+.26*k+.93*sunrise;
-  W.hemi.intensity=.51+.24*k;
-  G.scene.environmentIntensity=.34+.46*k;
+  W.sun.intensity=lerp(1.035,.62,air)+1.86*sunrise;
+  W.hemi.intensity=.51+.183*k;
+  G.scene.environmentIntensity=.34+.376*k;
   W.snowWind.set(2.55-1.86*k,-1.92,.34);
 }
 export function prepareDawn(s){
@@ -94,7 +99,7 @@ export function standDown(s){
   S.column.update(0,0);power(true);clearScreens();
   s.wing.standDown();
   const sky=W.sky.material.uniforms;
-  s.sunrise={night:s.night,colors:[W.fogColor,sky.top.value,sky.bot.value,W.sun.color,W.hemi.color,W.hemi.groundColor].map(c=>c.clone()),fov:G.camera.fov,root:WP.root.position.clone(),visible:!WP.hidden};
+  s.sunrise={night:s.night,fog:W.fogDensity,air:0,colors:[W.fogColor,sky.top.value,sky.bot.value,W.sun.color,W.hemi.color,W.hemi.groundColor].map(c=>c.clone()),fov:G.camera.fov,root:WP.root.position.clone(),visible:!WP.hidden};
   for(const m of s.squad){
     const h=m.h;
     if(!h.alive||h.removed||h.sit)continue;

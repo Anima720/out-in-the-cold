@@ -6,6 +6,7 @@ import { Skin, mount, TAU, LR, X, Y, Z, ink, seal, nickel } from './airframe-kit
 import { W } from './world.js';
 import { TREE } from './trees.js';
 import { TX } from './mats.js';
+import { lunarAtlas } from './polar-light.js';
 import { cloudLattice, polarSky } from './atmosphere.js';
 import { alpineBackdrop } from './alpine.js';
 
@@ -188,6 +189,7 @@ function skyLight(kit,scene){
   const uniforms={
     top:{value:new T.Color(0x293e65)},bot:{value:fogColor},sunDir:{value:sunDir},
     lattice:W.sky?.material.uniforms.lattice||{value:kit.own(cloudLattice())},
+    lunar:{value:lunarAtlas()},uDawn:{value:0},uStormSky:{value:0},
     uT:{value:0},uFog:{value:.35},uPolar:{value:.65},uNight:{value:.22}
   };
   const sky=new T.Mesh(kit.own(new T.SphereGeometry(2010,24,12)),kit.own(new T.ShaderMaterial({

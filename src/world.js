@@ -3,6 +3,7 @@ import { airMass } from './whiteout.js';
 import { WorldScene } from './active-groups.js';
 import { makePost14, SPAN_DISTANCE, triples } from './track14.js';
 import { G, THREE, mulberry32, clamp, smooth, damp } from './core.js';
+import { lunarAtlas } from './polar-light.js';
 import { alpineBackdrop } from './alpine.js';
 import { Builder, mat4, gable, labelTex } from './geom.js';
 import { M, TX, stdMat } from './mats.js';
@@ -65,7 +66,7 @@ export function initWorld(canvas, Q) {
   // sky dome
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { lattice:{value:cloudLattice()}, top: { value: new THREE.Color(0x39516e) }, bot: { value: W.fogColor.clone() }, sunDir: { value: new THREE.Vector3(.63, .36, -.84).normalize() }, uT: { value: 0 }, uFog: { value: 1 }, uPolar: { value: .32 }, uNight:{value:0} },
+    uniforms: { lattice:{value:cloudLattice()},lunar:{value:lunarAtlas()},uDawn:{value:0},uStormSky:{value:0}, top: { value: new THREE.Color(0x39516e) }, bot: { value: W.fogColor.clone() }, sunDir: { value: new THREE.Vector3(.63, .36, -.84).normalize() }, uT: { value: 0 }, uFog: { value: 1 }, uPolar: { value: .32 }, uNight:{value:0} },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
     fragmentShader: polarSky,
   });
@@ -763,7 +764,10 @@ export function updateWorld(dt) {
   W.sky.material.uniforms.uT.value += dt;
   const fogK = clamp((W.fogDensity - 0.003) / 0.009, 0, 1);
   const night=G.north?.night ?? G.survival?.night ?? G.coldRoad?.night ?? 0;
-  W.sky.material.uniforms.uNight.value = night;
+  const sky=W.sky.material.uniforms;
+  sky.uNight.value=night;
+  if(sky.uDawn)sky.uDawn.value=G.survival?.sunrise?.air??0;
+  if(sky.uStormSky)sky.uStormSky.value=storm||0;
   W.sky.material.uniforms.uPolar.value = G.state === 'cine' || G.state === 'end' ? 0 : G.lvl === 3 ? .94 : G.lvl === 5 ? .55 : .32;
   W.sky.material.uniforms.uFog.value = 0.55 + fogK * 0.45;
   if(W.mtn) {

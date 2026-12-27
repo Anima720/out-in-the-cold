@@ -187,9 +187,10 @@ function distantTree(model,H,R) {
   return {crown:g,mat,rt};
 }
 
+export const conifers = [[11,8.5,2.07,0],[23,11,2.23,1],[37,6.4,1.85,2]];
 export function initTrees() {
   if (TREE.mat) return TREE;
-  const species = [[11,8.5,2.07,0],[23,11,2.23,1],[37,6.4,1.85,2]];
+  const species = conifers;
   TREE.geo = species.map(v=>boreal(...v));
   TREE.mat = crownMat();
   const b = TX.bark || TX.wood;

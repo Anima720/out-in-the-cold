@@ -26,6 +26,23 @@ export function worldFocus(u,cam,weapon,thermal) {
     iris(u,h,subject,subject>40?1.2:subject<1.8?3.3:4.6,8);
     return;
   }
+  const watch=G.survival;
+  if(watch?.sunrise&&watch.debrief>1.72){
+    const t=watch.debrief,flight=watch.wing?.formation;
+    // Focus between the three fuselages in reciprocal eye distance,
+    // then carry the focal plane out to the ridge as the engines recede.
+    const entry=smooth((t-2.12)/2.86),pass=smooth((t-5.74)/.82),ridge=smooth((t-7.52)/1.41);
+    let inv=(1-entry)/14+entry/84;
+    if(flight&&pass>0){
+      const m=cam.matrixWorldInverse;
+      let sum=0;
+      for(const f of flight)sum+=1/Math.max(19,-v.copy(f.aircraft.root.position).applyMatrix4(m).z);
+      inv+=pass*(sum/flight.length-inv);
+    }
+    inv+=ridge*(1/222-inv);
+    iris(u,h,1/inv,1.88*(1-entry)+.86*entry+pass*(1-ridge)*1.29,4.3);
+    return;
+  }
   if(G.coldRoad?.phase==='rollout'||G.coldRoad?.phase==='ridge'){
     iris(u,h,cam.focus,2.5,6.7);return;
   }

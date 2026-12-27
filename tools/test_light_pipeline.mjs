@@ -21,13 +21,14 @@ const vapor=new T.Scene(),vm={scene:new T.Scene(),cam:new T.PerspectiveCamera()}
 G.fx={alpha:gas(),add:gas(),vapor};
 W.root=new T.Group();
 W.sun=new T.DirectionalLight();
+W.hemi=new T.HemisphereLight(0xc3dcff,0x5a6e85,1);
 W.sunDir=new T.Vector3(.63,.36,-.84).normalize();
 W.fogColor=new T.Color(0x9aabcf);
 W.snowOffset=new T.Vector3();
 W.snowWind=new T.Vector3(-2,-3,0);
 W.crystals={value:1};
 W.sky=new T.Mesh(undefined,new T.ShaderMaterial({
-  uniforms:{uT:{value:0},uNight:{},uPolar:{},uFog:{}},
+  uniforms:{uT:{value:0},uNight:{},uPolar:{},uFog:{},uDawn:{},uStormSky:{}},
 }));
 W.snow={material:{uniforms:{uCam:{value:new T.Vector3()},uSway:{value:0},
   uOffset:{value:new T.Vector3()},uAlpha:{},uStorm:{value:0},uVelocity:{value:new T.Vector3()}}}};
@@ -77,7 +78,12 @@ for(const packed of [false,true]){
       const w=Math.floor(innerWidth*scale),h=Math.floor(innerHeight*scale);
       assert.deepEqual([scene.width,scene.height],[w,h]);
       assert.deepEqual([scene.rt.width,scene.rt.height],[innerWidth,innerHeight]);
-      assert.deepEqual([gtao.raw.width,gtao.raw.height],[Math.ceil(w/2),Math.ceil(h/2)]);
+      const down=q.name==='high'?2:3;
+      assert.equal(gtao.factor,down);
+      assert.deepEqual([gtao.raw.width,gtao.raw.height],[Math.ceil(w/down),Math.ceil(h/down)]);
+      assert.deepEqual([gtao.filtered.width,gtao.filtered.height],[gtao.raw.width,gtao.raw.height]);
+      const light=q.name==='high'?4:6;
+      assert.deepEqual([scene.volume.rt.width,scene.volume.rt.height],[Math.ceil(w/light),Math.ceil(h/light)]);
       assert.equal(gtao.gtaoMaterial.uniforms.zBuf.value,scene.rt.depthTexture);
       assert.deepEqual(gtao.gtaoMaterial.uniforms.scenePixels.value.toArray(),[w,h]);
       for(const [lvl,smoke,shock] of [[2,0,false],[1,0,false],[5,1,false],[2,1,true],[2,0,true],[9,0,false]]){

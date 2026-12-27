@@ -14,6 +14,7 @@ import { dispatchRoom } from './mine-office.js';
 import { brokenGallery } from './mine-rubble.js';
 import { dressLanding, dressDepot, rockPillar } from './depot.js';
 import { setIndoor, indoorScene, IN } from './indoor.js';
+import { forestLight } from './snow-horizon.js';
 import { treeMeshes } from './trees.js';
 import { Human, J } from './humans.js';
 import { seated, darken, releaseRig } from './motor-kit.js';
@@ -512,6 +513,7 @@ function buildSurface() {
   const lampOff = new THREE.MeshStandardMaterial({ color: 0xd8d2c0, emissive: 0xffd9a0, emissiveIntensity: 0.25, roughness: 0.4 });
   CV.resetPanes=dressHall(g,lampOff);
   B.build({ ...M, ...dressDepot(B, g, tm, gLo, gS), glass: SGLASS(), lampOff }, g);
+  forestLight(tm,mt,CV.cols,W.sunDir,{size:640,x:0,z:-78,span:336});
   // the main shaft under the hoist house: lagged rock walls, timber sets every 2.5 m, guides, pipes, lamps, two
   // level stations and the bottom landing (the cage really travels up it, from CV.cageY0 to the floor)
   const sh = new THREE.Group(), sb = new Builder(), RK = 0x5c544c, TB = 0x5a4632, Y0 = CV.cageY0 = -64, YB = -72;

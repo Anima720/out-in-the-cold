@@ -62,13 +62,14 @@ export function alpineBackdrop(world) {
     name:'Windward snowfields',side:THREE.DoubleSide,transparent:true,
     forceSinglePass:true,depthWrite:false,fog:false,
     uniforms:{fogC:{value:world.fogColor},vis:{value:.45},key:{value:world.sunDir},
-      field:world.sky.material.uniforms.lattice,night:{value:0}},
+      field:world.sky.material.uniforms.lattice,night:{value:0},
+      sunrise:world.sky.material.uniforms.uDawn??{value:0}},
     vertexShader:`varying vec3 p,n; varying vec2 st;
       void main(){
         p=position;n=normal;st=uv;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
-    fragmentShader:`uniform vec3 fogC,key; uniform float vis,night;
+    fragmentShader:`uniform vec3 fogC,key; uniform float vis,night,sunrise;
       uniform sampler2D field; varying vec3 p,n; varying vec2 st;
       float sampleHill(vec2 v){
         // Same wrapping lattice as the sky. Fade unresolved octaves to their
@@ -98,6 +99,12 @@ export function alpineBackdrop(world) {
         day+=vec3(.92,.71,.49)*sunlight*mix(.20*vein,.78,pack);
         vec3 moon=mix(vec3(.004,.01,.019)*vein,vec3(.045,.083,.131),pack);
         moon+=vec3(.113,.165,.217)*sunlight*(.23+.72*pack);
+        // Amber upper snow faces appear before direct sunlight reaches
+        // the cold valley. Rock seams and the lee faces retain sky fill.
+        float high=smoothstep(44.,208.,y+flow*38.);
+        float rim=high*clamp(.15+1.15*sunlight+.48*flutes,0.,1.);
+        day*=mix(vec3(1.),vec3(.46,.565,.714),sunrise);
+        day+=vec3(.968,.399,.129)*(.25+.75*pack)*rim*sunrise;
         vec3 ridge=mix(day,moon,night);
         // Mist gathers in the saddles. Use a continuous position field
         // across the longitude seam and warm it only toward the light.
@@ -106,7 +113,7 @@ export function alpineBackdrop(world) {
         float clear=mix(.12,1.,mist)*mix(.51,1.,vis)*(1.-.41*rear);
         float forward=pow(max(0.,dot(normalize(p),key)),6.)*(1.-night);
         vec3 haze=fogC+vec3(.092,.055,.022)*forward*(.48+.52*mist);
-        vec3 col=mix(haze,ridge,clear);
+        vec3 col=mix(haze,ridge,min(1.,clear+.233*sunrise*mist));
         float density=smoothstep(-21.,55.,y)*(.58+.42*vis);
         gl_FragColor=vec4(col,density);
       }`
