@@ -59,6 +59,28 @@ const ROUTES = {
 // the Juggernauts' walk-in: down the strip between the two truck lanes, through the middle of the gate
 const JPATH = [[5, -84], [2.6, -52], [0.8, -38], [0, -31], [0, -26.5]];
 
+// One detached rig per route type. Keep the actual wheel instances until
+// dispatch, so their GPU buffers and private transforms survive loading.
+// Construction here never starts an engine, spawns a crew or adds a collider.
+const readyRoad = new Map();
+export function prepareAssaultRoad() {
+  for (const kind of ['suv', 'truck']) {
+    if (readyRoad.has(kind)) continue;
+    readyRoad.set(kind, roadRig(kind));
+    return kind === 'suv' ? '准备越野车' : '准备增援卡车';
+  }
+  return '';
+}
+export function visitAssaultRoad(visit) {
+  for (const rig of readyRoad.values()) rig.group.traverse(visit);
+}
+function takeRoadRig(kind) {
+  const rig = readyRoad.get(kind);
+  if (!rig) return roadRig(kind);
+  readyRoad.delete(kind);
+  return rig;
+}
+
 // ---------- vehicle ----------
 class Charger {
   constructor(rid, o = {}) {
@@ -70,7 +92,7 @@ class Charger {
     this.hp = k.hp; this.armor = k.armor; this.dead = false; this.arrived = false; this.removed = false; this.at = 0; this.col = []; this.pax = [];
     this.driver = null; this.gunner = null; this.toast = o.toast || null;
     this.cabDriver = null; this.braking = false;
-    this.rig = kind === 'sled' ? null : roadRig(kind);
+    this.rig = kind === 'sled' ? null : takeRoadRig(kind);
     this.group = this.rig?.group || sledMesh(); G.scene.add(this.group);
     this.gate = this.rig?.gate; this.doors = this.rig?.doors;
     this.snd = loop(k.snd[0], { pos: this.pos, vol: k.snd[1], ref: 8, rate: k.snd[2] });

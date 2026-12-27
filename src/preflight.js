@@ -198,6 +198,7 @@ function launch(r, vm, key) {
       G.survival?.battlefield?.traverse?.(loadModel);
       G.survival?.facility?.traverse?.(loadModel);
       G.stationBattle?.battlefield?.traverse?.(loadModel);
+      if (G.lvl===5 && !G.survival) G.stationBattle?.visitVehicles?.(loadModel);
       G.survival?.wing?.traverse?.(loadModel);
       if (G.lvl === 2 || G.lvl === 5 || G.lvl === 40) sledMesh().traverse(loadModel);
       G.coldRoad?.warmPursuit?.(loadModel);
@@ -417,6 +418,10 @@ export function stage(vm) {
   if (!job.programs) {
     const flight=G.opening?.prepare() || G.wingFilm?.prepare() || G.survival?.flightRig?.prepare(r) || G.survival?.battery?.prepare(r);
     if(flight){note.textContent=flight;return 1;}
+    if(G.lvl===5&&!G.survival&&G.state==='play'){
+      const convoy=G.stationBattle?.prepare?.();
+      if(convoy){note.textContent=convoy;return 1;}
+    }
     if(!G.wingFilm&&G.state==='play'&&G.lvl!==8){
       const deadline=performance.now()+7;
       while(prepareFieldArm())if(performance.now()>=deadline){

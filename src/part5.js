@@ -28,10 +28,10 @@ import { M } from './mats.js';
 const GUN0 = GUN_PIVOT.clone();
 import { W } from './world.js';
 import { setIndoor, indoorScene, IN } from './indoor.js';
-import { sendHelos, updateHelos, clearHelos, helosBusy, prewarmHelo } from './helo.js';
+import { sendHelos, updateHelos, clearHelos, helosBusy, prewarmHelo, HE } from './helo.js';
 import { INSIDE, IN_BLDG, ENTRY, route, walk, prep, Raider, visibleMate, mateCustom, goMate, placeMate } from './raider.js';
 export { prep, Raider, mateCustom, goMate, placeMate };
-import { assaultEvents, sendJuggernauts, JUGG_COUNT, updateAssault, clearAssault } from './assault.js';
+import { assaultEvents, sendJuggernauts, JUGG_COUNT, updateAssault, clearAssault, prepareAssaultRoad, visitAssaultRoad } from './assault.js';
 import { startFinale, startWake, updateFinale, finaleCleanup } from './finale.js';
 import { WP, giveIgla, resetWeapons, giveWeapon, WDEF } from './weapon.js';
 
@@ -327,7 +327,16 @@ G.startPart5 = (k, cont) => {
   stationColliders();
   // Story and exercise share deformation and breakable objects, never
   // mission state, spending, checkpoint progress or the exercise clock.
-  const battle=G.stationBattle={phase:'station'};
+  const battle=G.stationBattle={
+    phase:'station',
+    prepare:prepareAssaultRoad,
+    visitVehicles(visit) {
+      visitAssaultRoad(visit);
+      // The transport, ropes and attack helicopter are deliberately hidden
+      // from the player's view. A visible-only scene walk misses all three.
+      HE.tpl?.traverse(visit);
+    }
+  };
   battle.battlefield=battlefieldDamage(battle);
   D.ck = k; D.t = 0; D.rt = 0; D.phase = 'p5';
   G.state = 'play'; G.paused = false;

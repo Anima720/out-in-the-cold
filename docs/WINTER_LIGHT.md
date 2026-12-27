@@ -1,8 +1,10 @@
 # 弃于寒冬 · 雪线之光
 
-[在线游玩](https://anima720.github.io/out-in-the-cold/)　·　[高画质入口](https://anima720.github.io/out-in-the-cold/?q=high)　·　[下载离线单文件](https://github.com/Anima720/out-in-the-cold/releases/download/winter-light-20261227/out-in-the-cold-winter-light.html)
+[在线游玩](https://anima720.github.io/out-in-the-cold/)　·　[高画质入口](https://anima720.github.io/out-in-the-cold/?q=high)　·　[下载离线单文件](https://github.com/Anima720/out-in-the-cold/releases/download/winter-light-20261227-r1/out-in-the-cold-winter-light-r1.html)
 
-打开主菜单的「设置与按键」，标题旁显示「雪线之光」就是此版。旧版战役进度和挑战记录继续沿用。离线版下载后直接用电脑浏览器打开。网页和本地文件的存档由浏览器分开保管。
+打开主菜单的「设置与按键」，标题旁显示「雪线之光 R1」就是此版。旧版战役进度和挑战记录继续沿用。离线版下载后直接用电脑浏览器打开。网页和本地文件的存档由浏览器分开保管。
+
+**R1 修订**　最后阵地在加载时提前绘制越野车、增援卡车、运输直升机、绳索与武装直升机。第一辆车直接使用预绘制的车体和车轮。无线电字幕改为原位淡入淡出，减少战斗中切换台词的停顿。
 
 ## 战地摄影
 

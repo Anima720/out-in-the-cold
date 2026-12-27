@@ -153,7 +153,7 @@ export function showTitle(q, setQuality, begin) {
   ${panel('chap','章节选择',chapters,`<span class="chap-diff">${G.diff.name}</span>`)}
   ${panel('log','留灯人',journal(),`<span class="chap-diff">夜班电报　${countSignals()} / 4</span>`)}
   ${panel('watch','长夜守望',challengeBrief(),'<span class="chap-diff">生存挑战</span>')}
-  ${panel('set','设置与按键',settings(q),'<span class="chap-diff">雪线之光</span>')}`, {
+  ${panel('set','设置与按键',settings(q),'<span class="chap-diff">雪线之光 R1</span>')}`, {
     '[data-a=survival]': () => begin(90,'sortie'),
     '[data-film]': e=>G.replayFilm(e.currentTarget.dataset.film),
     '[data-north]': e => begin(8,e.currentTarget.dataset.north),

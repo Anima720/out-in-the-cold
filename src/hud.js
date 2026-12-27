@@ -163,7 +163,7 @@ HUD.setUpload = (p, stall, label, title='情报上传') => {
   if (p === null || p === undefined) { HUD.upl.classList.remove('on'); return; }
   const caption=HUD.upl.firstElementChild.firstElementChild;
   if(caption.textContent!==title)caption.textContent=title;
-  HUD.upl.classList.add('on'); HUD.upl.classList.toggle('stall', !!stall);
+  HUD.upl.classList.toggle('on', true); HUD.upl.classList.toggle('stall', !!stall);
   HUD.uplI.style.width = `${clamp(p, 0, 100)}%`;
   const t = label ?? (stall ? `${Math.floor(p)}% · 信号中断` : `${Math.floor(p)}%`);
   if (HUD.uplB.textContent !== t) HUD.uplB.textContent = t;
