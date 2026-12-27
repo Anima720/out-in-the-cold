@@ -95,7 +95,7 @@ export function secureStation(s,dt,player){
   if(o.clock<6)return false;
   let pick=null,best=Infinity;
   for(const e of G.enemies){
-    if(!able(e)||e===lead||e.h.stumble||e.h.vault||e.mel||e.dodge||e.state==='throw'||
+    if(!able(e)||e===lead||e.relieve||e.facilityOrder||e.h.stumble||e.h.vault||e.mel||e.dodge||e.state==='throw'||
        e.h.feed?.remaining||e.watch.counter||e.hasTok||e.watch.pinnedUntil>G.t||inRoom(e.h.pos))continue;
     const w=e.watch,report=knownContact(e);
     if(e===screen&&lead)continue;

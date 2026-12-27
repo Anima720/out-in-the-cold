@@ -36,7 +36,7 @@ export function engineers(s){
   function update(dt){
     for(let i=s.sentries.length-1;i>=0;i--)s.sentries[i].update(dt);
     const id=key('KeyJ')||hit('KeyJ')?11:key('KeyK')||hit('KeyK')?12:0;
-    if(!id || !P.alive || G.sortie || s.shopping){
+    if(!id || !P.alive || G.sortie || s.shopping || s.treat || s.repair){
       wait=false;cancel();return false;
     }
     if(wait)return false;

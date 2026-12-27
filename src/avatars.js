@@ -396,7 +396,7 @@ function solve(av, h, dt, st) {
   const recoil=h.reaction, lean=h.peekLean||0, duck=h.duck||0;
   if(recoil)st.hitSeq=h.hitSeq;
   else hitReact(st, h, dt, sit);
-  const drop = 0.34 * st.crouchMv + 0.3 * Math.max(0, st.knee) + lowerBody(h);
+  const drop = 0.34 * st.crouchMv + 0.3 * Math.max(0, st.knee) + lowerBody(h)+.062*(h.brake||0);
   // torso offsets (world-space, applied at each spine bone): twist toward the chest's yaw, lean with aim / crouch / hits
   const cab = seat?.cabPose;
   const twist = cab ? cab.twist : clamp(angDiff(st.legYaw, chestYaw), -1.0, 1.0);
@@ -406,7 +406,7 @@ function solve(av, h, dt, st) {
   const tired = av.crew && !av.operator && !av.rescuer ? (h.grips ? .24 : 1) : 0;
   const labour = tired * (.185 + .038 * Math.sin(st.ti * 3.7) + mw * .054 * Math.sin(TAU * st.ph));
   const leanT = (h.aimT || 0) * (0.1 - aimP * 0.45) + 0.28 * st.crouchMv - (h.flinch || 0) * 0.15 - (h.recoil || 0) * 0.06 + (h.cramp||0)*.214 + labour + (seat?.lean || 0);
-  st.lean += (leanT - st.lean) * (1 - Math.exp(-10 * dt));
+  st.lean += (leanT+(h.hauling?.23:0)+.19*(h.brake||0) - st.lean) * (1 - Math.exp(-10 * dt));
   const cy = st.legYaw + twist; rightYaw(cy, _cr); fwdYaw(cy, _cf);
   for (let i = 0; i < NB; i++) {
     const p = MO.parent[i];
@@ -443,6 +443,17 @@ function solve(av, h, dt, st) {
         if(recoil||duck)Qw[i].premultiply(_q2.setFromAxisAngle(_cr,((recoil?.neck||0)+.08*duck)*k));
       }
     }
+  }
+  if(h.watchRunner&&!sit&&!h.grips){
+    // Keep the jaw inside the fleece when scanning or bracing against
+    // the stock. Only the head and clavicles shift; the spine and hips
+    // keep the mocap proportions and the sight pass follows the new eye.
+    const guard=.014+.008*(1-h.aimT)+.011*(h.hauling?1:0);
+    _axis.subVectors(P[B.N],P[B.S2]).normalize();
+    P[B.N].addScaledVector(_axis,-guard*.36);
+    P[B.H].addScaledVector(_axis,-guard);
+    P[B.RU].addScaledVector(_axis,.012);
+    P[B.LU].addScaledVector(_axis,.014);
   }
   if (!sit && (lean || recoil)) {
     // Apply the translation only above the knees. Leg IK then refits

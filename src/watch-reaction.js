@@ -43,7 +43,11 @@ export function takeImpact(h,J,dmg,dir,part,joint,point,bullet=false){
     return;
   }
   if(r.pulses.length>=4)r.pulses.shift();
-  r.pulses.push({t:0,across,forward,side,leg,arm,head,abdomen,strength});
+  // Remember the interrupted action before the AI can retract his lean
+  // or change weapons. The recovery belongs to that pose, not the next.
+  r.pulses.push({t:0,across,forward,side,leg,arm,head,abdomen,strength,
+    brace:h.aimT||0,edge:h.peekLean||0,loading:!!h.reloadPhase,
+    running:Math.min(1,(h.spd||0)/4),low:h.crouch||0});
 }
 
 function impulse(t,peak){
@@ -83,6 +87,23 @@ export function advancePose(h,dt){
     lift+=snap*(p.leg?-.105:p.arm?.33:.26)-weight*(p.leg?.14:.072);
     swing+=snap*(-torque*(p.arm?.31:.165)+p.across*.17);
     neck+=snap*(p.head?.33:.147)*-p.forward-weight*.105;
+    if(p.loading){
+      // Fold the elbow back to the pouch. Reload timing and ammunition
+      // stay under the magazine controller.
+      swing+=.27*weight;lift-=.17*weight;turn-=.19*snap;
+    }else if(p.brace>.5){
+      // A shouldered rifle jumps with the stock before dropping back.
+      lift+=.11*p.brace*snap;neck-=.09*weight*p.brace;
+    }
+    if(p.edge){
+      roll-=.26*p.edge*weight;side-=.065*p.edge*weight;
+    }
+    if(p.low>.48){
+      pitch-=.14*p.low*weight;neck-=.11*p.low*snap;
+    }else if(p.running>.38){
+      const catchUp=impulse(Math.max(0,t-.074),.103)*p.strength*p.running;
+      pitch-=.155*catchUp;drop+=.044*catchUp;
+    }
     // Let the shoulder follow the initial impact on the next planted
     // foot. A straight rearward impulse alone is nearly invisible head on.
     if(!p.arm&&!p.leg&&!p.head&&!p.abdomen){

@@ -54,6 +54,7 @@ export function initHUD() {
   HUD.heat = HUD.ammo.querySelector('.heat'); HUD.heatI = HUD.heat.querySelector('i');
   HUD.sub = $('div', 'sub', ui);
   HUD.prompt = $('div', 'prompt', ui);
+  HUD.rest=$('div','front-rest',ui);HUD.rest.hidden=true;
   HUD.marker = $('div', 'marker', ui, '<i></i><span></span>');
   HUD.markerT = HUD.marker.querySelector('span');
   HUD.loc = $('div', 'loc', ui);
@@ -196,6 +197,13 @@ function showCharge(value, danger = false) {
 
 export function updateHUD(dt) {
   const P = G.player;
+  const brace=!!(P.canBrace&&!P.mounted&&!P.downed&&!G.sortie&&G.state==='play'&&!G.survival?.hands);
+  HUD.rest.hidden=!brace;
+  if(brace&&HUD.rest.active!==P.braced){
+    HUD.rest.active=P.braced;
+    HUD.rest.textContent=P.braced?'━　已架枪　━':'按住 Shift 架枪';
+    HUD.rest.classList.toggle('locked',!!P.braced);
+  }
   const q=G.concussion,veil=HUD.pressure;
   if(q&&G.t>=q.start&&G.t-q.start<q.span&&!G.sortie&&G.state==='play'){
     veil.hidden=false;
@@ -441,7 +449,9 @@ function updateMinimap(dt) {
   // enemies
   for (const e of G.enemies) {
     const h = e.h; if (!h || !h.alive || h.hidden || h.removed || (G.survival&&(h.sit||e.ride))) continue;
-    if (!toMap(h.pos.x, h.pos.z, P, s, c, sn, half, MM.R2)) continue;
+    const r=G.survival,track=r?.front?.samples;
+    const mark=track&&r.live.size>2&&P.pos.distanceToSquared(h.pos)>64?track.get(e):h.pos;
+    if (!mark||!toMap(mark.x,mark.z,P,s,c,sn,half,MM.R2)) continue;
     const far = mClamp || Math.hypot(h.pos.x - P.pos.x, h.pos.z - P.pos.z) > MM.R;
     if (e.jugg || h.faction === 'jg') {
       g.globalAlpha = pulse; g.fillStyle = '#ff2a1e'; diamond(g, mx, my, (far ? 4.5 : 6.5) * k); g.fill();

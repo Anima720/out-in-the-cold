@@ -84,6 +84,18 @@ export function groundContacts(parent,ground){
         const {min,max}=c.box;
         mark(c.pos.x,c.pos.z,c.pos.y>3?4.3:0,(max.x-min.x)/2+.38,(max.z-min.z)/2+.38,0,1,.46,1);
       }
+      const hardware=run.facility;
+      if(hardware?.rig&&!hardware.disposed){
+        const {rig,units}=hardware;
+        const {x,z}=rig.pos;
+        for(const side of [-1,1])mark(x+2.21*side,z,0,.445,.489,0,1,.54,1);
+        if(rig.box.enabled){
+          const h=clamp(rig.box.min.y-ground(x,z),0,3);
+          mark(x,z,0,2.04+h*.32,.77+h*.34,0,1,.57/(1+h*1.6),1);
+        }
+        const j=units.jammer;
+        if(j.active&&!j.broken)mark(j.pos.x,j.pos.z,0,1.027,.82,0,1,.59,1);
+      }
     }
     mesh.visible=used>0;
     geometry.setDrawRange(0,used*indices);

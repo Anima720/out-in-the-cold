@@ -1,5 +1,7 @@
 // Long Watch. The director supplies the ordinary clock, AI, physics, player
 // and HUD passes. No story checkpoint is loaded, saved or replayed here.
+import { createStormYard } from './storm-yard.js';
+import { beginFront, updateFront, workAtStation, bindAirBreak } from './storm-front.js';
 import { G, THREE, reseed } from './core.js';
 import { D, clearDialogue } from './director.js';
 import { award } from './watch-ribbons.js';
@@ -70,7 +72,7 @@ function lightStation(s) {
 export function startSurvival() {
   leaveSurvival();
   G.leaveCave?.(); G.resetCombat?.();
-  const s=G.survival=createRun();
+  const s=G.survival=createRun(G.diffKey);
   s.stats=G.stats; s.death=G.onPlayerDeath; s.detach=detachRun;
   s.restoreLight=evening();
   reseed(90571);
@@ -85,6 +87,7 @@ export function startSurvival() {
   invalidateStage();s.flightRig=airStage();
   s.engineer=engineers(s);
   s.battlefield=battlefieldDamage(s);
+  s.facility=createStormYard(s);
   s.hostiles=createHostiles(s);
   s.battery=batteries(s,ground5);
   s.targets=()=>G.enemies.filter(e=>!e.ride&&!e.h.sit).concat(s.hostiles.targets);
@@ -110,6 +113,7 @@ export function startSurvival() {
   });
   s.net=watchRadio(s);s.radio=s.net.announce;prepareDawn(s);
   lightStation(s);
+  beginFront(s,P,WP,WDEF);
   HUD.hideMenu(); HUD.root.classList.remove('letterbox');
   HUD.show(true); HUD.fade(0,0);
   s.ui=watchHUD(s,{player:P,weapon:WP,defs:WDEF}); s.ui.render();
@@ -128,7 +132,7 @@ function detachRun(){
   s.incoming=null;
   endDawn(s);s.flightRig.dispose();
   s.battery.dispose();
-  s.battlefield?.dispose();s.engineer.dispose();
+  s.facility?.dispose();s.battlefield?.dispose();s.engineer.dispose();
   s.hostiles.dispose();
   clearSquad(s);
   award(s);saveRecord(s);
@@ -148,6 +152,7 @@ function detachRun(){
 }
 function endRun(s){
   if(s.phase==='dead' || s.phase==='victory'|| G.survival!==s)return;
+  s.hands=s.repair=null;
   s.phase='dead'; s.deathTime=0; s.record=saveRecord(s)||s.record;
   G.sortie?.stop();
   s.net.dispose();
@@ -170,6 +175,7 @@ function sweep(s){
   s.sweepAt=null;
 }
 function victory(s){
+  s.hands=s.repair=null;
   G.sortie?.stop();
   s.record=saveRecord(s)||s.record;
   s.incoming=null;s.battery.clear();s.engineer.cancel();s.relief?.finish();
@@ -184,7 +190,7 @@ function endScreen(s){
   G.state=s.phase==='victory'?'end':'fail'; input.enabled=false;
   releaseLock();
   s.net.dispose();s.battery.dispose();s.wing.dispose();
-  s.hostiles.dispose();s.battlefield?.dispose();s.engineer.dispose();clearSquad(s);
+  s.hostiles.dispose();s.facility?.dispose();s.battlefield?.dispose();s.engineer.dispose();clearSquad(s);
   clearPickups();clear5();s.live.clear();
   watchReport(s);
 }
@@ -192,6 +198,8 @@ function endScreen(s){
 function sendSupport(s,n,point) {
   const item=SHOP[n-1];
   if(G.sortie)return;
+  if(s.treat||s.repair)return HUD.toast('请先完成整备');
+  if(s.front?.blocked&&n!==11&&n!==12)return HUD.toast('电台静默　·　支援保留，等待通讯窗口');
   if(s.building)return HUD.toast('先完成构筑 · 支援已保留');
   if(item.manual && (WP.throwT>=0||WP.tb?.held))return HUD.toast('先完成投掷　·　空中支援已保留');
   if(item.team){
@@ -269,7 +277,7 @@ function stationEquipment(s) {
         prompt='按 <kbd>F</kbd> 领取一个主武器弹匣';
         if(hit('KeyF')){
           gun.reserve=Math.min(def.reserve,gun.reserve+def.mag);
-          s.crateAt=s.cleared+2;
+          s.crateAt=s.cleared+(s.facility.online('ammo')?2:3);
           play('ammo',{vol:.68,rev:.13,rate:1.2});
         }
       }
@@ -285,6 +293,7 @@ function stationEquipment(s) {
       }
     }
   }
+  if(s.front?.near)prompt=(prompt?prompt+'　/　':'')+'按住 <kbd>H</kbd> 维修'+s.front.near;
   G.otherPrompt=!!prompt;
   HUD.setPrompt(prompt || G.pickPrompt || null);
 }
@@ -296,6 +305,13 @@ function identifyThreat(s) {
     G.enemies.find(e=>e.h.alive && e.jugg) ??
     (last ? s.targets().find(e=>e.h.alive&&!e.h.hidden) ??
       G.enemies.find(e=>e.ride&&e.h.alive&&!e.h.removed&&s.live.has(e.watch?.id)) : null);
+  if(s.phase==='combat'&&!s.treat&&!s.post?.occupied){
+    const primary=WP.st?.[WP.prim];
+    if(primary&&!primary.ammo&&!primary.reserve&&s.money>=SHOP[0].price&&s.ammoWarning!==s.wave){
+      s.ammoWarning=s.wave;
+      HUD.toast('主武器已打空　·　按 B 再按 1 补弹，或按 2 换手枪');
+    }
+  }
   if(last&&s.live.size){
     const supply=drySupply(s);
     if(supply&&s.spareNotice!==s.wave){
@@ -340,7 +356,10 @@ export function updateSurvival(dt,rdt){
       P.alive=false; P.deadT=0; endRun(s); return;
     }
   }
-  if(!s.engineer.update(dt)&&!G.sortie)stationEquipment(s);
+  if(s.front)updateFront(s,dt);
+  s.facility?.update(dt);
+  const working=s.front&&!G.sortie&&workAtStation(s,dt);
+  if(!s.engineer.update(dt)&&!working&&!G.sortie)stationEquipment(s);
   s.battery.update(dt);
   s.battlefield?.update(dt);
   updateIncoming(s,dt);
@@ -354,7 +373,7 @@ export function updateSurvival(dt,rdt){
   advance(s,dt,skip,s.spawn);
   if(s.phase==='victory'){victory(s);return;}
   closingWave(s);
-  if(G.sortie && s.phase==='prepare')s.timer=Math.min(s.timer,3);
+  bindAirBreak(s,!!G.sortie);
   if(s.phase!==was){
     if(s.phase==='prepare'){
       s.battery.clear();

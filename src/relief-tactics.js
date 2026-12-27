@@ -5,6 +5,9 @@ import {mateMelee,mateYield,shootAt} from './combat.js';
 import {mateCustom} from './raider.js';
 import {canBuildCover,buildCover,liftedSack} from './relief-cover.js';
 import {play} from './audio.js';
+import {commandPost} from './relief-orders.js';
+import {specialistFire} from './relief-members.js';
+import {criticalWound,dispatchCare,performCare} from './relief-care.js';
 
 const aim=V3(),test=V3();
 const inHouse=p=>Math.abs(p.x)<7.5&&Math.abs(p.z)<4.45;
@@ -97,7 +100,11 @@ function mapYard(s){
     }
     return points.reverse();
   }
-  return {posts:[...posts.values()],parent,cost,flood,path,index,zAt};
+  return {posts:[...posts.values()],parent,cost,flood,path,index,zAt,south};
+}
+
+export function updateDetails(s,dt){
+  dispatchCare(s,dt,()=>s.yard??=mapYard(s));
 }
 
 // Only enemies from this defense call this hook. Use a current visible
@@ -111,7 +118,7 @@ export function findDefender(e,eye,range,playerSeen){
     if(!h.alive||h.removed||h.hidden||h.firstPose||m.duty==='aboard')continue;
     const p=h.j[J.Ne],d=eye.distanceTo(p);
     if(d>range)continue;
-    const priority=d-(m===e.watch.focus?3:0)-(h.recoil>.1?4:0);
+    const priority=d-(m===e.watch.focus?3:0)-(h.recoil>.1?4:0)+(h.downed?9:0);
     if(priority>=score||screened(eye,p)||!los(eye,p))continue;
     best=m;score=priority;
   }
@@ -153,8 +160,9 @@ function destination(s,m,mark){
     const lane=s.plan.units[Math.min(s.sent,s.plan.units.length-1)].lane;
     aim.set(lane==='north'?0:lane==='east'?35:-35,1.46,lane==='north'?-37:-14);
   }
+  const ordered=commandPost(s,m,nav,reserved,aim);
   const choices=[],guarded=!!h.shield,point=m.weapon==='pistol';
-  for(const post of nav.posts){
+  if(!ordered)for(const post of nav.posts){
     if(nav.parent[post.i]===-1)continue;
     if(m.wounded?post.kind!=='shelter':post.kind==='shelter')continue;
     if(s.squad.some(o=>o!==m&&o.goal&&distance(post,o.goal)<1.23))continue;
@@ -186,7 +194,7 @@ function destination(s,m,mark){
     choices.push({post,score});
   }
   choices.sort((a,b)=>a.score-b.score);
-  let best=Infinity,goal;
+  let best=Infinity,goal=ordered;
   for(const {post,score} of choices.slice(0,m.wounded?8:13)){
     const y=inHouse(post)?.15:groundY(post.x,post.z);
     let value=score;
@@ -252,7 +260,7 @@ function work(s,m,dt){
   }
   if(w.cover.dead){m.cancelWork();return;}
   w.t+=dt;
-  const k=clamp(w.t/2.52,0,1),phase=(k*4)%1,lift=Math.sin(phase*Math.PI)**2;
+  const k=clamp(w.t/(m.role==='engineer'?1.85:2.52),0,1),phase=(k*4)%1,lift=Math.sin(phase*Math.PI)**2;
   w.cover.progress(k);
   m.duty='build';h.noWeapon=true;h.aimTarget=0;h.vel.setScalar(0);
   h.crouchT=1-.39*lift;h.aim.copy(w.dir).setY(-.41).normalize();
@@ -300,9 +308,11 @@ function fireDiscipline(m){
     if(!m.burst){
       const range=target.distanceTo(m.h.j[J.Hc]);
       const marked=m.mark&&m.tgtE===m.mark;
-      const error=clamp((range-8)*.011,.03,.5)*(marked?.43:1);
+      const specialist=m.role==='medic'||m.role==='engineer';
+      // Support personnel conserve ammunition on distant contacts.
+      const error=clamp((range-8)*(specialist?.022:.014),.03,.85)*(marked?.38:1);
       offset.set(rr(-error,error),rr(-error,error)*.72,rr(-error,error));
-      m.burst=range<18||marked?3:2;
+      m.burst=range<18||marked?3:specialist?1:2;
     }
     return fire(point.copy(target).add(offset),dt);
   };
@@ -379,7 +389,8 @@ function shieldTeam(m){
 
 export function defenderAI(s,m){
   const h=m.h,elite=m.kind==='elite',defend=elite?shieldTeam(m):mateCustom(m);
-  if(!elite)fireDiscipline(m);
+  if(m.role==='gunner'||m.role==='marksman')specialistFire(m);
+  else if(!elite)fireDiscipline(m);
   m.p5='defend';m.cs='crouch';m.ct=.17;m.yaw0=0;m.nextChoice=0;
   m.cancelWork=(finished=false)=>{
     if(!m.work)return;
@@ -390,8 +401,9 @@ export function defenderAI(s,m){
     m.goal=null;m.route=null;h.grips=null;h.noWeapon=false;m.nextChoice=0;
     if(h.alive)m.duty='cover';
   };
-  h.onHurt=()=>{
+  h.onHurt=(_dmg,dir)=>{
     m.cancelWork();
+    m.cancelTask?.();m.helper?.cancelTask?.();
     m.hitUntil=G.t+2.7;
     m.nextChoice=Math.min(m.nextChoice,G.t+.14);
     if(!m.wounded&&h.hp>0&&h.hp<=.38*m.maxHp)report(s,m,'wounded');
@@ -399,11 +411,13 @@ export function defenderAI(s,m){
     // order just because the first aid has already restored some health.
     m.wounded=!!m.wounded||h.hp<=.38*m.maxHp;
     m.shelteredAt=null;
+    criticalWound(s,m,dir);
   };
   return dt=>{
     if(!h.alive||h.removed||s.phase==='dead'||s.phase==='victory'||m.duty==='aboard'||m.duty==='rope'||
        m.duty==='riding'||m.duty==='dismount')return;
     if(m.duty==='landing'&&(m.landTime-=dt)>0)return;
+    if(performCare(s,m,dt))return;
     m.workAt??=G.t+2.4;
     h.noWeapon=false;
     const focus=G.order?.visible&&G.order.enemy?.h;
@@ -417,14 +431,16 @@ export function defenderAI(s,m){
       m.yieldAt=G.t+.36;
       if(reserved(s,h.pos)){m.nextChoice=0;m.workAt=G.t+1.8;}
     }
-    if(!elite&&!m.work&&!marked&&!advancing&&m.goal)chooseWork(s,m);
-    if(!m.work&&(!m.goal||m.mark!==marked||m.wounded&&m.goal.kind!=='shelter'||
+    if(!elite&&!m.temporary&&!s.command&&!m.work&&!marked&&!advancing&&m.goal)chooseWork(s,m);
+    const follow=!s.relief&&s.command?.id==='follow'&&!m.wounded;
+    const moved=follow&&m.followFrom&&distance(m.followFrom,G.player.pos)>1.3&&G.t>=m.nextChoice;
+    if(!m.work&&(!m.goal||moved||m.mark!==marked||m.wounded&&m.goal.kind!=='shelter'||
       G.t>=m.nextChoice&&(!advancing||m.hitUntil>G.t||m.blockedPost))){
       destination(s,m,marked);
-      m.nextChoice=G.t+(elite?rr(1.35,2.25):rr(2.1,3.75));
+      m.nextChoice=G.t+(follow?.62:elite?rr(1.35,2.25):rr(2.1,3.75));
     }
     const p=h.pos;
-    if(m.route?.length&&distance(p,m.route[0])<.125)m.route.shift();
+    while(m.route?.length&&distance(p,m.route[0])<.125)m.route.shift();
     const wp=m.route?.[0];
     if(!wp){
       if(m.work){work(s,m,dt);return;}

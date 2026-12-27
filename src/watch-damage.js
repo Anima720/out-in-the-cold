@@ -124,6 +124,21 @@ function splinters(random){
 export function battlefieldDamage(s){
   const random=mulberry32(4281),marks=[],broken=[],panes=[];
   let debris,disposed=false;
+  // The lid and lower case share the same break load. A sustained burst
+  // can strip the cover even in the campaign without affecting its goals.
+  const timber=new Map();
+  for(const b of G.boxes)if(b.stack){
+    const stack=b.stack;
+    timber.set(stack,295);
+    b.stormHit=(amount,p)=>{
+      if(disposed||!stack.root.visible||!(amount>0))return false;
+      const left=timber.get(stack)-amount;
+      timber.set(stack,left);
+      if(left<=0)collapse(stack,p||V3(stack.x,.6,stack.z),.51);
+      else if(p)G.fx?.debrisBurst?.(p,3,{mat:'wood',speed:1.8,size:.055,min:.018});
+      return true;
+    };
+  }
   function traverse(visit){
     if(disposed||!S.ground)return;
     // 96 shell cells and at most 3 x 9 dug cells. Allocate once so a
@@ -152,24 +167,28 @@ export function battlefieldDamage(s){
       d.normalize();
       const hit=rayBoxes(p,d,len);
       if(hit&&hit.box?.stack!==stack)continue;
-      stack.root.visible=false;
-      const spot=stack.spot,index=S.cover.indexOf(spot);
-      if(spot.used){spot.used.coverT=0;spot.used.freeSpot?.();spot.used=null;}
-      if(index>=0)S.cover.splice(index,1);
-      const removed=[];
-      for(let i=G.boxes.length-1;i>=0;i--){
-        const box=G.boxes[i];
-        if(box.stack!==stack)continue;
-        box.enabled=false;G.boxes.splice(i,1);removed.push({box,i});
-      }
-      broken.push({stack,index,removed});
-      invalidateYard(s);
-      debris??=splinters(random);
-      debris.spawn(stack,p,size);
+      collapse(stack,p,size);
     }
+  }
+  function collapse(stack,p,size){
+    stack.root.visible=false;
+    const spot=stack.spot,index=S.cover.indexOf(spot);
+    if(spot.used){spot.used.coverT=0;spot.used.freeSpot?.();spot.used=null;}
+    if(index>=0)S.cover.splice(index,1);
+    const removed=[];
+    for(let i=G.boxes.length-1;i>=0;i--){
+      const box=G.boxes[i];
+      if(box.stack!==stack)continue;
+      box.enabled=false;G.boxes.splice(i,1);removed.push({box,i});
+    }
+    broken.push({stack,index,removed});
+    invalidateYard(s);
+    debris??=splinters(random);
+    debris.spawn(stack,p,size);
   }
   function impact(p,size){
     if(disposed||(s!==G.survival&&s!==G.stationBattle)||!p||!Number.isFinite(p.x+p.y+p.z+size)||size<.38)return false;
+    s.facility?.blast(p,size);
     shatter(p,size);
     if(!S.ground?.geometry?.index||Math.abs(p.x)>120||Math.abs(p.z)>130)return false;
     const height=ground5(p.x,p.z),above=p.y-height;
@@ -222,6 +241,8 @@ export function battlefieldDamage(s){
       }
     }
     if(broken.length)invalidateYard(s);
+    for(const b of G.boxes)if(b.stack&&timber.has(b.stack))delete b.stormHit;
+    timber.clear();
     broken.length=panes.length=marks.length=0;
   }
   return {impact,update,dispose,traverse};

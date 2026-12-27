@@ -5,6 +5,7 @@ import { THREE as T, mulberry32 } from './core.js';
 import { beam, block, cable, sign } from './industry.js';
 import { lampGrid } from './relay-lamps.js';
 import { mat4 } from './geom.js';
+import { section } from './station-sections.js';
 
 const steel=0x465458, dark=0x212b30, yellow=0xc18335;
 const gateZ=-30.08;
@@ -23,6 +24,7 @@ export const lamps=[
 // Compression straightens the contact faces. A gathered end and a
 // sewn hem remain visible above and below the dark edge of each course.
 export function firingLine(b,mats,x0,x1){
+  const halves=[{rows:[{},{},{}]},{rows:[{},{},{}]}];
   if(!mats.sacking){
     mats.sacking=(mats.burlap||mats.tarp||mats.concrete).clone();
     delete mats.sacking.userData.indoor;
@@ -38,7 +40,7 @@ export function firingLine(b,mats,x0,x1){
   const seed=Array.from({length:p.count},(_,i)=>[shape(p.getX(i)),shape(p.getY(i)),shape(p.getZ(i))]);
   const hems=Array.from({length:half},()=>new T.Vector3());
   for(let row=0;row<3;row++){
-    const spans=row===1?[.4,.71,.76,.693,.82,.64,.377]:[.723,.79,.69,.727,.755,.715];
+    const spans=row===1?[.4,.71,.76,.33,.36,.79,.665,.385]:[.723,.79,.687,.727,.755,.718];
     let edge=x0;
     for(let i=0;i<spans.length;i++){
       const width=i===spans.length-1?x1-edge:spans[i];
@@ -56,6 +58,8 @@ export function firingLine(b,mats,x0,x1){
       cloth.computeVertexNormals();
       const m=mat4(edge+width/2,.144+row*.322+.025*rng(),-7.25+.069*(rng()-.5),
         .077*(rng()-.5),.149*(rng()-.5),.074*(rng()-.5),width*.55,.197,.344);
+      const group=edge+width*.5<(x0+x1)*.5?0:1;
+      const finish=section(b,halves[group].rows[row]);
       b.add(cloth,'sacking','keep',m,1.89);
       for(let j=0;j<half;j++){
         const v=hems[j].fromBufferAttribute(p,(half+1)*3+j).applyMatrix4(m);
@@ -63,9 +67,11 @@ export function firingLine(b,mats,x0,x1){
       }
       const tape=new T.TubeGeometry(new T.CatmullRomCurve3(hems,true),16,.0087,3,true);
       b.add(tape,'sacking',0xb6a388,null,2.5);
+      finish();
       edge+=width;
     }
   }
+  return halves;
 }
 
 function lightVolume(root,power,heads){

@@ -15,6 +15,7 @@ import { crossLow,crossing } from './stride.js';
 import { peekFromCover,shaken } from './fireteam.js';
 import { issueMagazine,changingMag,pace } from './field-drill.js';
 import { closeQuarters,coverMove } from './watch-section.js';
+import { engageFacility } from './field-sabotage.js';
 
 const _o = new THREE.Vector3(), _t = new THREE.Vector3(), _e = new THREE.Vector3(), _d = new THREE.Vector3();
 const postStates=new Set(['advance','cover','peek','aim','fire']);
@@ -246,7 +247,7 @@ export class Raider {
     const dist = target ? toP.length() : Infinity;
     // A short anti-equipment burst suspends the current route. It neither
     // supplies a player sighting to the squad nor consumes a player token.
-    if(this.watch&&!(G.t<this.watch.pinnedUntil)&&!this.dodge&&this.watch.counterFire?.(this,eye,dt,dist)){
+    if(this.watch&&!this.facilityOrder&&!(G.t<this.watch.pinnedUntil)&&!this.dodge&&this.watch.counterFire?.(this,eye,dt,dist)){
       if(this.watch.tactics)fold(this);
       return;
     }
@@ -257,6 +258,7 @@ export class Raider {
     }
     const nd = nearbyGrenade(this);
     if (nd) {
+      this.facilityOrder=null;
       if (this.dodge !== nd) {
         if(this.watch?.tactics)this.watch.avoid=this.spot;
         releaseToken(this); this.freeSpot(); this.path.length = 0;
@@ -272,6 +274,7 @@ export class Raider {
     }
     if(this.watch?.tactics&&(this.dodge||G.t>=this.watch.retryAt))this.pickNext();
     this.dodge = null;
+    if(this.facilityOrder&&engageFacility(this,dt,dist))return;
     if (!this.seen && (this.state === 'fire' || this.state === 'aim' || this.state === 'rush')) {
       releaseToken(this); this.state = 'cover'; this.t = 0.35; h.vel.x = h.vel.z = 0;
       if (!this.spot) this.coverT = Math.min(this.coverT, 1.5);
@@ -279,7 +282,8 @@ export class Raider {
     // hit: flinch and stagger back along the shot before doing anything else
     if (this.stagT > 0) {
       this.stagT -= dt; h.crouchT = 0.3; h.aimTarget = 0.15;
-      h.vel.x = this.hitDir.x * 1.3; h.vel.z = this.hitDir.z * 1.3; moveChar(h, dt, false);
+      const recoil=1.9*Math.max(0,this.stagT/.32)**2;
+      h.vel.x = this.hitDir.x * recoil; h.vel.z = this.hitDir.z * recoil; moveChar(h, dt, false);
       return;
     }
     if(this.state==='advance'&&crossLow(this,this.spot,dt))return;

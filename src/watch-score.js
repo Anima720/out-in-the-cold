@@ -63,7 +63,7 @@ export function watchBank(ctx,cues,packed,bytes){
         src=ctx.createBufferSource();
         src.buffer=buffer;src.loop=!song.once;
         src.connect(g);
-        const t=ctx.currentTime+.018;
+        const t=ctx.currentTime+.018+(song.once?1.15:0);
         g.gain.setTargetAtTime(1,t,song.attack);
         src.start(t,song.offset%buffer.duration);
       }

@@ -9,10 +9,11 @@ import { ground5 } from './station.js';
 import { clearContact } from './contact.js';
 import { resolveEnemy, reservedSeats, SQUAD_LIMIT } from './survival-rules.js';
 import { embark, updateTransports } from './relief-flight.js';
-import { defenderAI, findDefender } from './relief-tactics.js';
+import { defenderAI, findDefender, updateDetails } from './relief-tactics.js';
 import { counterFire } from './relief-counterfire.js';
 import { clearCovers } from './relief-cover.js';
 import { issueShield } from './relief-shield.js';
+import { enlist } from './relief-members.js';
 import { incomingShot } from './watch-cover.js';
 import { sectionDuty } from './watch-section.js';
 
@@ -57,6 +58,7 @@ export function deployEnemy(s,u,id) {
   // squad has left. A later player finishing shot takes precedence.
   e.h.onHurt=(...args)=>{
     e.watch.teamHit=!!s.supporting;
+    e.watch.hitRecord=s.firingRecord;
     onHurt(...args);
   };
   e.h.onDeath=part=>{
@@ -65,6 +67,8 @@ export function deployEnemy(s,u,id) {
     const support=s.supporting || (e.h.downed && e.watch.teamHit);
     const cash=resolveEnemy(s,id,support?'support':'kill');
     if (cash) {
+      const record=s.supporting?s.firingRecord:e.h.downed&&e.watch.hitRecord;
+      if(record)record.kills++;
       if(!support&&part==='head')s.feats.heads++;
       const label=support?'支援击杀':heavy?'重装兵':'击杀';
       s.receipt={label,cash,until:s.time+1.65};
@@ -84,6 +88,7 @@ function recover(s,e,dt) {
       const replacement=deployEnemy(s,w.unit,w.id);
       replacement.h.hp=Math.max(1,Math.min(replacement.h.hp,h.hp||1));
       replacement.watch.teamHit=w.teamHit;
+      replacement.watch.hitRecord=w.hitRecord;
     }
     return;
   }
@@ -140,11 +145,11 @@ function recover(s,e,dt) {
 
 // A synchronous attribution scope covers hits, melee and lethal callbacks.
 // Player bullets fired in the same frame receive their own full bounty.
-function supporting(s,fn) {
-  const before=s.supporting;
-  s.supporting=true;
+function supporting(s,fn,record=null) {
+  const before=s.supporting,prior=s.firingRecord;
+  s.supporting=true;s.firingRecord=record;
   try { return fn(); }
-  finally { s.supporting=before; }
+  finally { s.supporting=before;s.firingRecord=prior; }
 }
 const push=new THREE.Vector3();
 export function fireSupport(s,pos,radius,damage){
@@ -166,6 +171,30 @@ function removeMember(s,m){
     if(i>=0)list.splice(i,1);
   }
 }
+function defender(s,kind,weapon,temporary=false){
+  let id=1;while(s.squad.some(m=>m.squadId===id))id++;
+  const m=new Mate('雪隼'+id+'号','head_helmet',[0,0]),h=m.h;
+  m.squadId=id;m.kind=kind;h.invuln=false;
+  enlist(s,m,weapon,temporary);
+  if(kind==='elite')issueShield(h,m.weapon,()=>{
+    // Leave the exposed screening position as soon as the plate fails.
+    m.hitUntil=G.t+2.7;m.goal=m.route=null;m.nextChoice=0;
+    s.shieldBreak={id,until:s.time+2.75};
+  });
+  h.defender=true;
+  prep(h);
+  h.onDeath=()=>{
+    m.duty='fallen';m.goal=null;m.record.fallen=true;
+    m.cancelWork?.();m.cancelTask?.();m.helper?.cancelTask?.();
+    removeMember(s,m);
+    s.feats.lost++;s.casualty={id,until:s.time+2.75};
+    s.radio?.('fallen',{type:m.transport});
+  };
+  const think=defenderAI(s,m);
+  m.custom=dt=>supporting(s,()=>think(dt),m.record);
+  s.squad.push(m);
+  return m;
+}
 const transportTypes=['heli','bike','suv'];
 export function sendTeam(s,count=2,transport,kind='regular'){
   if((s.phase!=='prepare'&&s.phase!=='combat')||!Number.isInteger(count)||count<1||count>2||
@@ -177,30 +206,7 @@ export function sendTeam(s,count=2,transport,kind='regular'){
   const pointFirst=kind==='elite'&&
     s.squad.filter(m=>m.weapon==='mp5').length>s.squad.filter(m=>m.weapon==='pistol').length;
   const loadout=kind==='regular'?['m4','m4']:pointFirst?['pistol','mp5']:['mp5','pistol'];
-  for(let i=0;i<count;i++){
-    let id=1;while(s.squad.some(m=>m.squadId===id))id++;
-    const m=new Mate('雪隼'+id+'号','head_helmet',[0,0]),h=m.h;
-    m.squadId=id;m.kind=kind;h.invuln=false;
-    m.weapon=loadout[i];
-    m.maxHp=h.hp=m.weapon==='m4'?100:m.weapon==='mp5'?165:185;
-    if(kind==='elite')issueShield(h,m.weapon,()=>{
-      // Leave the exposed screening position as soon as the plate fails.
-      m.hitUntil=G.t+2.7;m.goal=m.route=null;m.nextChoice=0;
-      s.shieldBreak={id,until:s.time+2.75};
-    });
-    h.defender=true;
-    prep(h);
-    h.onDeath=()=>{
-      m.duty='fallen';m.goal=null;
-      m.cancelWork?.();
-      removeMember(s,m);
-      s.feats.lost++;s.casualty={id,until:s.time+2.75};
-      s.radio?.('fallen',{type:m.transport});
-    };
-    const think=defenderAI(s,m);
-    m.custom=dt=>supporting(s,()=>think(dt));
-    s.squad.push(m);members.push(m);
-  }
+  for(let i=0;i<count;i++)members.push(defender(s,kind,loadout[i]));
   s.squad.sort((a,b)=>a.squadId-b.squadId);
   const next=s.teamSequence??0;
   const type=embark(s,members,transport||transportTypes[next%3]);
@@ -211,20 +217,37 @@ export function sendTeam(s,count=2,transport,kind='regular'){
 }
 export function takeWatch(s,duration){
   if(s.relief || s.phase==='dead' || s.phase==='victory' || !Number.isFinite(duration) || duration<=0)return false;
-  // A relief pair uses only unreserved places. It must never strand paid
-  // reinforcements in the shop when the pilot returns to the station.
+  // Ordinary relief remains on duty after the player returns. If the
+  // remaining seats were paid for, borrow station guards for this sortie
+  // alone, without consuming a single waiting seat or spawning a transport.
   const free=SQUAD_LIMIT-s.squad.length-reservedSeats(s);
   if(s.squad.length<2&&free>0)sendTeam(s,Math.min(free,2-s.squad.length));
-  const relief=s.relief={left:duration};
-  relief.finish=()=>{if(s.relief===relief)s.relief=null;};
+  const relief=s.relief={left:duration,guards:[]};
+  while(s.squad.length<2){
+    const m=defender(s,'regular','m4',true);
+    m.duty='cover';m.transport='station';
+    m.place(m.squadId===1?-1.5:1.5,-2,.15);
+    relief.guards.push(m);
+  }
+  relief.finish=()=>{
+    if(s.relief!==relief)return;
+    for(const m of relief.guards){
+      if(!m.h.alive)continue;
+      m.cancelTask?.();m.helper?.cancelTask?.();
+      m.h.remove();removeMember(s,m);
+    }
+    s.relief=null;
+  };
   return relief.finish;
 }
 function updateTeam(s,dt){
   if(s.relief && (s.relief.left-=dt)<=0)s.relief.finish();
   updateTransports(s,dt);
+  if(s.squad.length)updateDetails(s,dt);
 }
 export function clearSquad(s){
   s.relief?.finish();
+  s.firstAid?.cancelTask();
   s.builder?.cancelWork?.();
   s.builder=null;
   for(const f of s.transports)f.dispose();
@@ -233,10 +256,12 @@ export function clearSquad(s){
   if(s.parked)s.parked.length=0;
   clearCovers(s);
   for(const m of [...s.squad]){
+    m.cancelTask?.();
     if(!m.h.removed)m.h.remove();
     removeMember(s,m);
   }
   s.yard=null;
+  s.command=s.taskOrder=null;
 }
 
 export function updateField(s,dt) {

@@ -35,6 +35,10 @@ export function sectorCost(e,c,aim,range){
   const dx=aim.x-p.x,dz=aim.z-p.z;
   const offset=((c.z-p.z)*dx-(c.x-p.x)*dz)/(Math.hypot(dx,dz)||1);
   let cost=Math.max(0,standoff(e)+1-range)*3;
+  if(w.crossUntil>G.t&&w.crossFrom.distanceToSquared(aim)<36){
+    // Penalize staying in the same line of a repeatedly observed gun.
+    cost+=Math.min(18,Math.abs(9-w.crossSide*offset))*1.35;
+  }
   if(w.duty==='flank')cost+=Math.min(16,Math.abs(8-w.side*offset))*.95;
   if(w.duty==='support')cost+=Math.max(0,21-range)*.72;
   return cost;
@@ -46,8 +50,8 @@ export function coverMove(e,target){
   let next=null,score=-Infinity;
   for(const m of G.enemies){
     const q=m.watch;
-    if(m===e||q?.section!==g||!q.tactics||!m.active||m.ride||m.downed||m.mel||
-       !m.h.alive||m.h.sit||m.h.hidden||m.h.removed||m.h.stumble||q.counter||
+    if(m===e||q?.section!==g||!q.tactics||!m.active||m.ride||m.downed||m.mel||m.relieve||
+       !m.h.alive||m.h.sit||m.h.hidden||m.h.removed||m.h.stumble||q.counter||m.facilityOrder||
        G.t<q.pinnedUntil||m.hasTok||!m.spot?.post||!m.path.length||
        m.h.pos.distanceToSquared(e.h.pos)>28*28)continue;
     if(m.state!=='advance'&&!(q.bound&&m.state==='peek'))continue;

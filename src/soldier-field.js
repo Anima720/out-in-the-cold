@@ -24,8 +24,8 @@ export function fieldWrap(b,c) {
   // Ease the fabric out at the throat and pull it in over the cheekbones.
   // The face rig adds the last few mm around the nose and the mm01 mic.
   const rows = [
-    [1.456,.089,.082,.56],[1.478,.108,.119,.72],[1.502,.118,.127,1],
-    [1.512,.110,.118,.47],[1.526,.106,.117,.96],[1.539,.094,.106,.58],
+    [1.416,.14,.106,.56],[1.45,.159,.131,.73],[1.469,.164,.137,.9],
+    [1.499,.141,.124,.66],[1.515,.13,.119,.81],[1.523,.112,.114,.52],
     [1.551,.092,.109,1],[1.560,.087,.107,.63],[1.575,.085,.119,.96],
     [1.587,.081,.121,.58],[1.597,.084,.125,.97],[1.613,.083,.12,.66],
     [1.630,.084,.12,.93],[1.638,.082,.119,.71],[1.644,.085,.123,1.09],
@@ -36,10 +36,22 @@ export function fieldWrap(b,c) {
     const pleat = .011*sin(2*a + t*3.7) + .004*sin(3*a - t*8.2);
     const lift = face**12 * t**2;
     const slack = (1-t)*(.004*sin(5*a+.45*i)+.003*cos(2*a-.6*i));
-    return [side*(w+slack), y+(1-t)*pleat+.016*lift-.014*t*t*(1-f),
+    // The bottom pleats drape over the shoulder straps and are sewn to
+    // the spine. Only the tighter folds above the jaw turn with the face.
+    return [side*(w+slack), y+(1-t)*pleat+.016*lift-.014*t*t*(1-f)-.018*side*side*(1-t),
       .019+f*(d+slack)+.012*lift, light*(.92+.085*sin(3*a+7*t)), y];
   };
-  rings(b,'wrap',24,rows,c.wrap,shape);
+  // Rolled storm collar, higher over the nape than the chin. Overlap
+  // the mask by a full row so head turns cannot open a gap in the seam.
+  const collar=rows.slice(0,4).concat([[1.516,.15,.14,.8],
+    [1.532,.147,.143,.98],[1.542,.131,.137,.76],[1.538,.093,.107,.46]]);
+  rings(b,'neck',24,collar,c.patch,([y,w,d,ao],a,i)=>{
+    const k=i/(collar.length-1),front=cos(a),s=sin(a);
+    const fold=.003*sin(6*a+3*k)+.005*sin(3*a-k);
+    return [s*(w+fold),y+.019*s*k+.009*sin(2*a+3*k)-.017*s*s*(1-k)-.013*front*k,
+      .013+front*(d+fold),ao*(.94+.08*sin(5*a+3*k)),y];
+  });
+  rings(b,'wrap',24,rows.slice(4),c.wrap,(row,a,i)=>shape(row,a,i+4));
   // Bound hem, following the same skinning weights as the fabric.
   const points=rows.slice(4,15).map((v,i)=>{
     const [x,y,z]=shape(v,-.86+.021*i,i+4);

@@ -2,6 +2,9 @@ import { G, THREE, rr, clamp, damp, yawOf, angDiff, fwdYaw, pick } from './core.
 import { peekFromCover,shaken } from './fireteam.js';
 import { screened } from './field-screen.js';
 import { changingMag,pace } from './field-drill.js';
+import { directSections } from './field-command.js';
+import { assignRescue,rescueStep } from './field-rescue.js';
+import { markFacility } from './field-sabotage.js';
 import { stumbleStep } from './watch-stumble.js';
 import { Human, J } from './humans.js';
 import { los, supportAt, groundY } from './physics.js';
@@ -156,7 +159,7 @@ export class Enemy {
       if (dt <= 0) return;
       this.stagT -= dt; h.crouchT = 0.25; h.aimTarget = 0.2;
       const car = carAt(h.pos.z);
-      let nz = h.pos.z + Math.sign(this.hitDir.z || 1) * 0.9 * dt;
+      let nz = h.pos.z + Math.sign(this.hitDir.z || 1) * 1.72 * Math.max(0,this.stagT/.3)**2 * dt;
       if (car) nz = clamp(nz, car.z0 + 0.5, car.z1 - 0.5);
       if (Math.abs(supportAt(h.pos.x, nz, 0.2, h.pos.y, 0.4).y - h.pos.y) < 0.2) { h.vel.z = (nz - h.pos.z) / dt; h.pos.z = nz; }
       return;
@@ -452,7 +455,15 @@ export class Mate {
 
 export function updateAI(dt) {
   updateCombat(dt);
-  for (const e of G.enemies) e.update(dt);
+  if(dt>0&&G.state==='play'){
+    assignRescue(AI.command);
+    directSections(AI.command,suppress);
+    markFacility(G.survival);
+  }
+  for (const e of G.enemies){
+    if(e.relieve&&rescueStep(e,dt,nearbyGrenade,catchStep))continue;
+    e.update(dt);
+  }
   for (const m of G.mates) {
     m.update(dt);
     const rem=m.reloadT||0;

@@ -265,6 +265,12 @@ export function workPost(e,dt,target,dist){
   if(e.state==='cover'){
     tuck(e,e.t);
     if(covering)return;
+    if(G.t>=w.shiftAfter){
+      w.shiftAfter=undefined;
+      if(G.t<w.crossUntil&&!w.order&&target&&dist>9&&!w.bound&&!(G.t<e.guardUntil)){
+        w.avoid=c;choosePost(e);return;
+      }
+    }
     if(c.breach){e.coverT=4;w.misses=0;}
     if(e.coverT<=0||w.misses>=3){
       // Once in a useful firing lane, stay put until it is compromised.

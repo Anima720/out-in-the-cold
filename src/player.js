@@ -2,6 +2,7 @@ import { prefs } from './preferences.js';
 import { G, THREE, clamp, damp, lerp, smooth, fwdYaw, rightYaw, dirFromYawPitch, rr } from './core.js';
 import { input, key, hit } from './input.js';
 import { rayProjectile } from './physics.js';
+import { updateRest } from './rifle-rest.js';
 import { moveChar, findLedge, GRAV, rayBoxes, supportAt, groundMat } from './physics.js';
 import { WP, fireWeapon, fireDShK, startReload, updateViewmodel, switchTo, startThrow, startThrowBack, startMelee, curDef, busy, resetWeapons, toggleUB, adsFov, WDEF } from './weapon.js';
 import { angDiff } from './core.js';
@@ -26,7 +27,7 @@ G.player = P;
 
 export function resetPlayer(pos, yaw = 0) {
   P.pos.copy(pos); P.vel.set(0, 0, 0); P.yaw = yaw; P.pitch = 0; P.health = 100; P.alive = true;
-  P.mounted = false; P.mantle = null; P.recoilP = P.recoilY = 0; P.shake = 0; P.crouched = false;
+  P.braced=P.canBrace=false; P.mounted = false; P.mantle = null; P.recoilP = P.recoilY = 0; P.shake = 0; P.crouched = false;
   P.grounded = false; P.onTrain = false; P.carryZ = 0; P.slide = false; P.roll = 0; P.deadT = 0; P.lockLook = false;
   P.downed = null; P.shield = false; P.noCrowd = false;
   P.enabled = true; P.prone = false; P.getUp = false; P.autoLook = null; P.scriptMove = null; P.lunge = 0; P.meleeTarget = null; P.jumped = false; P.landed = false; P.wasOnTrain = false; P.canMount = false; P.canDismount = true; P.camY = pos.y;
@@ -252,7 +253,7 @@ export function updatePlayer(dt) {
   if (!key('ShiftLeft')) P.kneeLatch = false;
   const free = active && !G.north && P.grounded && !P.lockLook && !P.mounted && !P.mantle && !P.scriptMove && !P.slide && !P.jumped && !P.prone;
   if (!free) P.kneeT=0;
-  const ads = active && !G.north && P.kneeT<.32 && input.rmb && !P.sprinting && !busy() && !P.mounted;
+  const ads = active && !G.north && !G.survival?.hands && P.kneeT<.32 && input.rmb && !P.sprinting && !busy() && !P.mounted;
   // ---- look
   if (!P.lockLook && G.state === 'play' && !G.paused) {
     const s = 0.0021 * input.sens * (ads ? (adsFov() < 40 ? 0.42 : 0.62) : 1) * (P.mounted ? 0.75 : 1);
@@ -375,11 +376,12 @@ export function updatePlayer(dt) {
     P.camY = P.grounded ? damp(lastY, P.pos.y, 18, dt) : P.pos.y; // smooth step-ups
     cam.position.set(P.pos.x, P.camY + P.eyeY + P.landDip, P.pos.z);
     updateLean(dt, active, cam);
+    updateRest(P,WP,dt,ads,key('ShiftLeft')||key('ShiftRight'),free&&!busy()&&!G.survival?.hands);
     // ---- weapon
     if(!active||input.lmb||input.rmb||P.sprinting||P.kneeT>0) WP.checkT=-1;
     WP.adsT = damp(WP.adsT, ads ? 1 : 0, 14, dt);
     WP.sprintT = damp(WP.sprintT, P.sprinting ? 1 : 0, 9, dt);
-    if (active && !G.north && !G.survival?.building?.valid) {
+    if (active && !G.north && !G.survival?.hands && !G.survival?.building?.valid) {
       const D = curDef();
       if ((D.auto ? input.lmb : input.lmbPressed) && WP.cool <= 0 && !busy() && P.kneeT<.36 && WP.sprintT < 0.35) {
         if (WP.ammo > 0) fireWeapon(P);

@@ -173,6 +173,17 @@ function gas(W,scale) {
 
 export function updateDischarge(W,dt) {
   const flash=W.flash,light=W.flashLight;
+  const barrel=W.st[W.cur];
+  const heat=(barrel.temp||0)-Math.max(0,G.t-(barrel.lastShot??G.t))*.088;
+  if(heat>.52&&G.t>(W.ventAt||0)&&!W.hidden&&!W.sw&&W.reloadT<0){
+    W.ventAt=G.t+.083;
+    flash.getWorldPosition(local);
+    world.copy(local).applyQuaternion(G.camera.quaternion).add(G.camera.position);
+    const drift=.045*Math.sin(G.t*12);
+    G.fx.alpha.spawn(world.x,world.y,world.z,drift,.23,-.12,{
+      life:.45,size:.022,size1:.101,wind:.04,rv:.58,fadeIn:.12,
+      alpha:(heat-.52)*.16*(1-.83*W.adsT),c:[.55,.61,.69]});
+  }
   const first=W.flashT>0&&!flash.visible;
   const firing=W.flashT>0&&!W.hidden;
   W.flashT=Math.max(0,W.flashT-(first?Math.min(.0167,dt):dt));

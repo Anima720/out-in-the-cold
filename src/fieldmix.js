@@ -87,7 +87,7 @@ export function mixScene(A,dt,P) {
   f.pressure+=(pressure-f.pressure)*(pressure>f.pressure ? .33:.045);
   const action=watch||battles.has(f.mode);
   fieldScore(A,action,P);
-  const level=(action ? .80:.71)+(action ? .32:.14)*f.pressure-.24*wounded;
+  const level=(action ? .80:.71)+(action ? .32:.14)*f.pressure-(watch?.46:.24)*wounded;
   const cutoff=(action?7200:5100)+10500*f.pressure-2600*wounded;
   glide(f.level.gain,level,ctx,.21);
   glide(f.cutoff.frequency,cutoff,ctx,.26);

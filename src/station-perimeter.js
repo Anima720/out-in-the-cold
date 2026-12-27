@@ -2,6 +2,7 @@ import { THREE as T, mulberry32 } from './core.js';
 import { Builder,mat4 } from './geom.js';
 import { block,beam,sign } from './industry.js';
 import { snowLip } from './station-yard.js';
+import { section,bindSections } from './station-sections.js';
 
 const steel=0x626a6d,iron=0x373f45;
 
@@ -16,14 +17,23 @@ export function perimeterFence(b,cols,gaps){
       if(c>a){
         const n=Math.ceil((c-a)/3),mid=(a+c)/2;
         const yaw=along?0:Math.PI*.5,x=along?mid:fixed,z=along?fixed:mid;
-        const mesh=new T.PlaneGeometry(c-a,2.32);
-        const uv=mesh.attributes.uv;
-        for(let j=0;j<uv.count;j++)uv.setX(j,uv.getX(j)*(c-a)/3);
-        b.add(mesh,'fence',0xffffff,mat4(x,1.26,z,0,yaw),0);
-        block(b,x,2.383,z,c-a,.05,.048,'steel',steel,yaw);
-        block(b,x,.141,z,c-a,.045,.037,'steel',iron,yaw);
         cols.push(along?[a,0,fixed-.05,c,2.42,fixed+.05,'metal','fence']:
           [fixed-.05,0,a,fixed+.05,2.42,c,'metal','fence']);
+        const bays=cols.at(-1).bays=[];
+        const width=(c-a)/n;
+        for(let i=0;i<n;i++){
+          const lo=a+width*i,hi=lo+width,u=(lo+hi)*.5;
+          const px=along?u:fixed,pz=along?fixed:u;
+          const bay={x:px,z:pz,lo,hi,along};
+          const endBay=section(b,bay);
+          const mesh=new T.PlaneGeometry(width,2.32,4,2);
+          const uv=mesh.attributes.uv;
+          for(let j=0;j<uv.count;j++)uv.setX(j,(uv.getX(j)+(along?i:n-1-i))*width/3);
+          b.add(mesh,'fence',0xffffff,mat4(px,1.26,pz,0,yaw),0);
+          block(b,px,2.383,pz,width,.05,.048,'steel',steel,yaw);
+          block(b,px,.141,pz,width,.045,.037,'steel',iron,yaw);
+          endBay();bays.push(bay);
+        }
         for(let i=0;i<=n;i++){
           const edge=i===0||i===n,u=a+(c-a)*i/n;
           const atCorner=u===-30||u===end;
@@ -64,11 +74,13 @@ export const fieldworks=[
   [-7.1,-21.2,2.68,.86],[6.7,-19.6,2.68,.86]
 ];
 function blastBlocks(b,cols){
+  const rock=new T.IcosahedronGeometry(1,0),noise=mulberry32(7711);
   for(const [x,z,w,d] of fieldworks){
     const across=w>d,a=across?0:Math.PI/2;
     const local=(u,y,v,l,h,t,key,c,tilt=0)=>
       b.boxC(x+(across?u:v),y,z+(across?v:-u),l,h,t,key,c,0,a,tilt,h>1?.033:0);
     cols.push([x-w/2,0,z-d/2,x+w/2,1.32,z+d/2,'concrete','fieldwork']);
+    const finish=section(b,cols.at(-1).jersey={});
     // Sink the bevel into the snow. Collision starts at walkable grade.
     local(0,.622,0,2.68,1.344,.86,'concrete',0x958e82);
     snowLip(b,x,1.282,z,2.68,.86,a);
@@ -86,6 +98,21 @@ function blastBlocks(b,cols){
         for(const p of [-1,1])local(u+p*.19,.223,k*.452,.032,.046,.027,'steel',iron);
       }
     }
+    finish();
+    // Aggregate and bent rebar concealed inside the intact casting.
+    // The newly exposed fracture has no layer of pristine snow.
+    for(let j=0;j<37;j++){
+      const big=j<10,s=big?.223:.06+noise()*.054;
+      const u=big?(j-4.5)*.232:(noise()-.5)*2.32;
+      const v=(noise()-.5)*(big?.257:.551),h=big?.114:.153+noise()*.037;
+      const style=[0xd2ccbd,0xacaaa5,0x919090,0xe4d8c7,0xb7b9b8][j%5];
+      b.add(rock,'aggregate',style,mat4(x+(across?u:v),h,z+(across?v:-u),
+        .38*noise(),a+.47*noise(),.48*noise(),s,s*(.56+.22*noise()),s*1.23),2.8);
+    }
+    for(const sign of [-1,1]){
+      local(sign*.92,.243,.096*sign,.028,.237,.027,'steel',0x713622,.263*sign);
+      local(sign*.798,.324,.096*sign,.222,.029,.027,'steel',0x713622,.273*sign);
+    }
   }
 }
 
@@ -93,6 +120,8 @@ function blastBlocks(b,cols){
 // static shell by material, leave vehicle routes and the south depot clear.
 export function watchPerimeter(mats,ground){
   const b=new Builder(),root=new T.Group(),cols=[];
+  mats.aggregate??=new T.MeshStandardMaterial({map:mats.rock.map,normalMap:mats.rock.normalMap,
+    vertexColors:true,roughness:.96,metalness:.018});
   root.name='Watch • maintenance yards';
   const rng=mulberry32(8914);
   blastBlocks(b,cols);
@@ -166,6 +195,6 @@ export function watchPerimeter(mats,ground){
     wall(s*18.91,31.42,17.18);
     wall(s*27.32,29.67,3.19,false);
   }
-  b.build(mats,root);
+  bindSections(b,b.build(mats,root));
   return {root,cols};
 }

@@ -36,6 +36,20 @@ export function watchContacts(ctx,s,project,k,yaw,t){
       ctx.fillStyle=hp<.32?'#ffbf71':color;ctx.fillRect(x-5*k,y+7.75*k,10*hp*k,1.5*k);
     }
   }
+  if(s.facility){
+    for(const u of Object.values(s.facility.units)){
+      const jam=u.id==='jammer';
+      if(!u.active||(jam?u.broken:!u.broken))continue;
+      const p=project(u.pos);if(!p)continue;
+      ctx.save();ctx.translate(p.x,p.y);ctx.scale(k,k);
+      ctx.fillStyle='#111b23';ctx.fillRect(-5,-5,10,10);
+      ctx.strokeStyle=jam?'#ff7351':'#ffcf7d';ctx.lineWidth=1.5;
+      ctx.strokeRect(-5,-5,10,10);
+      ctx.beginPath();ctx.moveTo(-2.6,0);ctx.lineTo(2.6,0);
+      ctx.moveTo(0,-2.6);ctx.lineTo(0,2.6);ctx.stroke();
+      ctx.restore();
+    }
+  }
   for(const a of s.transports){
     if(!a.dead&&a.group?.visible&&a.t>=0)mark(a.group.position,a.type,a.group.rotation.y);
   }

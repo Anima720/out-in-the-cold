@@ -2,7 +2,8 @@ import { armPrints } from './carried-arms.js';
 import { queueLoadouts } from './field-geometry.js';
 import { loadLauncher, ROUND } from './launcher-motion.js';
 import { alignPrism, focusEyepiece, SEAL } from './eye-relief.js';
-import { engineerHands } from './watch-tool.js';
+import { handling, stockImpulse } from './rifle-rest.js';
+import { engineerHands, prepareFieldTools } from './watch-tool.js';
 import { updateWork } from './north-tools.js';
 import { G, THREE, rr, clamp, damp, lerp, smooth } from './core.js';
 import { fireRocket } from './vehicles.js';
@@ -383,6 +384,7 @@ export function initWeapon() {
   WP.throwArm = buildThrowArm(VM); WP.throwArm.pivot.visible = false; cam.add(WP.throwArm.pivot);
   WP.knife = buildKnifeArm(); WP.knife.pivot.visible = false; cam.add(WP.knife.pivot);
   initDischarge(WP);
+  prepareFieldTools(WP,VM);
   WP.equipWork=()=>updateWork(WP,G.player,VM,0);
   Object.assign(WP, {
     cur: 'm4', st: {}, cool: 0, reloadT: -1, reloadDur: 2.3, flashT: 0, kick: 0,
@@ -407,6 +409,8 @@ export function resetWeapons() {
   WP.checkT=-1; WP.checkMix=WP.checkPose=WP.sideLag=WP.fallLag=WP.landing=0;
   WP.cyc=9;
   WP.flash.visible = false; WP.flashLight.intensity = 0;
+  WP.wall=0;
+  if(WP.fieldTool)WP.fieldTool.visible=false;
   for (const s of WP.shells) s.m.visible = false;
   WP.hasIgla = false; WP.prim = 'm4'; WP.launch = null;
   WP.nades = 3; WP.reloadT = -1; WP.sw = null; WP.throwT = -1; WP.meleeT = -1; WP.heat = 0; WP.overheated = false;
@@ -484,6 +488,11 @@ function hitResult(hit, dir, dmg, force, heavy = false) {
     if (!soldier && (e.faction || e.isSled || e.isHind || (e.isHelo && heavy))) play(killed ? 'kill' : 'hit', { vol: 0.45, rev: 0, noSlow: true });
     return killed ? 2 : 1;
   }
+  if(hit.box?.stormHit){
+    G.fx.impact(hit.point,hit.normal,hit.mat||'metal');
+    hit.box.stormHit(dmg,hit.point,dir);
+    return 1;
+  }
   if(hit.box?.breakLamp){
     hit.box.breakLamp();
     G.fx.impact(hit.point,hit.normal,'metal');
@@ -534,7 +543,8 @@ export function fireWeapon(player) {
   W.ammo--; W.cool = D.rate; W.shotN++; G.stats.shots++; if (!D.ub) W.cyc = 0;
   const cam = G.camera;
   cam.getWorldDirection(_d);
-  const spread = lerp(D.spreadHip, D.spreadAds, W.adsT) + W.bloom * lerp(0.03, 0.006, W.adsT) + (player.moving ? lerp(0.02, 0.006, W.adsT) : 0);
+  const spread = player.braced ? D.spreadAds*.55+W.bloom*.001 :
+    lerp(D.spreadHip, D.spreadAds, W.adsT) + W.bloom * lerp(0.03, 0.006, W.adsT) + (player.moving ? lerp(0.02, 0.006, W.adsT) : 0);
   _r.set(1, 0, 0).applyQuaternion(cam.quaternion); _u.set(0, 1, 0).applyQuaternion(cam.quaternion);
   const base = _o.copy(_d);
   let hit = null, best = 0, body = null;
@@ -561,7 +571,7 @@ export function fireWeapon(player) {
   if (D.tracer && W.shotN % D.tracer === 0) G.fx.tracer(_mz, end, { start: 2.5, width: 0.022 });
   G.fx.flash(_mz, 0xffb060, 9, 7, 0.05);
   W.flashT = 0.045; W.kick = Math.min(1.6, W.kick + (W.cur === 'pistol' ? 1.3 : 1)); W.bloom = Math.min(1, W.bloom + 0.18);
-  player.recoil(D.kick + Math.random() * 0.004 * (1 - W.adsT * 0.5), (Math.random() - 0.5) * 0.007);
+  stockImpulse(W,player,D);
   gunShot(D.snd, { self: true, vol: D.ub ? 0.8 : W.cur === 'pistol' ? 0.78 : 0.86 });
   if (D.ub) play('pump', { vol: 0.4, rev: 0, delay: 0.32 }); else ejectShell(W);
   if (G.onPlayerShot) G.onPlayerShot(cam.position, _d);
@@ -744,7 +754,8 @@ export function updateViewmodel(dt, p) {
     }
   }
   onSleeves(dt,_viewQ,IN.cam||0,thaw);
-  if((G.survival?.building||W.fieldTool?.visible)&&engineerHands(W,VM,G.survival?.building))return;
+  const field=G.survival?.hands||G.survival?.building;
+  if((field||W.fieldTool?.visible)&&engineerHands(W,VM,field))return;
   if(G.north){W.attm.scope.visible=false;updateWork(W,p,VM,dt);return;}
   // Cant the complete gun/optic around the eye's view axis, not the weapon's grip origin.
   W.root.rotation.z = W.inspect ? 0 : -(p.leanOff || 0) * 0.3 * (1 - W.adsT);   // hip: gun cants with the lean; ADS: rigid with the eye so sight/reticle stay on the crosshair
@@ -753,13 +764,13 @@ export function updateViewmodel(dt, p) {
   W.heat = Math.max(0, W.heat - dt * (W.overheated ? 0.32 : 0.22));
   if (W.overheated && W.heat < 0.35) W.overheated = false;
   const ads = W.adsT, spr = W.sprintT;
-  W.kick = damp(W.kick, 0, 14, dt);
+  W.kick = damp(W.kick, 0, handling(W.cur)[5], dt);
   const perFrame=.0009 * clamp(1/Math.max(dt*60,.2),.45,2.4);
   W.swayX = damp(W.swayX, clamp(-p.lookDX * perFrame, -0.04, 0.04), 8, dt);
   W.swayY = damp(W.swayY, clamp(p.lookDY * perFrame, -0.04, 0.04), 8, dt);
   const bobA = p.bobAmt * (1 - ads * 0.85);
   const bx = Math.sin(p.bobPhase * Math.PI * 2) * 0.012 * bobA, by = -Math.abs(Math.cos(p.bobPhase * Math.PI * 2)) * 0.012 * bobA;
-  const breathe = Math.sin(G.real * 1.6) * 0.0015 * (1 - ads * 0.7);
+  const breathe = (p.braced?.16:1)*Math.sin(G.real * 1.6) * 0.0015 * (1 - ads * 0.7);
   const hip = mdl.hip, sp = mdl.sprint;
   W.ubK = damp(W.ubK || 0, W.ubOn && W.cur === W.prim ? 1 : 0, 10, dt);
   const ubh = mdl.ub && W.cur === W.prim ? 1 - ads : 0;                    // hip carry raised a little so the launcher shows
@@ -1075,7 +1086,9 @@ export function updateViewmodel(dt, p) {
   }
   if (W.inspect) { const q = W.inspect; x = q[3]; y = q[4]; z = q[5]; rx = q[0]; ry = q[1]; rz = q[2]; } // test hook: fixed pose
   { const ub = W.ubOn && W.cur === W.prim && mdl.ub; if (W._fub !== ub) { W._fub = ub; W.flash.position.copy(ub ? mdl.ubMuzzle : mdl.muzzle); } }
-  const kz = W.cur === 'pistol' ? 0.045 : 0.035, kr = W.cur === 'pistol' ? 0.09 : 0.045;
+  const close=W.inspect?0:free*(W.wall||0);
+  rx-=.59*close;ry+=.26*close;z+=.071*close;y-=.044*close;
+  const kz=handling(W.cur)[4]*(p.braced?.42:1),kr=W.cur==='pistol'?.09:kz*1.24;
   mdl.g.position.set(x + W.swayX + bx, y + W.swayY + by + breathe, z + W.kick * kz);
   mdl.g.rotation.set(rx + W.kick * kr + W.swayY * 0.6, ry + W.swayX * 0.8, rz + W.swayX * 0.5);
   if(prism && ads>.21){

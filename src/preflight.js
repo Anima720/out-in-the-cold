@@ -183,6 +183,7 @@ function launch(r, vm, key) {
       if(G.lvl===5)G.relayColumn?.node.traverse(loadModel);
       G.survival?.flightRig?.traverse(loadModel);
       G.survival?.battlefield?.traverse?.(loadModel);
+      G.survival?.facility?.traverse?.(loadModel);
       G.stationBattle?.battlefield?.traverse?.(loadModel);
       G.survival?.wing?.traverse?.(loadModel);
       if (G.lvl === 2 || G.lvl === 5 || G.lvl === 40) sledMesh().traverse(loadModel);

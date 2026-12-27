@@ -17,6 +17,8 @@ export function airMass(dt,wind){
       const peak=s.wave===25?.94:.76;
       force=s.phase==='victory'?0:s.phase==='prepare'?(s.cleared===24?.49:.055):
         (late?peak:.24)*(.31+.69*smooth(pulse*1.21));
+      if(s.phase==='combat'&&s.wave>=11&&s.wave<=15)
+        force=Math.max(force,s.wave===15?.82+.18*pulse:.34+.43*pulse);
     }else if(station)force=.125+.38*pulse*pulse;
     else if(G.lvl===3)force=.21+.43*pulse;
     else if(G.north)force=G.north.zone==='ridge'?.28*pulse:.097*pulse;

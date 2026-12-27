@@ -1,7 +1,7 @@
 // Terrain-aware leg pass for the common 20-bone actor. Ankle positions and
 // rotations come from the gait, including swing and heel roll. Only a foot in
 // contact locks in XZ. Ground probes are heightfield reads, never collider scans.
-import { G, THREE, V3, UP, clamp, smooth } from './core.js';
+import { G, THREE, V3, UP, clamp, smooth, angDiff } from './core.js';
 import { groundY } from './physics.js';
 
 const heel = V3(), toe = V3(), normal = V3(), from = V3(), to = V3();
@@ -97,12 +97,61 @@ function swing(q, a, b, c, d) {
   q.premultiply(rotation.setFromUnitVectors(from, to));
 }
 
+// At low speed the gait clip has no planted turning step. Pivot on the
+// weight-bearing boot and swing the other one, then transfer the load.
+// Lock in world space, except on the moving track, never on a vehicle.
+function pivot(st,h,dt,blend){
+  const feet=st.feet;
+  if(!h.watchRunner||h.vault||h.stumble||h.stepOver>G.t||h.limp||h.sit||
+     blend<.35||dt<=0||h.onGround&&G.v||h.spd>.58||Math.hypot(h.vel.x,h.vel.z)>.3){
+    st.planted=false;return;
+  }
+  if(!st.planted){
+    st.planted=true;st.swingBoot=-1;st.replant=0;
+    for(const f of feet){
+      (f.stand??=V3()).copy(f.target);
+      (f.facing??=new THREE.Quaternion()).copy(st.Q[f.A]);
+      f.yaw=st.legYaw;
+    }
+    return;
+  }
+  const left=feet[0],right=feet[1];
+  const a=angDiff(left.yaw,st.legYaw),b=angDiff(right.yaw,st.legYaw);
+  // Reset after a teleport or snap to cover. Never pull an IK target
+  // across the body to make up for a large scripted displacement.
+  if(left.stand.distanceToSquared(left.target)>.43**2||
+     right.stand.distanceToSquared(right.target)>.43**2){st.planted=false;return;}
+  if(st.swingBoot<0){
+    const dl=Math.hypot(left.stand.x-left.target.x,left.stand.z-left.target.z);
+    const dr=Math.hypot(right.stand.x-right.target.x,right.stand.z-right.target.z);
+    if(Math.max(Math.abs(a),Math.abs(b))>.24||Math.max(dl,dr)>.083){
+      st.swingBoot=Math.abs(a)-Math.abs(b)+dl-dr>.025?0:1;
+      st.replant=0;
+    }
+  }
+  st.replant=Math.min(1,st.replant+dt/.145);
+  for(let i=0;i<2;i++){
+    const f=feet[i],t=f.target,q=st.Q[f.A],land=st.swingBoot===i;
+    const weight=land?smooth(st.replant):0;
+    t.x+=(f.stand.x-t.x)*(1-weight)*blend;t.z+=(f.stand.z-t.z)*(1-weight)*blend;
+    q.slerp(f.facing,(1-weight)*blend);
+    if(land){
+      t.y+=.066*Math.sin(Math.PI*st.replant)*blend;
+      if(st.replant===1){
+        f.stand.copy(t);f.facing.copy(q);f.yaw=st.legYaw;
+        f.locked=false;st.swingBoot=-1;
+      }
+    }
+  }
+}
+
 export function plantFeet(st, model, h, dt, drop, forward, ik) {
   const P = st.P, Q = st.Q, climb = h.climbLift || 0;
   const range = G.camera ? G.camera.position.distanceToSquared(h.pos) : 0;
   const blend = climb ? 0 : 1 - smooth((range - 196) / 480);
   if (blend <= .001 && !climb && Math.abs(drop) < .004 && !st.sink) {
     if (st.feet) st.feet[0].locked = st.feet[1].locked = false;
+    st.planted=false;
     return;
   }
   const feet = st.feet ||= [foot(model, 0), foot(model, 1)];
@@ -152,6 +201,7 @@ export function plantFeet(st, model, h, dt, drop, forward, ik) {
       if(arc>.15||trip.palm>.1)f.locked=false;
     }
   }
+  if(h.watchRunner)pivot(st,h,dt,blend);
   // Ease the pelvis down when the downhill ankle otherwise cannot reach.
   const prev = st.sink || 0;
   st.sink = prev + (Math.min(.057, sink) - prev) * (1 - Math.exp(-(sink > prev ? 29 : 13) * dt));

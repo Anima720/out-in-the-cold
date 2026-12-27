@@ -7,18 +7,25 @@ export const SQUAD_LIMIT=6;
 export const FINAL_WAVE=25;
 export const waitingSeats=(s,id=6)=>s.stock[id]===true?2:s.stock[id]||0;
 export const reservedSeats=s=>waitingSeats(s)+waitingSeats(s,13);
-export function survivalBest() {
+// The legacy slot remains the overall archive, with no guessed difficulty.
+export function survivalBest(difficulty) {
   try {
-    const { wave, kills, time } = JSON.parse(read(RECORD));
+    const { wave, kills, time } = JSON.parse(read(difficulty?RECORD+'_'+difficulty:RECORD));
     if ([wave,kills,time].every(n=>Number.isSafeInteger(n)&&n>=0)) return { wave, kills, time };
   } catch {}
   return { wave:0, kills:0, time:0 };
 }
 export function saveRecord(s) {
-  const r=survivalBest();
+  if(s.difficulty){
+    const archive=survivalBest();
+    if (s.cleared>archive.wave || s.cleared===archive.wave && (s.kills>archive.kills ||
+        s.cleared===FINAL_WAVE&&s.kills===archive.kills&&Math.floor(s.time)<archive.time))
+      save(RECORD,JSON.stringify({wave:s.cleared,kills:s.kills,time:Math.floor(s.time)}));
+  }
+  const r=survivalBest(s.difficulty);
   const faster=s.cleared===FINAL_WAVE&&s.kills===r.kills&&Math.floor(s.time)<r.time;
   if (s.cleared<r.wave || s.cleared===r.wave && s.kills<=r.kills&&!faster) return false;
-  save(RECORD, JSON.stringify({wave:s.cleared, kills:s.kills, time:Math.floor(s.time)}));
+  save(s.difficulty?RECORD+'_'+s.difficulty:RECORD, JSON.stringify({wave:s.cleared, kills:s.kills, time:Math.floor(s.time)}));
   return true;
 }
 
@@ -34,10 +41,22 @@ const FORMATIONS = [
   ['交叉火力', ['west','north','east'], ['pkm','ak12','svd','ak','rpg','ak12','smg'], 3],
   ['铁幕合围', ['north','west','east','north'], ['jugg','ak12','rpg','pkm','smg','svd','ak12'], 4],
 ];
+const operations={
+  10:['钢铁洪流',['east','north','east','west'],['jugg','pkm','ak12','rpg','ak','ak12','smg','pkm','saiga'],5],
+  11:['雪幕初临',['west','east','east','north'],['svd','ak','smg','pkm','ak12','jugg'],3],
+  13:['林线伏兵',['east','west','north','west'],['ak12','svd','smg','ak','saiga','ak12'],3],
+  15:['白色风暴',['west','east','west','north','east'],['smg','saiga','ak12','jugg','smg','rpg','ak','pkm'],3],
+  17:['暗哨',['north','east','north','west'],['svd','ak12','pkm','ak','rpg','jugg','smg'],4],
+  19:['侧门危机',['east','west','west','east','north'],['saiga','pkm','ak12','smg','rpg','ak12'],3],
+  20:['无线电静默',['north','east','west','east'],['pkm','svd','ak12','rpg','jugg','ak12','ak','smg','saiga'],4],
+  21:['黎明之前',['west','north','east'],['jugg','ak12','smg','pkm','ak','svd'],3],
+  23:['前沿告急',['east','west','north','west'],['rpg','ak12','smg','svd','jugg','pkm','saiga'],4],
+  24:['雷霆前夜',['north','east','west','east','north'],['pkm','smg','ak12','rpg','saiga','jugg','ak12','svd'],4],
+};
 export function wavePlan(n) {
   const final=n===FINAL_WAVE;
   const pattern=n<=5 ? n-1 : n%5===0 ? 7 : [5,6,3,1,2,4][(n-6)%6];
-  const [name,lanes,roles,size]=FORMATIONS[pattern];
+  const [name,lanes,roles,size]=operations[n]||FORMATIONS[pattern];
   const tempo=Math.log2(1+(n-1)/5);
   const total=final?78:[0,5,8,10,13,15][n] ?? Math.min(74, 16+Math.floor(10*(tempo-1)+.16*n)) + (n%5===0 ? 4 : pattern===5 ? 2 : 0);
   const cap=Math.min(16,4+n);
@@ -97,12 +116,14 @@ export function wavePlan(n) {
 }
 
 export const preparationSeconds=cleared=>cleared===FINAL_WAVE-1?20:cleared?Math.max(9,15-Math.floor(cleared/3)):9;
-export function createRun() {
+export function createRun(difficulty) {
   return {
-    phase:'prepare', time:0, timer:preparationSeconds(0), wave:0, cleared:0, plan:wavePlan(1),
+    difficulty,phase:'prepare', time:0, timer:preparationSeconds(0), wave:0, cleared:0, plan:wavePlan(1),
     feats:combatLog(),serial:0, sent:0, live:new Map(), waveTime:0, waveKills:0, kills:0, supportKills:0,
     money:200, earned:0, spent:0, armor:0, maxArmor:80, bonus:0, stock:{}, cool:{}, squad:[], transports:[],
+    damageSerial:0,
     absorb(amount) {
+      if(amount>0)this.damageSerial++;
       if(amount>0&&this.phase==='combat')this.feats.hurt=true;
       const stopped=Math.min(this.armor,amount*.7);
       this.armor-=stopped;
@@ -190,6 +211,8 @@ export function shopStatus(s,id,kit) {
   const price=item?.team&&count===1?item.price/2:item?.price;
   let reason='';
   if (!item || s.phase==='dead'||s.phase==='victory') reason='不可用';
+  else if(id<=4&&s.treat) reason='整备中';
+  else if(id<=4&&s.phase==='combat'&&s.treatUntil>s.time) reason=Math.ceil(s.treatUntil-s.time)+' 秒';
   else if (item.team&&!count) reason=s.squad.length===SQUAD_LIMIT?'已满编':'备妥 '+reservedSeats(s)+' 人';
   else if (id===7&&s.wing?.heloActive) reason=s.wing.helo?'在空中':'坠落中';
   else if (item.deploy && fieldCount(s,id)>=item.limit) reason='已达上限';
@@ -205,6 +228,28 @@ export function shopStatus(s,id,kit) {
 export function purchase(s,id,kit) {
   const {ok,price,count}=shopStatus(s,id,kit);
   if (!ok) return false;
+  if(id<=4&&s.phase==='combat'){
+    const damaged=s.facility?.online(id===1?'ammo':'med')===false;
+    const duration=[0,1.05,1.55,1.9,2.25][id]*(damaged?1.55:1);
+    s.treat={id,price,duration,t:0,serial:s.damageSerial};
+  }else applyItem(s,id,kit,count);
+  s.money-=price;s.spent+=price;
+  return true;
+}
+export function useSupply(s,kit,dt,interrupt=false){
+  const a=s.treat;
+  if(!a)return;
+  if(interrupt||a.serial!==s.damageSerial){
+    s.money+=a.price;s.spent-=a.price;s.treat=null;
+    return 'interrupted';
+  }
+  a.t+=dt;
+  if(a.t<a.duration&&s.phase==='combat')return 'using';
+  applyItem(s,a.id,kit,1);s.treat=null;
+  s.treatUntil=s.time+(s.difficulty==='hardcore'?7:s.difficulty==='recruit'?1.5:4);
+  return 'done';
+}
+function applyItem(s,id,kit,count){
   const {weapon:w,player:p}=kit;
   if(id===1) {
     for(const [slot,limit] of reserves(kit)) slot.reserve=Math.max(slot.reserve,limit);
@@ -215,8 +260,6 @@ export function purchase(s,id,kit) {
     s.armor=s.maxArmor;
   } else if(SHOP[id-1].team)s.stock[id]=waitingSeats(s,id)+count;
   else s.stock[id]=true;
-  s.money-=price; s.spent+=price;
-  return true;
 }
 export function callSupport(s,id,dispatch) {
   const item=SHOP[id-1];
@@ -232,7 +275,7 @@ export function callSupport(s,id,dispatch) {
   if (id===7&&s.wing?.heloActive || item.deploy&&fieldCount(s,id)>=item.limit) return false;
   if (!dispatch(item)) return false;
   s.stock[id]=false; s.cool[id]=item.cooldown;
-  if(item.manual && s.phase==='prepare')s.timer=0;
+  if(item.manual && s.phase==='prepare'&&!s.plan.final)s.timer=0;
   return true;
 }
 

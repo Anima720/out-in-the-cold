@@ -47,18 +47,28 @@ export function lampGrid(root,power,heads){
     const reach=Math.min(9,size*3.75);
     for(let i=0;i<n;i++)if(pools.value[i].w&&heads[i][0].distanceToSquared(p)<reach*reach)hit(i);
   }
-  function reset(addBox){
+  // A broken circuit takes every head down. Individual shattered lenses
+  // retain their own state through a generator outage and need new glass.
+  function restore(){
     dim.value=0;
+    for(const pool of pools.value)pool.w=1;
+    refresh();
+  }
+  function disconnect(){
+    dim.value=n;
+    for(const pool of pools.value)pool.w=0;
+    refresh();
+  }
+  function reset(addBox){
+    restore();
     for(let i=0;i<n;i++){
-      pools.value[i].w=1;
       const c=heads[i][4];
       // Only the fixture, over four metres above the path. The open
       // approach, wire and sides of the gate have no new walk colliders.
       const box=addBox(c.x-.326,c.y-.242,c.z-.283,c.x+.326,c.y+.242,c.z+.283,'metal','flood');
       box.breakLamp=()=>hit(i);
     }
-    refresh();
   }
   refresh();
-  return {lamps,heads,pools,refresh,reset,shock,hit,power};
+  return {lamps,heads,pools,refresh,reset,shock,hit,power,restore,disconnect};
 }

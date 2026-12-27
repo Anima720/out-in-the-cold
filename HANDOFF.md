@@ -2,6 +2,14 @@
 
 发布分支为 `v6-sandman`。[更新说明](docs/LONG_WATCH.md)收录两章战役、雷达站演习和空中支援的实机截图、价格与操作。`npm ci` 后执行 `npm run build`，`dist/index.html` 即离线版，开局 200 军费。
 
+## 风暴前线
+
+- `src/front-album.js` 区分六幅战役背景和小队留影。当前发行包没有人物照片，入口隐藏。请勿将场景图用作人物相册的缺省图片。角色沿用仓库中已有的 Rocketbox 派生模型。
+- `src/storm-front.js` 维护五个阶段、雷达采样、干扰和维修。第 20 波的电台静默保留呼叫库存。第 25 波在飞行中保留 20 秒整备时间。`storm-yard.js` 负责设备碰撞和维修，`storm-cover.js`、`storm-hoist.js` 处理掩体与吊架。
+- `src/relief-orders.js`、`relief-care.js` 和 `relief-members.js` 处理队员任务和战绩。轻按 T 集火，按住 0.27 秒开启指挥轮盘。主战役保持轻按集火。`src/rifle-rest.js` 让两种模式共用依托和后坐。
+- `npm test` 包括设施、队员、射手和补给测试。浏览器用 `python tools/test_front_interface.py` 检查菜单、架枪、战地补给和返回主线，另跑 `python tools/test_storm_yard.py`。前者仅在隔离测试页内使用三块色卡检查相册翻页。
+- `python tools/test_front_patrol.py 8` 用老兵难度、正常伤害、真实军费和自动瞄准测试固定屋顶战术。脚本仅在波间购买，未配备 RPG，不能替代真人难度评估。完整波次检查仍用 `tools/test_watch_finale.py`。
+
 ## 曙光防线
 
 - `src/survival-rules.js` 逐个登记当波目标。必须全部出场、活动目标归零、当波击杀等于计划数量，才能发放一次奖励。撤退、计时结束、清空对象或按回车都没有击杀权限。越野车和卡车的驾驶员下车后沿用原始编号。第 25 波全歼 84 个目标才进入天明镜头，整场共 691 个目标。

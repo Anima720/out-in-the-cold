@@ -212,7 +212,7 @@ export function sortiePanel(mode,f,s){
       set(status,w.label+'　'+f.ammo[f.weapon]+(guide?' 次':f.airAim?' · 对空':''));
       const guidance=pilot&&f.weapon===2&&!f.inside?'落点在防区外　·　暂缓投弹':
         pilot&&f.impactDelay<=0&&!f.extend&&!f.setting?'压低机头　·　按住 R 回攻':'';
-      set(warning,f.exit?'正在返回地面  '+Math.round(100*f.exit/.68)+'%':
+      set(warning,s.phase==='prepare'&&s.plan.final&&!f.exit?'最终波待命　·　Enter 继续出击　/　长按 F 返场整备':f.exit?'正在返回地面  '+Math.round(100*f.exit/.68)+'%':
         !f.ammo[f.weapon]?guide?'轰炸编队返航中':'弹药耗尽　·　切换武器':
         f.gunLock&&!f.weapon?'炮管冷却':(f.guard||f.setting||f.pull?f.warning:'')||guidance||f.warning||(pilot&&f.range>830?'按住 R 转回战区':''));
     }

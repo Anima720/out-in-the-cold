@@ -5,7 +5,9 @@ import { G, THREE as T, V3, mulberry32 } from '../src/core.js';
 import { M, TX } from '../src/mats.js';
 import { W } from '../src/world.js';
 import { TREE, initTrees } from '../src/trees.js';
-import { S, buildStation, stationColliders, ground5, updateStation } from '../src/station.js';
+import { S, buildStation, stationColliders, ground5, updateStation, setPower } from '../src/station.js';
+import { createStormYard } from '../src/storm-yard.js';
+import { approachMap } from '../src/watch-route.js';
 import { moveChar, supportAt, rayBox, rayBoxes, rayGround, findLedge } from '../src/physics.js';
 import { battlefieldDamage } from '../src/watch-damage.js';
 import { excavate } from '../src/relief-earth.js';
@@ -13,7 +15,13 @@ import { canBuildCover } from '../src/relief-cover.js';
 import { sampleWorkLight } from '../src/station-night.js';
 import { lamps } from '../src/station-yard.js';
 import { fieldworks } from '../src/station-perimeter.js';
-import { J } from '../src/humans.js';
+import { J,initHumans } from '../src/humans.js';
+import { P } from '../src/player.js';
+import { updateCrowd } from '../src/crowd.js';
+import { createRun } from '../src/survival-rules.js';
+import { updateField,sendTeam,clearSquad } from '../src/survival-field.js';
+import { issueOrder } from '../src/relief-orders.js';
+import { deploySentry } from '../src/watch-sentry.js';
 
 const ctx=new Proxy({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)})},
   {get:(o,k)=>o[k]??(()=>({addColorStop(){}}))});
@@ -254,3 +262,203 @@ assert.ok(!hit(-6,-12,1));
 s.earth.dispose();s.earth=null;
 assert.deepEqual(S.ground.geometry.index.array,original);
 console.log('PASS overlapping artillery craters, ray and footing agreement, preserved foxhole, cleanup');
+
+// The field circuits use the real ray solver and shared station cache.
+enter(true);setPower(true);
+const watch=G.survival,baseline=G.boxes.length;
+const fire=watch.battlefield=battlefieldDamage(watch);
+const facilities=watch.facility=createStormYard(watch);
+const {units,rig}=facilities;
+const tripod=V3(-5,4.3,3.83-1.52);
+assert.ok(canBuildCover(watch,tripod,V3(0,0,-1)),'live antenna blocked the clear west tripod pad');
+const westPad=V3(-14,0,-19.48-1.52);
+assert.ok(canBuildCover(watch,westPad,V3(0,0,-1)),'the gantry overlaps the western sentry position');
+const probe=(from,to)=>{
+  const dir=to.clone().sub(from),len=dir.length();
+  return rayBoxes(from,dir.normalize(),len+.32)?.box;
+};
+for(const u of Object.values(units)){
+  if(u.id==='jammer')continue;
+  const from=u.access.clone();from.y+=1.4;
+  const target=u.id==='radar'?V3(-7.18,1.35,-2.3):u.pos;
+  const box=probe(from,target);
+  assert.equal(box?.service,u.id,'unreachable control '+u.id);
+  assert.ok(box.stormHit(50,target));
+  assert.equal(facilities.nearest(u.access)?.id,u.id,'technician at '+u.id);
+  assert.equal(facilities.nearest(V3(0,.15,0),100)?.id,u.id,'remote order '+u.id);
+  assert.ok(facilities.online(u.id));
+  assert.ok(box.stormHit(u.maxHp,target));
+  assert.ok(u.broken&&!facilities.online(u.id));
+  assert.ok(!box.stormHit(90,target));
+  if(u.id==='gen'){
+    assert.ok(!S.powered&&!S.lamp.intensity);
+    assert.equal(facilities.nearest(V3(-7.6,.15,0)),null,'repair through outer wall');
+  }
+  if(u.id==='radar'){
+    const yaw=S.radar.rotation.y;
+    updateStation(.1);assert.equal(S.radar.rotation.y,yaw);
+    assert.ok(S.dish.off>.5);
+    assert.equal(facilities.nearest(V3(-.8,4.3,2.7)),u);
+  }
+  if(u.id==='spot')assert.ok(S.lampGrid.pools.value.every(v=>!v.w));
+  assert.ok(facilities.repair(u.id)&&!facilities.repair(u.id));
+  assert.equal(u.hp,u.maxHp);assert.ok(S.powered&&S.lamp.intensity);
+}
+const mast=probe(V3(16,15.61,-24),V3(16,15.61,-13));
+assert.equal(mast.service,'radar');
+assert.ok(!probe(V3(13,15.7,-18),V3(13,15.7,-15)),'rotating mast air wall');
+assert.equal(probe(V3(-3.5,7.35,-8),V3(-3.5,7.35,-.5))?.service,'radar');
+G.boxes.find(b=>b.breakLamp).breakLamp();
+facilities.update(.1);
+assert.ok(units.spot.hp>0&&units.spot.hp<units.spot.maxHp&&facilities.online('spot'));
+assert.ok(facilities.repair('spot')&&S.lampGrid.pools.value.every(v=>v.w));
+units.gen.boxes[0].stormHit(500);
+watch.waveTime=5;watch.close={gridAt:16.6};
+facilities.repair('gen');assert.ok(!S.powered,'repair cancelled blackout');
+watch.waveTime=16.7;watch.close.gridAt=0;setPower(true);assert.ok(S.powered);
+setPower(false);units.gen.boxes[0].stormHit(500);
+setPower(true);assert.ok(!S.powered,'backup revived a broken generator');
+facilities.repair('gen');assert.ok(S.powered);
+console.log('PASS six circuits, both radar controls, moving antenna, service range and backup power');
+
+assert.ok(!facilities.online('jammer'));
+assert.ok(facilities.setJammer(true)&&facilities.online('jammer'));
+const j=units.jammer;
+assert.equal(probe(V3(j.pos.x,1,j.pos.z+4),j.pos)?.service,'jammer');
+fire.impact(j.pos,1.5);
+assert.ok(!facilities.online('jammer')&&!facilities.repair('jammer'));
+assert.ok(j.boxes.every(b=>!b.enabled)&&!S.stormHardware.jammer.visible);
+facilities.setJammer(false);facilities.setJammer(true);
+assert.ok(facilities.online('jammer')&&!j.broken&&j.hp===j.maxHp);
+const old=approachMap(watch);
+const crane=rig.pos.clone(),target=crane.clone();target.y=1;
+assert.ok(!probe(target.clone().add(V3(0,0,1)),target));
+const latch=probe(crane.clone().add(V3(0,-.5,5)),crane);
+assert.equal(latch?.tag,'latch');latch.stormHit(26,crane);
+assert.equal(rig.state,'falling');
+for(let i=0;i<70;i++)facilities.update(.017);
+assert.equal(rig.state,'landed');
+assert.ok(canBuildCover(watch,westPad,V3(0,0,-1)),'landed pipes crowded the western tripod');
+assert.equal(probe(target.clone().add(V3(0,0,1)),target),rig.box);
+assert.ok(Math.abs(supportAt(crane.x,crane.z,.2,1.05,.1).y-1.05)<.01);
+const rerouted=approachMap(watch);
+assert.notEqual(old,rerouted);
+for(const [x,z] of [[0,-39],[-39,-12],[39,-4],[-21,-37]]){
+  assert.ok(rerouted.route({x,z},{x:0,z:1}),'no route after release');
+}
+fire.impact(target,1.7);
+assert.ok(!rig.box.enabled&&rig.state==='scattered');
+const timber=G.boxes.find(b=>b.stack);
+timber.stormHit(295);
+assert.ok(!timber.enabled&&!timber.stack.root.visible);
+facilities.dispose();facilities.dispose();fire.dispose();
+assert.equal(G.boxes.length,baseline);
+assert.ok(!G.boxes.some(b=>b.stormHit)&&!S.stormHardware.root.visible);
+enter(false);setPower(true);
+assert.ok(!G.boxes.some(b=>b.stormHit||b.service)&&!S.stormHardware.root.visible);
+assert.ok(!S.dish.off&&S.roofPost.root.visible);
+enter(true);setPower(true);
+const fresh=G.survival.facility=createStormYard(G.survival);
+assert.ok(fresh.rig.state==='raised'&&fresh.rig.latch.enabled);
+assert.ok(fresh.online('gen')&&!fresh.online('jammer'));
+fresh.blast(fresh.rig.pos,1);assert.equal(fresh.rig.state,'falling');
+console.log('PASS hostile transmitter, dropped pipes, four crossings, burst damage, teardown and campaign isolation');
+
+// Shoot the actual tensioning clamp. The steel fabric is permeable
+// to bullets throughout. Only this bay opens up to pedestrians.
+const clampBox=G.boxes.find(b=>b.tag==='tension'&&b.min.z<-29.8&&b.min.x< -7);
+const top=clampBox.min.clone().lerp(clampBox.max,.5),walkRay=top.clone().setY(1);
+const straight=V3(0,0,-1),origin=walkRay.clone().setZ(-29.4);
+function meshHit(){
+  S.root.updateMatrixWorld(true);
+  return new T.Raycaster(origin,straight,0,1.2).intersectObject(fabric).length>0;
+}
+assert.equal(probe(top.clone().setZ(-29.4),top),clampBox);
+assert.ok(meshHit()&&rayBoxes(origin,straight,1.2,false)&&!rayBoxes(origin,straight,1.2,true));
+const preNav=approachMap(G.survival);
+G.survival.yard={saved:true};
+clampBox.stormHit(62);assert.ok(clampBox.enabled);
+clampBox.stormHit(31);
+assert.equal(G.survival.yard,null);
+assert.ok(!clampBox.enabled&&!meshHit()&&!rayBoxes(origin,straight,1.2,false));
+const postNav=approachMap(G.survival);
+assert.notEqual(postNav,preNav);
+assert.ok(postNav.free(top.x,-30)&&!preNav.free(top.x,-30));
+assert.ok(walk(top.x,-29,0,-2.4).z< -31.25);
+assert.ok(rayBoxes(origin.clone().add(V3(2.7,0,0)),straight,1.2,false),'adjacent bay vanished');
+fresh.blast(V3(29.8,.71,-18),1);
+assert.ok(!rayBoxes(V3(29.4,.71,-18),V3(1,0,0),1.2,false),'shattered east fence collision');
+
+const atWall=V3(6.7,1,-18.9);
+const jersey=rayBoxes(atWall,straight,1.3).box;
+assert.equal(jersey.tag,'fieldwork');
+const originalVerts=jersey.section.ranges.map(r=>r.position.array.slice(r.offset,r.offset+r.size));
+const reserve={spot:{box:jersey},freeSpot(){this.spot=null;}};
+G.enemies.push(reserve);
+jersey.stormHit(501);assert.ok(jersey.enabled);
+jersey.stormHit(201);assert.ok(!jersey.enabled);
+assert.equal(reserve.spot,null);G.enemies.pop();
+assert.ok(!rayBoxes(atWall,straight,1.3));
+assert.ok(supportAt(6.7,-19.6,.17,.29,.01).y<.31);
+assert.ok(walk(6.7,-18.9,0,-2.4).z< -21.1);
+const bagRay=y=>rayBoxes(V3(-5,y,-6.42),straight,1.44)?.box;
+assert.equal(bagRay(.9).tag,'sandbag');
+bagRay(.9).stormHit(144);
+assert.ok(!bagRay(.9)&&bagRay(.56)&&bagRay(.19));
+bagRay(.56).stormHit(150);
+assert.ok(!bagRay(.56)&&bagRay(.19));
+bagRay(.19).stormHit(145);
+assert.ok(!bagRay(.19));
+assert.ok(rayBoxes(V3(-2.8,.9,-6.4),straight,1.44),'other bags fell');
+fresh.dispose();assert.equal(G.boxes.length,baseline);
+assert.ok(meshHit()&&jersey.enabled&&bagRay(.9));
+for(const [i,r] of jersey.section.ranges.entries()){
+  assert.deepEqual(r.position.array.slice(r.offset,r.offset+r.size),originalVerts[i]);
+}
+console.log('PASS clamp and blast breaches, dynamic mesh and feet, concrete rubble, three sandbag courses and restoration');
+
+// Travel with the actual repair team, including a change to the cover
+// graph while the engineer is on the way. Never teleport him to a panel.
+TX.camoRU=TX.camoUS={map:null,normalMap:null,orm:null};
+G.lvl=5;G.state='play';G.t=G.frame=0;G.dt=.04;
+G.fx={smoke(){},impact(){},explosion(){},muzzle(){},flash(){},decal(){},tracer(){},bloodPool(){}};
+G.hud={toast(){}};
+initHumans();G.resetCombat();
+P.pos.set(0,.15,1);P.eye.set(0,1.76,1);P.chest.set(0,1.35,1);
+P.enabled=P.alive=P.god=P.grounded=true;P.vel.setScalar(0);
+const exercise=G.survival=createRun();
+exercise.nextWork=1e5;
+exercise.facility=createStormYard(exercise);
+// A clear footprint still needs an unobstructed muzzle and sightline.
+exercise.sentries=[];
+const testPost=deploySentry(exercise,westPad,0);
+let received=0;
+const dummy={watch:{},h:{alive:true,j:{[J.Ne]:V3(-13.87,1.55,-27.7)},hurt(dmg){received+=dmg;}}};
+exercise.targets=()=>[dummy];exercise.phase='combat';
+for(let i=0;i<60;i++)testPost.update(.02);
+assert.ok(testPost.fired>0&&received>0,'clear deployment but no west sentry fire');
+testPost.dispose();exercise.phase='prepare';exercise.targets=()=>[];
+function serve(seconds){
+  for(let i=0;i<Math.ceil(seconds/.04);i++){
+    G.t+=.04;G.frame++;
+    updateField(exercise,.04);
+    for(const m of G.mates)m.update(.04);
+    updateCrowd(.04);
+    for(const h of G.humans)h.update(.04);
+  }
+}
+assert.ok(sendTeam(exercise,2,'heli')&&sendTeam(exercise,1,'heli'));
+serve(14);
+exercise.phase='combat';
+for(const key of ['radar','gen','med','comms','ammo','spot']){
+  const item=exercise.facility.units[key];
+  assert.ok(item.boxes[0].stormHit(item.maxHp,item.pos));
+  issueOrder(exercise,'repair',P);
+  serve(.94);
+  if(key==='radar')G.boxes.find(b=>b.tag==='fieldwork').stormHit(900);
+  for(let n=0;n<34&&item.broken;n++)serve(1);
+  assert.equal(item.hp,item.maxHp,'technician could not reach '+key);
+}
+assert.equal(exercise.squad.reduce((n,m)=>n+m.record.repairs,0),6);
+exercise.facility.dispose();clearSquad(exercise);
+console.log('PASS real snowfield routes and engineer repairs on all six circuits after an intervening cover loss');

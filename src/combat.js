@@ -13,8 +13,10 @@ import { clearContact, friendlyInLine, knownContact, operatorAway } from './cont
 import { say, LINES, D } from './director.js';
 import { WDEF } from './weapon.js';
 
+const commandState=()=>({due:0,helpDue:0,orders:0,crossings:0,suppressed:0,rescues:0});
 // squad-level state; window.__ai for tests
 export const AI = {
+  command:commandState(),
   anchor: new THREE.Vector3(), stillT: 0, lastFireT: -99, flankT: 6, suppT: 0, rushT: 0, cT: 0, cx: 0, cz: 0, n: 0, quietT: 99,
   callT: -99, callIds: {}, seen: {},
   stats: { mateKills: {}, mateShots: {}, mateHit: {}, downs: 0, downKills: 0, bleedOuts: 0, melee: { enemy: 0, enemyHits: 0, mate: 0, mateKills: 0 }, flanks: 0, retreats: 0, supp: 0, nades: 0, loadouts: {} },
@@ -22,6 +24,7 @@ export const AI = {
 if (typeof window !== 'undefined') window.__ai = AI;
 
 G.resetCombat = () => {
+  AI.command=commandState();
   for (const e of G.enemies) { clearContact(e); e.hasTok = false; }
   for (const v of G.sleds) { clearContact(v); v.hasTok = false; }
   if (G.hind) clearContact(G.hind);
@@ -44,13 +47,14 @@ const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3
 // Charge only the first solid hit after all nearer obstructions have
 // been resolved. A shotgun's single damage roll is shared by its pellets
 // for the shield. A tripod retains its existing per-pellet damage.
-function strikeDefense(hit,damage,pellets=1){
+function strikeDefense(hit,damage,pellets=1,dir=_sd){
   if(!hit||!(damage>0))return;
   if(hit.shield)hit.shield.hurt(damage/Math.max(1,pellets));
   else hit.box?.watchPost?.hurt(damage);
+  if(G.survival&&hit.box?.stormHit&&hit.point)hit.box.stormHit(damage/Math.max(1,pellets),hit.point,dir);
 }
 function hasDefenses(){
-  return G.survival?.sentries?.length||G.survival?.squad?.some(m=>m.h.shield);
+  return !!G.survival?.facility||G.survival?.sentries?.length||G.survival?.squad?.some(m=>m.h.shield);
 }
 function buckshot(muzzle,dir,dist,o){
   const reach=Math.min(60,dist+6),trace=hasDefenses();
@@ -60,7 +64,7 @@ function buckshot(muzzle,dir,dist,o){
       raycast(muzzle,_sq,reach,o.ignore??o.shooter,{noCorpse:true}):
       rayBoxes(muzzle,_sq,reach,true,false,o.ignore);
     if(!h)continue;
-    strikeDefense(h,o.dmg||8,o.pellets);
+    strikeDefense(h,o.dmg||8,o.pellets,_sq);
     G.fx.impact(_sm.copy(muzzle).addScaledVector(_sq,h.t),h.normal,h.mat);
   }
 }
@@ -93,7 +97,8 @@ export function shootAtPlayer(muzzle, o = {}) {
   let p = (o.pBase ?? clamp(0.4 - dist * 0.01, 0.06, 0.34)) * (o.acc || 1) * (G.diff?.acc ?? 1);
   if (P.moving) p *= 0.75; if (P.crouched) p *= 0.75; if (P.sprinting) p *= 0.6;
   if (!visChest) p *= 0.5;
-  p = Math.min(p*aimCondition(o.shooter), 0.8);
+  const visibility=G.survival?.front?.visibility??1;
+  p = Math.min(p*aimCondition(o.shooter)*(1-(1-visibility)*clamp((dist-9)/42,0,.53)), 0.8);
   let hitP = Math.random() < p;
   if (hitP) _st.copy(visChest ? P.chest : P.eye).add(_se.set(rr(-0.15, 0.15), rr(-0.2, 0.2), rr(-0.15, 0.15)));
   else _st.copy(visHead ? P.eye : P.chest).add(_se.set(rr(-1, 1), rr(-0.8, 1.0), rr(-1, 1)).normalize().multiplyScalar(rr(0.5, 1.6)));
@@ -111,7 +116,12 @@ export function shootAtPlayer(muzzle, o = {}) {
     const h = raycast(muzzle, _sd, 300, o.ignore ?? o.shooter ?? null, { noCorpse: true });
     strikeDefense(h,o.dmg||11,o.pellets);
     end = h ? h.point.clone() : _so.copy(muzzle).addScaledVector(_sd, 300).clone();
-    if (h) { G.fx.impact(h.point, h.normal, h.mat); if (h.box && h.mat !== 'soft' && h.point.distanceTo(P.eye) < 12) G.fx.decal(h.point, h.normal, 0.07, h.mat); if (h.point.distanceTo(P.eye) < 6) impactSnd(h.mat, h.point, 0.6, 3); }
+    if (h) {
+      G.fx.impact(h.point, h.normal, h.mat);
+      if (h.box && !h.box.stormHit && h.mat !== 'soft' && h.point.distanceTo(P.eye) < 12)
+        G.fx.decal(h.point, h.normal, 0.07, h.mat);
+      if (h.point.distanceTo(P.eye) < 6) impactSnd(h.mat, h.point, 0.6, 3);
+    }
     // near miss whiz
     const toEye = _se.subVectors(P.eye, muzzle); const along = toEye.dot(_sd);
     if (along > 0 && along < muzzle.distanceTo(end) + 1) {
@@ -236,6 +246,14 @@ export function enemyFire(e, mz, dist, o = {}) {
 // even when hit by a burst fired at an earlier reported position.
 export function enemyFireAt(e, mz, tgt) {
   const w = e.w || WPN.ak;
+  if(e.h.watchRunner){
+    // Suppression may strike the very cover a rifle rests against.
+    // Clamp a protruding barrel on the near side, never shoot past it.
+    const stock=e.h.j[J.W0],length=_sq.subVectors(mz,stock).length();
+    const stop=rayBoxes(stock,_sq.normalize(),length);
+    if(stop)mz=_sm.copy(stock).addScaledVector(_sq,Math.max(0,stop.t-.055));
+    if(!los(e.h.j[J.Hc],mz))return;
+  }
   shootAt(e.h, mz, tgt, { dmg:e.watch?w.dmg:0, pellets:w.pellets, defendersOnly:true, skip: e.h.faction, spread: w.gk === 'shotgun' ? 0.07 : 0.04, tracer: w.tr, vol: w.vol * 0.7, snd: WDEF[e.wk]?.far ?? w.snd, rate: w.sr });
 }
 const watchSpread={smg:.025,shotgun:.031,dmr:.006,pkm:.018};
@@ -426,6 +444,10 @@ export function downedUpdate(e, dt) {
   e.bleedT -= dt;
   if (e.bleedT <= 1.1 || !P.alive && G.state !== 'play') { d.die = 0; h.aimTarget = 0; AI.stats.bleedOuts++; return; }
   if (d.t < 0.8) return;
+  if(e.dragged?.relieve?.v===e&&e.dragged.h.alive){
+    h.aimTarget=0;e.dtg=e.downPoint=null;e.dlT=0;
+    return;
+  }
   const f = fwdYaw(d.yaw, _q);
   // pick a target in front of him every 0.4 s: the player, else a mate
   const away=e.watch && operatorAway();

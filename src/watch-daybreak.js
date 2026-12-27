@@ -70,8 +70,8 @@ const look=V3();
 function firstLight(s,t){
   const sky=W.sky.material.uniforms;
   const k=smooth((t-.74)/8.15),sunrise=smooth((t-4.9)/6.1);
-  s.night=.78*(1-k);
-  const ramp=(dest,i)=>dest.lerpColors(tones[i][0],tones[i][1],k);
+  s.night=(s.sunrise.night??.78)*(1-k);
+  const ramp=(dest,i)=>dest.lerpColors(s.sunrise.colors?.[i]??tones[i][0],tones[i][1],k);
   ramp(W.fogColor,0);ramp(sky.top.value,1);ramp(sky.bot.value,2);
   G.scene.fog.color.copy(W.fogColor);G.scene.background.copy(W.fogColor);
   ramp(W.sun.color,3);ramp(W.hemi.color,4);ramp(W.hemi.groundColor,5);
@@ -93,7 +93,8 @@ export function prepareDawn(s){
 export function standDown(s){
   S.column.update(0,0);power(true);clearScreens();
   s.wing.standDown();
-  s.sunrise={fov:G.camera.fov,root:WP.root.position.clone(),visible:!WP.hidden};
+  const sky=W.sky.material.uniforms;
+  s.sunrise={night:s.night,colors:[W.fogColor,sky.top.value,sky.bot.value,W.sun.color,W.hemi.color,W.hemi.groundColor].map(c=>c.clone()),fov:G.camera.fov,root:WP.root.position.clone(),visible:!WP.hidden};
   for(const m of s.squad){
     const h=m.h;
     if(!h.alive||h.removed||h.sit)continue;

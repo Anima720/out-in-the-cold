@@ -2,7 +2,7 @@ import { fireMap } from './watch-fire-map.js';
 import { G } from './core.js';
 import { needsStage } from './preflight.js';
 import { HUD } from './hud.js';
-import { input, clearInput, releaseLock, requestLock } from './input.js';
+import { input, key, clearInput, releaseLock, requestLock } from './input.js';
 import { play, resumeAudio, suspendAudio } from './audio.js';
 import { award,ribbons,serviceRecord } from './watch-ribbons.js';
 import { SHOP, shopStatus, purchase, survivalBest, preparationSeconds, SQUAD_LIMIT, waitingSeats, fieldCount } from './survival-rules.js';
@@ -38,7 +38,7 @@ import { CAPTURE_SECONDS } from './watch-breach.js';
 const typeNames=['空袭','步兵','武直','轰炸','驾机','炮艇','工事','哨戒','盾兵','野炮','舰炮'];
 const hotkey=id=>SHOP[id-1]?.hotkey??(id%10);
 const itemId=key=>SHOP.find(item=>String(hotkey(item.id))===key)?.id;
-const duties={aboard:'机上',rope:'索降',landing:'落地',move:'机动',cover:'掩护',wounded:'回撤',shelter:'避险',riding:'乘车',dismount:'下车',recover:'休整',build:'构筑'};
+const duties={aid:'救助',repair:'抢修',awaitAid:'重伤',aboard:'机上',rope:'索降',landing:'落地',move:'机动',cover:'掩护',wounded:'回撤',shelter:'避险',riding:'乘车',dismount:'下车',recover:'休整',build:'构筑'};
 function supportText(s,item){
   const n=item.id;
   if(item.team){
@@ -65,6 +65,10 @@ function supportText(s,item){
 
 const roadName={truck:'运兵车',suv:'越野车',btr:'BTR 装甲车',hind:'武装直升机'};
 function briefing(s,wp){
+  if(s.cleared===9)return '东侧车队集结　·　瞄准时按住 Shift 架枪';
+  if(s.cleared===14)return '暴风雪逼近　·　按住 T 指挥队员守住侧翼';
+  if(s.cleared===19)return '干扰器即将启动　·　寻找橙红信号源';
+  if(s.cleared===5)return '设施可能遭袭　·　靠近按住 H 维修';
   if(s.plan.final)return '最终波　·　三线合围，备好反装甲火力';
   if(!s.cleared)return '每波须全歼敌军　·　守住一楼，留意后门';
   const vehicles=s.plan.units.filter(o=>o.vehicle).map(o=>o.role);
@@ -76,7 +80,7 @@ function briefing(s,wp){
   }
   if(vehicles.includes('hind'))return '武装直升机来袭　·　满血需 RPG 直击两发';
   if(s.cleared===1)return '发现敌方越野车　·　拦截驾驶员可迫使车辆失控';
-  if(s.cleared===2)return '运兵车接近　·　可部署沙袋和哨戒机枪';
+  if(s.cleared===2)return '运兵车接近　·　长按 T 可命令小队守住一楼';
   return '侦察发现'+incoming+'　·　按 T 标记集火';
 }
 
@@ -85,16 +89,17 @@ export function watchHUD(s,kit) {
   root.className='watch-status';
   root.innerHTML=`
     <section class="watch-wave">
-      <div class="watch-id">长夜守望 <time></time></div>
+      <div class="watch-id"><span>长夜守望</span> <time></time></div>
       <div class="watch-count"><strong></strong><b></b></div>
       <div class="watch-line"><i></i></div>
       <div class="watch-next"></div>
+      <div class="front-link" hidden></div>
     </section>
     <section class="watch-wallet">
       <div class="watch-money"><span>军费</span><b></b></div>
       <div class="watch-armor"><span>护甲</span><b></b></div>
       <div class="watch-line"><i></i></div>
-      <div class="watch-command"><kbd>B</kbd> 战地整备</div>
+      <div class="watch-command"><kbd>B</kbd> 整备　<kbd>Tab</kbd> 支援</div>
       <div class="watch-squad" hidden>
         <div class="watch-strength"><span>雪隼小队</span><b></b></div>
         <div class="watch-troops">${Array.from({length:SQUAD_LIMIT},(_,i)=>`
@@ -133,6 +138,7 @@ export function watchHUD(s,kit) {
   const waveBar=el('.watch-wave i'), detail=el('.watch-next'), money=el('.watch-money b');
   const armor=el('.watch-armor b'), armorBar=el('.watch-wallet i'), receipt=el('.watch-receipt');
   const quick=[...root.querySelectorAll('.watch-quick div')];
+  const operation=el('.watch-id span'),link=el('.front-link');
   const notice=el('.watch-break'), title=el('.watch-break b'), instruction=el('.watch-break span');
   const border=el('.watch-border');
   const squad=el('.watch-squad'),strength=el('.watch-strength b');
@@ -155,9 +161,9 @@ export function watchHUD(s,kit) {
       row.classList.toggle('fragile',!!shield&&shield.hp<=shield.maxHp*.25);
       set(row.firstElementChild,elite?(shield?'盾':'破'):String(i+1));
       meter(plate,shield?Math.max(.01,shield.hp/shield.maxHp):0);
-      const info='雪隼 '+(i+1)+' 号'+(shield?'　盾牌 '+Math.ceil(shield.hp)+' / '+shield.maxHp:elite?'　盾牌已毁':'');
+      const info=(m.callsign||'雪隼 '+(i+1)+' 号')+'　'+(m.roleName||'')+'　击杀 '+(m.record?.kills||0)+(shield?'　盾牌 '+Math.ceil(shield.hp)+' / '+shield.maxHp:elite?'　盾牌已毁':'');
       if(row.title!==info)row.title=info;
-      set(duty,duties[m.duty]||'待命');
+      set(duty,m.bleed>0?Math.ceil(m.bleed)+'秒':duties[m.duty]||'待命');
       meter(bar,m.h.hp/m.maxHp);
       row.classList.toggle('wounded',!!m.wounded);
       row.classList.toggle('struck',m.hitUntil>G.t+2.24);
@@ -168,6 +174,13 @@ export function watchHUD(s,kit) {
     root.hidden=!!G.sortie;
     if(root.hidden)return;
     const prep=s.phase==='prepare';
+    const f=s.front,compact=!prep&&!key('Tab');
+    root.classList.toggle('front-compact',compact);
+    set(operation,f?.title||'长夜守望');
+    let msg=f?.blocked?'静默 '+Math.ceil(6-s.time%10)+'″  ·  '+(f.jammed?'击毁干扰器':'抢修电台'):
+      f?.silence?'通讯窗口 '+Math.ceil(10-s.time%10)+'″':f?.down?'故障　'+f.down:s.command?.label?'指令　'+s.command.label:'';
+    if(f?.jammed&&!f.blocked)msg+='　·　干扰中';
+    set(link,msg);link.hidden=!msg;
     const left=s.plan.units.length-s.sent+s.live.size;
     set(clockEl,clock(s.time));
     set(count,s.plan.final?'终局 25':'第 '+pad(prep?s.cleared+1:s.wave)+' 波');
@@ -215,7 +228,7 @@ export function watchHUD(s,kit) {
     const item=SHOP[id-1];
     const note=HUD.menu.querySelector('.watch-note');
     if (status.ok && purchase(s,id,kit)) {
-      note.textContent=item.name+'　−'+status.price+(item.team?'　待命 '+waitingSeats(s,id)+' 人，返回后按 '+hotkey(id)+' 呼叫':
+      note.textContent=item.name+'　−'+status.price+(s.treat?.id===id?'　返回后使用 '+s.treat.duration.toFixed(1)+' 秒，受击中断退款':item.team?'　待命 '+waitingSeats(s,id)+' 人，返回后按 '+hotkey(id)+' 呼叫':
         item.barrage?'　交战时按 '+hotkey(id)+' 标点，再按 Enter 开火':item.deploy?'　对准地面，按住 '+item.hotkey+' 部署，松开取消':item.manual?'　返回后按 '+hotkey(id)+' 出击':id===7?'　返回后按 7 呼叫':id>=5?'　战斗中按 '+hotkey(id)+' 呼叫':'　已补给');
       note.classList.remove('refused');
       s.kitSound=['','ammo','medic','clasp','stock'][id]||'push';
@@ -229,9 +242,13 @@ export function watchHUD(s,kit) {
   function refreshStore(){
     const menu=HUD.menu;
     set(menu.querySelector('.watch-funds b'),String(s.money));
-    set(menu.querySelector('.watch-kit'),'生命 '+Math.ceil(kit.player.health)+'　护甲 '+Math.ceil(s.armor)+' / '+s.maxArmor);
+    set(menu.querySelector('.watch-kit'),'生命 '+Math.ceil(kit.player.health)+'　护甲 '+Math.ceil(s.armor)+' / '+s.maxArmor+'　接防 '+Math.max(2,s.squad.length)+' 人');
     for(const button of menu.querySelectorAll('[data-watch-key]')){
       const id=itemId(button.dataset.watchKey), {ok,reason,count,price}=shopStatus(s,id,kit);
+      if(id<=4&&s.phase==='combat'){
+        const t=[0,1.05,1.55,1.9,2.25][id]*(s.facility?.online(id===1?'ammo':'med')===false?1.55:1);
+        set(button.querySelector('em'),['','补满备弹','补生命与投掷物','补满护甲','护甲上限 +40'][id]+' · '+t.toFixed(1)+' 秒');
+      }
       if(SHOP[id-1].team){
         set(button.querySelector('.watch-cost b'),String(price));
         set(button.querySelector('em'),(count===1?'补员 1 人':waitingSeats(s,id)?'待命 '+waitingSeats(s,id)+' 人':id===13?'MP5 / 手枪，破盾不补':'机降、摩托或越野车')+' · 在场 '+s.squad.length+'/6');
@@ -338,7 +355,7 @@ export function watchHUD(s,kit) {
 }
 
 function reportContent(s,archive) {
-  const best=survivalBest(),f=s.feats;
+  const best=survivalBest(s.difficulty),f=s.feats;
   const earned=ribbons.map(([name,rule],i)=>{
     const bit=1<<i,won=f.medals&bit,active=archive.medals&bit;
     const state=f.first&bit?'首次获得':won?'本轮获得':active?'已获得':'尚未获得';
@@ -366,6 +383,7 @@ function reportContent(s,archive) {
         </h3>
         <div>${earned}</div>
       </div>
+      ${s.rosterLog?.length?'<details class="front-roster"><summary>雪隼小队　/　参战记录</summary>'+s.rosterLog.map(m=>'<div><b>'+m.name+'</b>　'+m.role+'　·　击杀 '+m.kills+'　救助 '+m.rescues+'　维修 '+m.repairs+(m.fallen?'　阵亡':'')+'</div>').join('')+'</details>':''}
       <p>${s.phase==='victory'?'25 波全数守住　 /　 ':''}获得军费 ${s.earned}　 /　 消耗 ${s.spent}　 /　 ${G.diff.name}</p>
       <footer><button data-a="home">返回标题</button>
         <button data-a="retry">重新挑战</button></footer>

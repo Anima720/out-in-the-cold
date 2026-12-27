@@ -61,17 +61,48 @@ function make(mats,radio){
   b.build(mats,o,{cast:false});return o;
 }
 
+// Same material family and hand skeleton as the field controller. Build
+// these before the viewmodel preflight so the first purchase is warm.
+function supply(mats,id){
+  const g=new T.Group(),b=new Builder();
+  const color=id===2?0x754338:id===1?0x555e42:0x30383a;
+  const depth=id===3?.027:.057;
+  b.boxC(.028,.031,-.014,.174,.223,depth,'grip',color,0,0,0,.012);
+  for(const s of [-1,1])b.boxC(.028+s*.056,.031,.016,.021,.204,.009,'grip',0x323633);
+  if(id===2){
+    b.boxC(.029,.063,.023,.09,.084,.005,'grip',0xd4c9ad);
+    b.boxC(.029,.063,.027,.019,.068,.005,'grip',0x91352e);
+    b.boxC(.029,.063,.028,.066,.019,.005,'grip',0x91352e);
+  }else{
+    for(let i=0;i<5;i++)b.boxC(.028,.033+i*.008,.024,.063-.004*i,.003,.003,'grip',0x899085);
+    if(id===1)for(let i=0;i<7;i++)b.cyl(-.036+i*.021,.136,-.009,.006,.009,.057,'anodized',0xb69760);
+  }
+  grasp(g,b,mats,{side:'R',tag:'supplyGrip',palm:[.135,.012,.016],
+    fwd:[-.61,.413,-.691],up:[.62,-.2,-.71],curl:Array(4).fill([1.21,1.08,.86]),spread:-.29,
+    grip:[{cyl:[[.111,.015,.001],.023,.1,[0,0,0]]}],thumb:{dir:[-.93,.19,.3],bend:[.2,.44,.3]}});
+  b.build(mats,g,{cast:false});return g;
+}
+export function prepareFieldTools(w,mats){
+  for(const [key,obj] of [['fieldPad',make(mats,true)],['fieldSpade',make(mats,false)],
+      ['kit1',supply(mats,1)],['kit2',supply(mats,2)],['kit3',supply(mats,3)]]){
+    w[key]=obj;obj.visible=false;w.cam.add(obj);
+  }
+}
 export function engineerHands(w,mats,work){
   if(w.fieldTool)w.fieldTool.visible=false;
   if(!work?.valid||w.hidden)return false;
-  const radio=work.id===12,key=radio?'fieldPad':'fieldSpade';
+  const pack=work.id<=4,radio=work.id===12,key=pack?'kit'+Math.min(3,work.id):radio?'fieldPad':'fieldSpade';
   if(!w[key]){w[key]=make(mats,radio);w.cam.add(w[key]);}
   const o=w.fieldTool=w[key];
   w.root.visible=w.knife.pivot.visible=w.throwArm.pivot.visible=false;
   w.flash.visible=false;w.flashLight.intensity=0;o.visible=true;
   const u=work.u,raise=smooth(clamp(Math.min(u,1-u)*8,0,1));
   const narrow=Math.max(0,1.13-w.cam.aspect);
-  if(radio){
+  if(pack){
+    const tuck=smooth((u-.41)*2.2);
+    o.position.set(.024+.043*tuck,-.158-.29*(1-raise)-.065*tuck,-.476-narrow*.18+.19*tuck);
+    o.rotation.set(-.32+.22*tuck,-.17+.24*tuck,-.24+.29*tuck);
+  }else if(radio){
     const screen=o.userData.screen;
     screen.scale.x=Math.max(.015,u);screen.position.x=-.0365*(1-u);
     o.position.set(.112,-.155-.32*(1-raise)+Math.sin(u*10)*.003,-.488-narrow*.19);

@@ -110,9 +110,14 @@ export function supportHand(h,J,left,forward,right,up,start,dir){
       goal.copy(j[J.Hc]).addScaledVector(right,-.125).addScaledVector(forward,.09);
     }else if(h.gesture.code==='wait'){
       goal.addScaledVector(right,-.15).addScaledVector(forward,.23);goal.y+=.39;
+    }else if(h.gesture.code==='sweep'){
+      // Raise the supporting arm then sweep it across the chosen flank.
+      const lead=ramp(q,.2,.71),side=h.gesture.side||1;
+      goal.addScaledVector(right,-.05+side*.36*lead).addScaledVector(forward,.28+.12*lead);
+      goal.y+=.4-.34*lead;
     }else{
       goal.addScaledVector(right,-.1).addScaledVector(forward,.51);goal.y+=.13-.23*q;
     }
-    left.lerp(goal,ramp(q,0,.27)*(1-ramp(q,.68,1)));
+    left.lerp(goal,ramp(q,0,.24)*(1-ramp(q,.74,1)));
   }
 }

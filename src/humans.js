@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { beginLoose, updateLoose, loosePose } from './loose-arms.js';
 import { initContacts, queueContact, finishContacts } from './loose-shadow.js';
 import { nearParts, resolveJoint } from './mobile-collision.js';
-import { raySegment, raySphere, groundY } from './physics.js';
+import { raySegment, raySphere, groundY, rayBoxes } from './physics.js';
 import { initAvatars, makeAvatar, avMotion, poseFace } from './avatars.js';
 import { armMaterial, carriedArms, carry, weaponFit } from './carried-arms.js';
 
@@ -418,6 +418,23 @@ export class Human {
     const c = this.sit ? 0 : this.crouch;
     const kick = this.reaction;
     // smoothed locomotion speed: avoids legs snapping between idle and gait when velocity flickers
+    if(this.watchRunner&&!this.sit){
+      // Carry a sharp stop into the planted leg. Use actual travelled
+      // distance as momentum at death, not the next AI movement command.
+      const prior=this.spd||0;
+      this.brake=damp(this.brake||0,0,8,dt);
+      if(!this.firstPose&&prior>2.3&&speed<.34&&!this.stopping){
+        this.brake=clamp(prior/5,0,1);this.stopping=true;
+      }
+      if(speed>.75)this.stopping=false;
+      const last=this.floorLast??=this.pos.clone();
+      const carry=this.momentum??=this.vel.clone();
+      if(!this.firstPose&&dt>0&&last.distanceToSquared(this.pos)<(dt*12)**2){
+        carry.subVectors(this.pos,last).divideScalar(dt);
+        if(Math.abs(carry.y)>3&&Math.abs(this.vel.y)<1)carry.y=this.vel.y;
+      }else if(dt>0)carry.copy(this.vel);
+      last.copy(this.pos);
+    }
     this.spd = this.firstPose ? speed : damp(this.spd ?? 0, speed, 9, dt);
     const sp = this.spd;
     if (speed > 0.05) this.mvS = (this.mvS || new THREE.Vector3().copy(_mv)).lerp(_mv, Math.min(1, dt * 10)).normalize();
@@ -438,6 +455,8 @@ export class Human {
     const aimPitch = Math.asin(clamp(_a.y, -1, 1));
     let pitch = this.sit ? 0.28 : 0.05 + c * 0.2 + run * 0.22 * (1 - this.aimT) - aimPitch * 0.25 * this.aimT - this.flinch * 0.5 + mk * lerp(-0.08, 0.26, ms);
     pitch += .14*(this.duck||0)-(kick?.pitch||0);
+    if(this.hauling)pitch+=.24;
+    if(this.brake){pitch+=.134*this.brake;j[J.P].y-=.062*this.brake;}
     _tu.copy(UP).multiplyScalar(Math.cos(pitch)).addScaledVector(tf, Math.sin(pitch));
     if (this.flinch) _tu.addScaledVector(tr, this.flinchSide * this.flinch * 0.3).normalize();
     if (kick || this.peekLean) _tu.addScaledVector(right, .414*(this.peekLean||0)+(kick?.roll||0)).normalize();
@@ -446,6 +465,15 @@ export class Human {
     j[J.Hc].copy(j[J.Ne]).addScaledVector(_hb, 0.17);
     j[J.SL].copy(j[J.Ne]).addScaledVector(tr, -0.19).addScaledVector(_tu, -0.05);
     j[J.SR].copy(j[J.Ne]).addScaledVector(tr, 0.19).addScaledVector(_tu, -0.05);
+    if(this.watchRunner&&mk){
+      // Protect the chin during the wind-up, then drive the striking
+      // shoulder around the clavicle. Move hit joints with the mesh.
+      const brace=mk*(.78+.22*ms);
+      j[J.Hc].addScaledVector(_tu,-.039*brace).addScaledVector(tf,.009*brace);
+      j[J.SL].addScaledVector(_tu,.032*brace).addScaledVector(tf,.017*brace);
+      j[J.SR].addScaledVector(_tu,.046*brace).addScaledVector(tf,.047*mk*ms);
+      _a.addScaledVector(_tu,-.17*mk).normalize();
+    }
     j[J.HPL].copy(j[J.P]).addScaledVector(right, -0.1).addScaledVector(UP, -0.05);
     j[J.HPR].copy(j[J.P]).addScaledVector(right, 0.1).addScaledVector(UP, -0.05);
     // weapon
@@ -563,6 +591,11 @@ export class Human {
     j[J.TL].copy(j[J.AL]).addScaledVector(fwd, 0.19).addScaledVector(UP, -0.07);
     j[J.TR].copy(j[J.AR]).addScaledVector(fwd, lerp(0.19, 0.12, c)).addScaledVector(UP, lerp(-0.07, -0.12, c));
     this.headFwd.copy(_a).setY(_a.y * 0.5).normalize();
+    if(this.lookSweep||this.scanning){
+      this.scanning=damp(this.scanning||0,mk||kick?0:this.lookSweep||0,10,dt);
+      if(Math.abs(this.scanning)<.001)this.scanning=0;
+      this.headFwd.applyAxisAngle(UP,this.scanning);
+    }
     this.bodyFwd.copy(tf);
     if (this.firstPose) { for (let i = 0; i < NJ; i++) this.lj[i].copy(j[i]); this.firstPose = false; }
     this.lastDt = dt;
@@ -617,7 +650,14 @@ export class Human {
     if (this.av) this.av.mesh.visible = false;
     if (this.hidden) { this.writeZero(); return; }
     // nobody's shoulder fills the screen: a body pressed into the first-person camera is skipped for that frame
-    if (G.state === 'play' && !G.camHideOff) { const c = G.camera.position; for (const k of NEARJ) if (j[k].distanceToSquared(c) < 0.25) { this.writeZero(); return; } }
+    if (G.state === 'play' && !G.camHideOff) {
+      const c = G.camera.position, strike=this.meleeT>=0&&this.faction!=='us';
+      // A swinging elbow passes within half a metre of the camera. Keep
+      // the actor visible until the lens actually enters the clothing.
+      for (const k of NEARJ) if (j[k].distanceToSquared(c)<(strike?(k<=J.P?.22**2:.122**2):.25)) {
+        this.writeZero();return;
+      }
+    }
     const rag = !!this.rag;
     if (rag) { // derive frames from particles
       _x.subVectors(j[J.SR], j[J.SL]); _y.subVectors(j[J.Ne], j[J.P]);
@@ -748,7 +788,9 @@ export class Human {
     if (d.die >= 0) d.die += dt;
     const dk = d.die >= 0 ? clamp(d.die / 1.1, 0, 1) : 0, de = dk * dk * (3 - 2 * dk), lv = 1 - de;
     const aw = (this.aimT = damp(this.aimT, this.aimTarget, 5, dt)) * lv;
-    const th = (this.wallBack||lerp(0.1, 0.5 + this.flinch * 0.12, lv))+.08*dk, ct = Math.cos(th), st = Math.sin(th);
+    d.tug=damp(d.tug||0,d.haul&&d.die<0?1:0,10,dt);
+    const pull=d.tug*(.27+.026*Math.sin(d.t*13));
+    const th = (this.wallBack||lerp(0.1, 0.5 + this.flinch * 0.12, lv))+.08*dk+pull, ct = Math.cos(th), st = Math.sin(th);
     const cw = d.cw, cs = Math.sin(d.cph * Math.PI * 2);
     j[J.P].copy(b).addScaledVector(UP, this.wallBack?.176:.13);
     _tu.copy(f).multiplyScalar(-ct).addScaledVector(UP, st);
@@ -836,15 +878,44 @@ export class Ragdoll {
       const v = new THREE.Vector3().subVectors(p, lj[i]).multiplyScalar(1 / dtl);
       if (struckPart) {
         // Discard the extreme wrist and head speeds of an interrupted turn.
-        v.sub(h.vel).clampLength(0,3.6).add(h.vel);
+        const carry=h.momentum||h.vel;
+        v.sub(carry).clampLength(0,3.6).add(carry);
       } else if (v.length() > 30) v.setLength(30);
       return new THREE.Vector3().copy(p).addScaledVector(v, -1 / 60);
     });
     this.cons = BONES.map(([a, b]) => [a, b, j[a].distanceTo(j[b])]);
     this.acc = 0; this.sleep = 0; this.slow = false; this.asleep = false;
     this.ref = j.map((p) => p.clone()); this.win = 0; this.touch = false; // rest detection window (see sub)
-    if (dir && struckPart) fallImpulse(this,J,dir,joint,force,struckPart);
+    if (dir && struckPart) {
+      fallImpulse(this,J,dir,joint,force,struckPart);
+      this.deflect();
+    }
     else if (dir) this.impulse(joint, dir, force);
+  }
+  // Catch the first shoulder about to hit a wall or parapet. Project
+  // its momentum onto that surface while the other side keeps moving.
+  // Do this once at handoff, then leave all contacts to the solver.
+  deflect(){
+    const p=this.pos,q=this.prev;
+    let best=Infinity,side,normal;
+    for(const i of [J.SL,J.SR,J.P]){
+      const velocity=_t1.subVectors(p[i],q[i]).setY(0);
+      const reach=Math.min(.62,velocity.length()*8+.1);
+      if(reach<.165)continue;
+      const wall=rayBoxes(p[i],velocity.normalize(),reach,false,true);
+      if(!wall||!wall.box||Math.abs(wall.normal.y)>.4||wall.t>=best)continue;
+      best=wall.t;side=i;normal=wall.normal;
+    }
+    if(side==null)return;
+    const hip=side===J.P;
+    this.caught=side;
+    for(const i of [side,hip?J.HPL:J.Ne,hip?J.HPR:J.Hc]){
+      const impact=normal.dot(q[i])-normal.dot(p[i]);
+      if(impact<=0)continue;
+      const part=(i===side?.73:.34)*impact;
+      q[i].addScaledVector(normal,-part);
+      q[i].y+=part*(hip?.14:.27);
+    }
   }
   impulse(joint, dir, force) {
     this.asleep = false; this.sleep = 0; this.slow = false; this.win = 0; this.touch = false;

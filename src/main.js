@@ -1,7 +1,7 @@
 import { prepareFieldArm } from './field-geometry.js';
 import { initPacing, resetScale, frameTime, fitDisplay } from './pacing.js';
 import { stage, staged, submitted, invalidateStage, needsStage, cancelPreparation } from './preflight.js';
-import { updateOrder } from './command.js';
+import { updateOrder, prepareOrder, cancelWheel } from './command.js';
 import { G, THREE, clamp, rr } from './core.js';
 import { mixScene } from './fieldmix.js';
 import { read, save, CHECKPOINT } from './preferences.js';
@@ -178,6 +178,7 @@ let pausedAt=-Infinity;
 function pause(on,keysOnly=false) {
   clearInput();
   if (on) {
+    cancelWheel();
     G.paused = true; G.wingFilm?.pause(true); G.sortie?.pause(true); suspendAudio();
     pausedAt=performance.now();releaseLock();
     const denied=input.lockFailed;
@@ -286,6 +287,7 @@ function tick(rdt, render) {
     updateWorld(dt);
     if (G.lvl === 2) updateTrain(dt);
     const finished=G.survival?.phase==='victory'||G.state!=='play';
+    prepareOrder(P,finished);
     if(G.sortie)G.sortie.update?.(dt);
     else if(!finished)updatePlayer(dt);
     if(!G.north&&!finished){

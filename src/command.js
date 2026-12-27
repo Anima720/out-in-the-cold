@@ -1,6 +1,9 @@
 // Temporary target designation. Both the caller and each shooter must have their own line of sight.
 import { G, THREE } from './core.js';
-import { hit } from './input.js';
+import { hit, input, key } from './input.js';
+import { hideWheel, showWheel, wheelIndex } from './relief-wheel.js';
+import { issueOrder, orders } from './relief-orders.js';
+import { beginPlayerAid } from './relief-care.js';
 import { J } from './humans.js';
 import { los } from './physics.js';
 import { play } from './audio.js';
@@ -46,13 +49,69 @@ function assign(cam) {
   play('ui',{vol:.25,rate:1.28,rev:0});
 }
 
+let gesture=null,tap=false,masked=null;
+const arrows=['ArrowRight','ArrowLeft','ArrowDown','ArrowUp'];
+function restoreInput(){
+  if(masked&&masked.epoch===input.epoch){
+    for(const code of masked.arrows)input.down.add(code);
+    input.lmb=masked.lmb;
+  }
+  masked=null;
+}
+export function cancelWheel(){
+  restoreInput();
+  gesture=null;tap=false;hideWheel();
+}
+// Called just before updatePlayer so locked mouse motion never rotates the
+// camera while selecting an order. The story retains its original T press.
+export function prepareOrder(P,finished=false){
+  const s=G.survival;
+  if(!s&&!gesture)return;
+  if(!s||finished||G.sortie||G.paused||s.building||s.treat||s.repair||!P.alive||!P.enabled||P.lockLook||
+     P.downed||P.scriptMove||G.state!=='play'||gesture&&gesture.epoch!==input.epoch){
+    cancelWheel();return;
+  }
+  if(hit('KeyT'))gesture={at:G.t,epoch:input.epoch,x:0,y:0,index:-1};
+  const g=gesture;
+  if(!g)return;
+  if(G.t-g.at>=.27){
+    const held=arrows.filter(key);
+    masked={epoch:input.epoch,arrows:held,lmb:input.lmb};
+    const dx=+key('ArrowRight')-key('ArrowLeft'),dy=+key('ArrowDown')-key('ArrowUp');
+    if(dx||dy){g.x=dx*40;g.y=dy*40;}
+    else {g.x+=input.mdx;g.y+=input.mdy;}
+    for(const code of held)input.down.delete(code);
+    input.mdx=input.mdy=input.wheel=0;
+    input.lmb=input.lmbPressed=false;
+    const scale=Math.max(1,Math.hypot(g.x,g.y)/80);
+    g.x/=scale;g.y/=scale;
+    const index=wheelIndex(g.x,g.y);
+    if(!g.open||index!==g.index||G.t>=g.refresh){
+      showWheel(s,index);g.refresh=G.t+.2;
+    }
+    g.open=true;g.index=index;
+  }
+  if(!key('KeyT')){
+    if(!g.open)tap=true;
+    else if(g.index>=0){
+      const id=orders[g.index].id;
+      G.hud.toast((id==='aid'&&beginPlayerAid(s,P))||issueOrder(s,id,P));
+      play('ui',{vol:.28,rate:1.12,rev:0});
+    }
+    gesture=null;hideWheel();
+  }
+}
+
 export function updateOrder(P,render) {
   const cam=G.camera;
-  if(!P.alive||!P.enabled||P.lockLook||P.downed||P.scriptMove||G.state!=='play') {
+  restoreInput();
+  const trigger=G.survival?tap:hit('KeyT');
+  tap=false;
+  if(G.sortie||!P.alive||!P.enabled||P.lockLook||P.downed||P.scriptMove||G.state!=='play') {
     if(G.order)clearOrder();
     return;
   }
-  if(hit('KeyT'))assign(cam);
+  if(trigger)assign(cam);
   const o=G.order;
   if(!o)return;
   if(G.t>=o.until||!canMark(o.enemy)||o.point.distanceToSquared(cam.position)>65*65) {

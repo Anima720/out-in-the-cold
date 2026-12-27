@@ -11,6 +11,8 @@ const _test = v(), _dir = v();
 // During the two handoffs and the sortie the saved ground pose is not a target.
 export const operatorAway = () => !!(G.survival && G.sortie);
 export function clearContact(e) {
+  e.observation=null;
+  if(e.h)e.h.lookSweep=0;
   if(e.watch){e.watch.focus=null;e.h.watchTarget=null;e.watch.counter=null;}
   e.seen = e.seenLow = false;
   e.lastSeenT = -Infinity; e.losT = e.hiddenT = 0;
@@ -61,6 +63,8 @@ export function scanContact(e, dt, eye, range = Infinity, ignore = null, force =
     // Stagger the regular checks. A shot, or a completed peek, always gets a fresh check.
     e.losT = (ignore ? 0.16 : 0.23) + (e.h?.phase % 1 || 0) * 0.065;
     if(G.storm>.25&&G.lvl===5)range=Math.min(range,91-46*G.storm);
+    const clarity=G.survival?.front?.visibility??1;
+    if(e.watch&&clarity<.995)range=Math.min(range,19+57*clarity);
     let visible = !away && p?.alive && !screened(eye,p.eye) && !e.h?.firstPose && eye.distanceToSquared(p.eye) < range * range
       && (los(eye, p.eye, ignore) ? p.eye : los(eye, p.chest, ignore) ? p.chest : null);
     // Only the station challenge installs this hook. The sighting still
@@ -80,11 +84,28 @@ export function scanContact(e, dt, eye, range = Infinity, ignore = null, force =
       } else c.still += elapsed;
       c.point.copy(visible); c.foot.copy(p.pos); c.at = e.lastSeenT = G.t;
       c.shared = false;
+      if(p===G.player&&e.h?.watchRunner)observe(e,c);
       if (e.lastSeen) e.lastSeen.copy(visible);
     } else if (!ignore && p?.alive) listen(e,away);
   }
   e.hiddenT = e.seen ? 0 : (e.hiddenT || 0) + dt;
   return knownContact(e);
+}
+
+// Keep one local firing position. A witness must actually see successive
+// volleys. A copied report, unseen shot, or old player position is not a fix.
+function observe(e,c){
+  const t=G.lastShotT;
+  if(!(t>=0)||G.t<t||G.t-t>.24)return;
+  let o=e.observation;
+  if(o&&t<=o.at)return;
+  if(!o||G.t-o.at>12||o.point.distanceToSquared(c.point)>2.8**2){
+    e.observation={point:c.point.clone(),at:t,first:t,volleys:1};
+    return;
+  }
+  // Count separated bursts, never individual pellets or rendered frames.
+  if(t-o.at>.68||t-o.first>1.75*o.volleys)o.volleys++;
+  o.at=t;o.point.copy(c.point);
 }
 
 // Test a friend's actual vertical extent, including crouching and downed soldiers.

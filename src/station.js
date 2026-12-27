@@ -20,6 +20,8 @@ import { stationRock } from './station-rock.js';
 import { nightApron } from './station-night.js';
 import { ridgeColumn } from './ridge-column.js';
 import { groundContacts } from './station-shadows.js';
+import { serviceBeacons } from './station-service.js';
+import { bindSections } from './station-sections.js';
 
 export const S = { built: false, cols: [], cover: [], root: null, lights: [], powered: false };
 // Fence geometry and pedestrian gateways share one definition. Wide gates expose several lanes.
@@ -66,9 +68,11 @@ export function stationTerrain(material=W.mat.snow) {
 
 // ---------- helpers ----------
 let B; // current builder
-function solid(x0, y0, z0, x1, y1, z1, key, color, mat = 'concrete', vis = true) {
+function solid(x0, y0, z0, x1, y1, z1, key, color, mat = 'concrete', vis = true, service) {
   if (vis) B.box(x0, y0, z0, x1, y1, z1, key, color);
-  S.cols.push([x0, y0, z0, x1, y1, z1, mat]);
+  const col=[x0, y0, z0, x1, y1, z1, mat];
+  if(service)col.service=service;
+  S.cols.push(col);
 }
 // wall running along X (constant z band) with rectangular openings [{a,b,y0,y1}]
 function wallX(z0, z1, x0, x1, H, open, key, color) {
@@ -180,16 +184,16 @@ export function buildStation() {
   solid(-7.65, 0.15, -4.4, -6.3, 1.0, -0.3, 'steel', 0x6d7270, 'metal');
   for (const z of [-3.6, -2.3, -1.0]) { B.boxC(-7.2, 1.35, z, 0.25, 0.6, 0.85, 'steel', 0x2c2f31); }
   B.boxC(-6.36, 1.013, -2.55, 0.15, 0.026, 0.46, 'steel', 0x26292b); B.boxC(-6.36, 1.028, -2.55, 0.12, 0.006, 0.42, 'dark', 0x3a3d3f, 0, 0, -0.06); // operator keyboard
-  solid(-7.65, 0.15, 1.0, -6.85, 2.3, 3.6, 'steel', 0x60666a, 'metal');
+  solid(-7.65, 0.15, 1.0, -6.85, 2.3, 3.6, 'steel', 0x60666a, 'metal', true, 'comms');
   solid(2.2, 0.15, 1.2, 4.4, 0.95, 2.6, 'wood', 0x7a6248, 'wood');
   solid(-5.2, 0.15, -4.4, -3.9, 1.05, -3.6, 'crate', 0xffffff, 'wood');
   solid(3.9, 0.15, -4.4, 5.3, 0.95, -3.5, 'crate', 0xffffff, 'wood');
   B.boxC(-5.9, 0.4, 2.4, 0.55, 0.5, 0.55, 'crate', 0xffffff);                        // stool crate (visual only)
-  solid(5.4, 0.15, 2.4, 7.5, 1.2, 4.5, 'steel', 0x575d55, 'metal');               // switchgear cabinet
+  solid(5.4, 0.15, 2.4, 7.5, 1.2, 4.5, 'steel', 0x575d55, 'metal', true, 'med'); // switchgear doubles as a treatment bench
   solid(-6.9, 0.15, 3.4, -5.6, 0.9, 4.5, 'crate', 0xffffff, 'wood');
   // weapon rack + ammo crate along the inner south wall
   S.rack=stationRack(B,root);
-  solid(-4.4, 0.15, 3.7, -3.4, 0.75, 4.45, 'paint', 0x4f5b3f, 'metal');
+  solid(-4.4, 0.15, 3.7, -3.4, 0.75, 4.45, 'paint', 0x4f5b3f, 'metal', true, 'ammo');
   B.boxC(-3.9, 0.77, 4.07, 0.9, 0.04, 0.6, 'paint', 0x435036);
   for (let i = 0; i < 3; i++) B.boxC(-4.2 + i * 0.3, 0.83, 4.07, 0.2, 0.1, 0.14, 'pGreen', 0xffffff);
   S.ammoPos = new THREE.Vector3(-3.9, 0.15, 3.2);
@@ -206,8 +210,8 @@ export function buildStation() {
   stairRail(B,NS,rise);
   // --- roof: dish pedestal, alignment panel, vents
   solid(-4.25, R, -1.25, -2.75, R + 0.15, 0.25, 'steel', 0x6f7375, 'metal', false);                // dish pedestal base plate (visual built with the dish)
-  solid(-4.0, R + 0.15, -1.0, -3.0, R + 2.1, 0.0, 'steel', 0x8a8e8f, 'metal', false);               // pedestal tower
-  solid(-1.3, R, 1.3, -0.3, R + 1.1, 1.9, 'steel', 0x5f6668, 'metal');
+  solid(-4.0, R + 0.15, -1.0, -3.0, R + 2.1, 0.0, 'steel', 0x8a8e8f, 'metal', false, 'radar');    // pedestal tower
+  solid(-1.3, R, 1.3, -0.3, R + 1.1, 1.9, 'steel', 0x5f6668, 'metal', true, 'radar');
   B.boxC(-0.8, R + 0.85, 1.91, 0.79, 0.5, 0.02, 'dark', 0x1d2223);
   S.panelPos = new THREE.Vector3(-0.8, R, 2.5);
   // The campaign brings the DShK. Keep its plinth and ring of bags out
@@ -228,7 +232,7 @@ export function buildStation() {
   for (let i = 0; i < 6; i++) B.boxC(-6.5 + i * 2.4, R + 0.08, -2.3, 0.3, 0.16, 0.3, 'steel', 0x45484a);
   B.boxC(1, R + 0.06, -2.3, 14, 0.06, 0.18, 'steel', 0x45484a);
   // --- generator (west side)
-  solid(-11.8, 0, -1.6, -9.4, 1.5, 1.6, 'paint', 0x5d6a4a, 'metal');
+  solid(-11.8, 0, -1.6, -9.4, 1.5, 1.6, 'paint', 0x5d6a4a, 'metal', true, 'gen');
   for (const [x, z, k, tilt] of [[-10.0, 2.35, 'pRust', 0], [-10.65, 2.5, 'pGreen', 0], [-10.3, 3.1, 'pRust', 0], [-11.4, 2.8, 'pGrey', 1]]) { // fuel drums (one on its side)
     if (tilt) { B.cyl(x, 0.3, z, 0.29, 0.29, 0.88, k, 0xffffff, 0, 0.6, Math.PI / 2, 14); S.cols.push([x - 0.45, 0, z - 0.45, x + 0.45, 0.6, z + 0.45, 'metal']); continue; }
     B.cyl(x, 0.44, z, 0.29, 0.29, 0.88, k, 0xffffff, 0, 0, 0, 14);
@@ -245,7 +249,7 @@ export function buildStation() {
   // --- sandbag line north of the building (mates' fighting position)
   for (const [x0, x1] of [[-6.2, -1.8], [1.8, 6.2]]) {
     solid(x0, 0, -7.6, x1, 1.0, -6.9, 'cloth', 0xb8a98a, 'soft', false);
-    firingLine(B,mats,x0,x1);
+    S.cols.at(-1).sacks=firingLine(B,mats,x0,x1);
   }
   S.truckSeat = new THREE.Vector3(4.2, 0.42, -6.2);
   solid(3.8, 0, -6.6, 4.6, 0.42, -5.8, 'crate', 0xffffff, 'wood');                  // ammo crate (Truck sits here later)
@@ -357,6 +361,7 @@ export function buildStation() {
   seg(B, V3(-3.06, R + 0.04, -0.15), V3(-2.1, R + 0.04, 0.75), 0.025, 'dark', DK); seg(B, V3(-2.1, R + 0.04, 0.75), V3(-1.15, R + 0.04, 1.45), 0.025, 'dark', DK); // to the panel
   attachRadio(root,3);
   S.instruments = dressStation(B, root, mats, R);
+  S.serviceLights=serviceBeacons(B,root);
   finishStation(S,B,ground,R);
   post.build(mats,S.roofPost.root);
   for(const stack of S.stacks){
@@ -364,7 +369,7 @@ export function buildStation() {
     crateStack(b,stack.x,stack.z);
     b.build(mats,stack.root);
   }
-  for(const mesh of B.build(mats,root))if(mesh.material===mats.fence)mesh.castShadow=false;
+  for(const mesh of bindSections(B,B.build(mats,root)))if(mesh.material===mats.fence)mesh.castShadow=false;
   const yb = new Builder();
   yb.cyl(0, 0, 0, 0.62, 0.62, 0.16, 'steel', 0x6f7375, 0, 0, 0, 20);                                    // turntable + gear ring
   yb.cyl(0, -0.05, 0, 0.67, 0.67, 0.05, 'dark', DK, 0, 0, 0, 28);
@@ -455,12 +460,24 @@ export function stationColliders() {
   S.nightActive.value=G.survival?1:0;
   S.roofPost.root.visible=!G.survival;
   if(S.roofPost.root.visible)addBox(...S.roofPost.base);
-  for (const [x0,y0,z0,x1,y1,z1,mat,tag,hull,stack] of S.cols) {
+  for (const col of S.cols) {
+    const [x0,y0,z0,x1,y1,z1,mat,tag,hull,stack]=col;
+    if(col.sacks&&G.survival){
+      const mid=(x0+x1)*.5;
+      addBox(x0,y0,z0,mid,y1,z1,mat,'sandbag').section=col.sacks[0];
+      addBox(mid,y0,z0,x1,y1,z1,mat,'sandbag').section=col.sacks[1];
+      continue;
+    }
     const b=addBox(x0,y0,z0,x1,y1,z1,mat,tag);
     if(hull)b.hull=hull;
     if(stack){stack.root.visible=true;b.stack=stack;}
+    if(col.service&&G.survival)b.service=col.service;
+    if(col.bays&&G.survival)b.bays=col.bays;
   }
-  if (G.survival) for(const col of S.perimeter.cols)addBox(...col);
+  if (G.survival) for(const col of S.perimeter.cols){
+    const b=addBox(...col);
+    if(col.jersey)b.section=col.jersey;
+  }
   G.relayLighting=S.lampGrid;S.lampGrid?.reset(addBox);
   for (const p of S.panes || []) { p.mesh.visible = true; p.box = addBox(...p.col, 'glass', 'glass'); p.box.pane = p; } // every restart: whole panes
   for (const c of S.cover) c.used = null;
@@ -529,7 +546,11 @@ export function stationInterior(){
   setIndoor(STATION_IN,STATION_WIN);IN.u.uSnowCov.value=1;
 }
 export function setPower(on) {
+  S.requestedPower=on;
+  S.powerRevision=(S.powerRevision||0)+1;
+  if(G.survival?.facility?.units.gen.broken)on=false;
   S.powered = on;
+  S.serviceLights?.(G.t,on);
   S.stationSpill.value=on?1:0;
   S.lampGrid?.refresh();
   if(S.apron)for(const bulb of S.apron.group.children)bulb.intensity=on?bulb.userData.power:0;
@@ -544,7 +565,8 @@ export function updateStation(dt) {
   if (!S.built) return;
   S.refreshContacts?.(G.survival||G.stationBattle);
   updateRack(S.rack);
-  if (S.powered) S.radar.rotation.y += dt * 1.1;
+  if (S.powered&&!G.survival?.facility?.units.radar.broken) S.radar.rotation.y += dt * 1.1;
+  S.serviceLights?.(G.t,S.powered);
   S.instruments(dt, S.powered, S.uplink, S.dish);
   const dr = S.door;
   if (dr) {
@@ -562,6 +584,7 @@ export function updateStation(dt) {
   const ty = d.aimYaw + d.off, te = d.aimEl - d.off * 0.6;
   d.yaw.rotation.y += (ty - d.yaw.rotation.y) * Math.min(1, dt * 3);
   d.el.rotation.x += (te - d.el.rotation.x) * Math.min(1, dt * 3);
+  d.refreshBounds?.();
   if (d.off > 0.5 && dt > 0 && S.feedLocal) { // hit: the feed smokes and sparks until realigned
     if (Math.random() < dt * 7) { _sf.copy(S.feedLocal).applyMatrix4(d.el.matrixWorld); G.fx?.smoke?.(_sf, { size: 0.4, grow: 3, life: 2.5, color: 0x26241f, alpha: 0.5, vy: 1.2, wind: 1 }); }
     if (Math.random() < dt * 2.5) { _sf.copy(S.feedLocal).applyMatrix4(d.el.matrixWorld); for (let i = 0; i < 5; i++) G.fx?.add?.spawn(_sf.x, _sf.y, _sf.z, (Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4, { life: 0.3, size: 0.05, c: [1, 0.8, 0.45], grav: 12, drag: 0.5 }); }
