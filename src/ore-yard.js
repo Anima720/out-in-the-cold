@@ -1,6 +1,7 @@
 // The old conveyor runs along x=-26 from -10 to -116. Both ends now
 // terminate in enclosed transfer buildings. No columns, fences or collision
 // volumes are placed in the central BTR lane or across infantry cover.
+import { grabGantry } from './grab-gantry.js';
 import { storageSheds } from './warehouse.js';
 import { Fabrication,millSkin,brick,sheet,glazing,ice,lantern,cast } from './mill-skin.js';
 
@@ -325,7 +326,7 @@ export function oreYard(group,boxes,ground){
     if(y<0||Y>10.4)volumes.push(bounds);
   };
   for(const [name,draw] of [['transfer',loadingEnd],['silos',hoppers],
-    ['loadout',farEnd],['pipe bridge',viaduct],['boiler room',stove]]){
+    ['loadout',farEnd],['pipe bridge',viaduct],['boiler room',stove],['grab crane',grabGantry]]){
     const b=new Fabrication();
     draw(b,volume);
     b.finish(group,name,skin);

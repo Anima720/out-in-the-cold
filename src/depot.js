@@ -283,6 +283,7 @@ function shipping(b, ground) {
 export function dressDepot(b, g, terrain, ground, height) {
   terrain.material = yardSnow(terrain.material);
   hoist(b); turnout(b,height); shipping(b,ground);
+  plate(b,3,32,15.933,-106.574,4.701,1.162);
   plate(b,12,-23.665,5.57,-13.09,5.081,1.243,H);
   plate(b,13,31.27,8.123,-27.035,4.256,.889);
   block(b,31.27,8.123,-27.12,4.411,.972,.154,'steel',iron);

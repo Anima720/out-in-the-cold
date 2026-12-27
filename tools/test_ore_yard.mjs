@@ -49,6 +49,17 @@ for(const [x,y,z,X,Y,Z,mat] of boxes){
 const bridge=group.getObjectByName('Concentrator / pipe bridge');
 bridge.geometry.computeBoundingBox();
 assert.ok(bridge.geometry.boundingBox.min.y>6.58);
+const crane=group.getObjectByName('Concentrator / grab crane');
+const extents=new T.Box3().setFromObject(crane);
+assert.ok(extents.min.x>11&&extents.max.y>20);
+function blocked(x,y,z){
+  return boxes.some(([a,b,c,A,B,C])=>x>a&&x<A&&y>b&&y<B&&z>c&&z<C);
+}
+assert.ok(blocked(25,2,-104.457)&&blocked(39,3,-112.743));
+assert.ok(!blocked(25,2,-108.6)&&!blocked(39,2,-108.6),'open between the legs');
+assert.ok(blocked(17.83,8,-108.6)&&!blocked(17.83,2,-108.6),'clear below the grab');
+assert.ok(blocked(21.82,12.9,-106.22));
+assert.ok(!blocked(32,15.93,-107.069),'open truss');
 const plane=new T.PlaneGeometry(192,192,32,32).rotateX(-Math.PI/2);
 const {texture}=horizonField(plane,[[],[],[]],[],{span:192,size:384,z:-48,buildings});
 const sample=(x,z,c)=>texture.image.data[(Math.floor(2*x+192)+Math.floor(2*z+288)*384)*4+c];
