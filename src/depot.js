@@ -1,7 +1,7 @@
 // Mine No. 7 and km 47, main campaign. Cosmetic geometry goes into the level's existing
 // material batches. All wear, signs and ambient movement are local to the scenery.
 import { G, THREE, mulberry32 } from './core.js';
-import { canvasTex, mat4 } from './geom.js';
+import { canvasTex, mat4, Builder } from './geom.js';
 import { M } from './mats.js';
 import { beam, block, cable } from './industry.js';
 import { mineBed, landingSlab, yardSnow, sheds, leaks } from './depot-ground.js';
@@ -245,27 +245,23 @@ function turnout(b, height) {
   plate(b,2,0,6.28,z+.254,5.763,1.285);
 }
 
-function shipping(b, ground) {
+// Only serials, battens and bands stay in the all-distance yard. Share
+// one close-range hardware mesh per size, including across shadow passes.
+const freightPositions=[[-9,-18],[12,-36],[-2,-88],[11,-110],[15,-112],[4.8,-12.5]];
+const barriers=[[.6,-17.5],[-4,-40],[5,-66],[-5,-102],[4,-115],[-20,-55],[22,-70]];
+export const hardwareRange=13.42;
+export function freightHardware(group,ground){
   // Galvanised angles wrap the two faces of each corner. The top lid,
   // clamps and folded grips stay within six centimetres of the solid.
-  const pin=new THREE.CylinderGeometry(.013,.013,.019,6);
-  const band=(x,y,z,w,h,serial)=>{
-    const edge=w*.5,half=h*.5,top=y+h,finish=serial%2?'pOlive':'pGrey';
-    const width=w*.105;
+  // Only the cap of a flush bolt can be seen above a corner iron.
+  const pin=new THREE.CircleGeometry(.013,6);
+  function chest(w,h,paint){
+    const x=0,y=0,z=0,top=h,b=new Builder(),half=h*.5,edge=w*.5,width=w*.105;
     for(const s of [-1,1]){
-      const X=x+s*edge,Z=z+s*edge;
-      const post=x+s*w*.319;
-      // Straps pass over the lid, over the two lip braces and down
-      // behind the runners. The latch catches tuck under a sprung bail.
-      block(b,post,y+half,z,.055,h+.051,w+.081,'steel',0x545455);
-      block(b,post,y+h*.776,z+edge+.059,.088,.147,.046,'pRust',0xffffff);
+      const X=s*edge,Z=s*edge,post=s*w*.319;
       block(b,post,y+h*.775,z+edge+.081,.046,.094,.016,'steel',0x879086);
       b.cyl(post,y+h*.813,z+edge+.088,.012,.012,.101,'steel',iron,0,0,H,7);
       block(b,post,y+h*.779,z-edge-.047,.077,.12,.019,'steel',0x676961);
-      block(b,x,y+h*.73,Z+s*.011,w-.064,.082,.025,'wood',0xdbbd9e);
-      block(b,x,y+.092,Z+s*.012,w-.061,.109,.031,'wood',0xdebe9d);
-      block(b,X+s*.011,top-.058,z,.025,.096,w-.055,'wood',0xcda885);
-      block(b,X+s*.011,y+.086,z,.025,.114,w-.05,'wood',0x9b8e7e);
       // Inset sockets behind the drop handles.
       block(b,X+s*.012,y+h*.579,z,.028,.123,w*.312,'steel',0x33393c);
       for(const dir of [-1,1]){
@@ -278,13 +274,69 @@ function shipping(b, ground) {
         const u=x+edge*d;
         block(b,u,y+half,Z,.026,h,.027,'steel',0x4d5355);
         for(const level of [y+.106,top-.099]){
-          block(b,u-d*(width*.5-.015),level,Z+s*.029,width,.181,.022,finish,0xc6bfb4);
-          block(b,u+d*.019,level,Z-s*(width*.5-.022),.024,.182,width,finish,0xc6bfb4);
+          block(b,u-d*(width*.5-.015),level,Z+s*.029,width,.181,.022,'steel',paint);
+          block(b,u+d*.019,level,Z-s*(width*.5-.022),.024,.182,width,'steel',paint);
           for(const v of [-.053,.053])
-            b.add(pin,'steel',0xaaa798,mat4(u-d*width*.643,level+v,Z+s*.044,H,0,0));
-          b.add(pin,'steel',0xaaa798,mat4(u+d*.035,level,Z-s*width*.591,0,0,H));
+            b.add(pin,'steel',0xaaa798,mat4(u-d*width*.643,level+v,Z+s*.044,0,s<0?Math.PI:0,0));
+          b.add(pin,'steel',0xaaa798,mat4(u+d*.035,level,Z-s*width*.591,0,d*H,0));
         }
       }
+    }
+    return b.geometry('steel');
+  }
+  function hooks(){
+    const b=new Builder(),line=new THREE.CatmullRomCurve3(
+      [[-.097,.991],[-.089,1.122],[0,1.158],[.089,1.122],[.097,.991]]
+        .map(([x,y])=>new THREE.Vector3(x,y,0)));
+    const handle=new THREE.TubeGeometry(line,8,.017,5);
+    const lip=new THREE.CircleGeometry(.033,8),hole=new THREE.CircleGeometry(.019,8);
+    for(const s of [-1,1]){
+      b.add(handle,'steel',0x62523c,mat4(s*.682,0,0));
+      for(const face of [-1,1])for(const h of [.292,.71]){
+        const rot=face<0?Math.PI:0;
+        b.add(lip,'steel',0x81776b,mat4(s*.216,h,face*.355,0,rot));
+        b.add(hole,'steel',0x473d38,mat4(s*.216,h,face*.358,0,rot));
+      }
+    }
+    return b.geometry('steel');
+  }
+  const big=chest(1.4,1.4,0x666c57),small=chest(.9,.8,0x58614c),cast=hooks();
+  const meshes=[];
+  function add(x,y,z,part){
+    const m=new THREE.Mesh(part,M.steel);
+    m.position.set(x,y,z);
+    m.name='Freight / '+(part===cast?'lifting eyes':part===big?'corner irons':'latches');
+    m.castShadow=m.receiveShadow=true;
+    group.add(m);meshes.push(m);
+  }
+  for(const [x,z] of freightPositions){
+    const y=ground(x-.7,z-.7,x+.7,z+.7);
+    add(x,y,z,big);
+    if(x===4.8)add(4.85,y+1.4,-12.55,small);
+  }
+  for(const [x,z] of barriers)add(x,ground(x-1.1,z-.35,x+1.1,z+.35),z,cast);
+  return eye=>{
+    for(const m of meshes){
+      const r=m.visible?hardwareRange:hardwareRange-1.05;
+      m.visible=m.position.distanceToSquared(eye)<r*r;
+    }
+  };
+}
+
+function shipping(b, ground) {
+  const band=(x,y,z,w,h,serial)=>{
+    const edge=w*.5,half=h*.5,top=y+h;
+    for(const s of [-1,1]){
+      const X=x+s*edge,Z=z+s*edge;
+      const post=x+s*w*.319;
+      // Straps pass over the lid, over the two lip braces and down
+      // behind the runners. The latch catches tuck under a sprung bail.
+      block(b,post,y+half,z,.055,h+.051,w+.081,'steel',0x545455);
+      block(b,post,y+h*.776,z+edge+.059,.088,.147,.046,'pRust',0xffffff);
+      block(b,x,y+h*.73,Z+s*.011,w-.064,.082,.025,'wood',0xdbbd9e);
+      block(b,x,y+.092,Z+s*.012,w-.061,.109,.031,'wood',0xdebe9d);
+      block(b,X+s*.011,top-.058,z,.025,.096,w-.055,'wood',0xcda885);
+      block(b,X+s*.011,y+.086,z,.025,.114,w-.05,'wood',0x9b8e7e);
       const labelY=y+h*.536;
       block(b,x,labelY,Z+s*.009,w*.494,w*.134,.021,'steel',0x383638);
       plate(b,8+serial%4,x,labelY,Z+s*.026,w*.472,w*.116,s<0?Math.PI:0);
@@ -294,7 +346,7 @@ function shipping(b, ground) {
         block(b,x+s*.615,top+.024,z,.138,.041,1.294,'snow',0xf2f6ff);
     }
   };
-  for(const [serial,[x,z]] of [[-9,-18],[12,-36],[-2,-88],[11,-110],[15,-112],[4.8,-12.5]].entries()){
+  for(const [serial,[x,z]] of freightPositions.entries()){
     const y=ground(x-.7,z-.7,x+.7,z+.7);
     band(x,y,z,1.4,1.4,serial);
     if(x===4.8)band(4.85,y+1.4,-12.55,.9,.8,3);
@@ -334,21 +386,15 @@ export function dressDepot(b, g, terrain, ground, height) {
   const vents = sheds.map((_,i) => warehouse(b,ground,i));
   vents.push([-10.9,ground(-16,-133.2,-8,-128.2)+5.41,-131.1]);
   air(g,vents,false);
-  for (const [x,z] of [[.6,-17.5],[-4,-40],[5,-66],[-5,-102],[4,-115],[-20,-55],[22,-70]]) {
+  const backing=new THREE.PlaneGeometry(.653,.211);
+  for (const [x,z] of barriers) {
     const y = ground(x-1.1,z-.35,x+1.1,z+.35);
     for(const s of [-1,1]){
       const X=x+s*.682;
-      // Cast lifting eyes, recessed form ties and enameled reflectors.
-      cable(b,[[X-.097,y+.991,z],[X-.089,y+1.122,z],[X,y+1.158,z],
-        [X+.089,y+1.122,z],[X+.097,y+.991,z]],.017,'steel',0x62523c);
       for(const face of [-1,1]){
         const Z=z+face*.356;
-        block(b,X,y+.713,Z,.653,.211,.019,'steel',0x434341);
+        b.add(backing,'steel',0x434341,mat4(X,y+.713,Z,0,face<0?Math.PI:0));
         plate(b,0,X,y+.714,Z+face*.016,.625,.184,face<0?Math.PI:0);
-        for(const h of [.292,.71]){
-          b.cyl(x+s*.216,y+h,Z,.033,.033,.019,'concrete',0x81776b,H,0,0,8);
-          b.cyl(x+s*.216,y+h,Z+face*.009,.019,.019,.011,'dark',0x473d38,H,0,0,8);
-        }
       }
     }
   }

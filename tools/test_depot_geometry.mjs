@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { G, THREE, reseed, rnd } from '../src/core.js';
 import { Builder } from '../src/geom.js';
 import { M } from '../src/mats.js';
-import { dressDepot, dressLanding, rockPillar } from '../src/depot.js';
+import { dressDepot, dressLanding, freightHardware, hardwareRange, rockPillar } from '../src/depot.js';
 import { indoor } from '../src/indoor.js';
 
 const surfaces = [];
@@ -95,4 +95,24 @@ for(const parts of yard.parts.values()) for(const geo of parts) {
 }
 const triangles={mine:inspect(pit),onePillar:inspect(pillarBuilder),yard:inspect(yard)};
 assert.ok(triangles.mine+4*triangles.onePillar<8000 && triangles.yard<8000);
+// Keep the original limit even with all local fittings that could be
+// visible from a single point. Sweep half-metre cells with the half
+// diagonal added to the exit radius, ignoring vertical separation.
+const hardware=new THREE.Group(),eye=new THREE.Vector3();
+const update=freightHardware(hardware,()=>0);
+assert.equal(hardware.children.length,14);
+assert.equal(new Set(hardware.children.map(m=>m.geometry)).size,3);
+update(eye.set(0,1.6,5));assert.ok(hardware.children.every(m=>!m.visible));
+update(eye.set(4.8,1.6,-11));assert.equal(hardware.children.filter(m=>m.visible).length,3);
+let max=0;
+for(let x=-36;x<=38;x+=.5)for(let z=2;z>=-133;z-=.5){
+  let local=0;
+  for(const m of hardware.children){
+    if((x-m.position.x)**2+(z-m.position.z)**2<(hardwareRange+Math.SQRT2*.25)**2)
+      local+=m.geometry.attributes.position.count/3;
+  }
+  max=Math.max(local,max);
+}
+assert.ok(triangles.yard+max<8000);
+triangles.yardWithFittings=triangles.yard+max;
 console.log('depot geometry, map isolation, shader chaining, RNG, open passage: PASS',triangles);

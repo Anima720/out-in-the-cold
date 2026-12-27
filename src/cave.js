@@ -12,7 +12,7 @@ import { dressMine, dressHoist, laptop } from './industry.js';
 import { mineLamps } from './mine-lights.js';
 import { dispatchRoom } from './mine-office.js';
 import { brokenGallery } from './mine-rubble.js';
-import { dressLanding, dressDepot, rockPillar } from './depot.js';
+import { dressLanding, dressDepot, freightHardware, rockPillar } from './depot.js';
 import { setIndoor, indoorScene, IN } from './indoor.js';
 import { coverWorks } from './yard-cover.js';
 import { sheds } from './depot-ground.js';
@@ -504,6 +504,7 @@ function buildSurface() {
   const lampOff = new THREE.MeshStandardMaterial({ color: 0xd8d2c0, emissive: 0xffd9a0, emissiveIntensity: 0.25, roughness: 0.4 });
   CV.resetPanes=dressHall(g,lampOff);
   B.build({ ...M, ...dressDepot(B, g, tm, gLo, gS), glass: SGLASS(), lampOff }, g);
+  CV.refreshFreight=freightHardware(g,gLo);
   buildings.push(...oreYard(g,CV.cols,gLo));
   flue(g,33.281,32.93,-38.532,W.sunDir);
   forestLight(tm,mt,CV.cols,W.sunDir,{size:640,x:0,z:-78,span:336,buildings});
@@ -925,6 +926,7 @@ function updateMine(dt) {
 
 function updateSurface(dt) {
   CV.forest.userData.refresh(G.camera.position.x,G.camera.position.z);
+  CV.refreshFreight(G.camera.position);
   if(CV.cageY>=0)G.hoist?.yard(P.pos);
   const C = D.cv; if (!C) return;
   C.t += dt;
