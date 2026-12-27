@@ -6,6 +6,7 @@ import { Builder, canvasTex, labelTex, gable } from './geom.js';
 import { M } from './mats.js';
 import { W } from './world.js';
 import { dressMine, dressHoist, laptop } from './industry.js';
+import { brokenGallery } from './mine-rubble.js';
 import { dressLanding, dressDepot, rockPillar } from './depot.js';
 import { setIndoor, indoorScene, IN } from './indoor.js';
 import { treeMeshes } from './trees.js';
@@ -67,7 +68,9 @@ function lights(list) {
 }
 function flashlight(on) {
   if (on && !CV.flash) {
-    const s = new THREE.SpotLight(0xd9efff, 63, 37, 0.49, 0.76, 1.55);
+    // Hold the long throw but tame the close hotspot on skin, hands and
+    // equipment. The softer falloff matches the old beam at about 10 m.
+    const s = new THREE.SpotLight(0xe4f0ff, 22.2, 37, .50, .785, 1.10);
     s.shadow.mapSize.set(1024,1024); s.shadow.camera.near = 0.2;
     s.shadow.normalBias = 0.014; s.shadow.bias = -0.00014;
     s.castShadow = G.quality === 'high';
@@ -99,7 +102,7 @@ function mineLights(t) {
     side.position.set(7.5, 2.76, -62); side.color.set(0xffe2b8); side.intensity = 14; side.distance = 11;
   }
   if (CV.fault) CV.fault.emissiveIntensity = 5*flicker;
-  CV.flash.intensity = damp(CV.flash.intensity, P.pos.x > 3.35 ? 19 : 63, 4.5, G.dt);
+  CV.flash.intensity = damp(CV.flash.intensity, P.pos.x > 3.35 ? 10.5 : 22.2, 4.5, G.dt);
 }
 
 let B;
@@ -186,7 +189,7 @@ function buildMine() {
   solid(3.5, 3.2, -68, 5.5, 4.5, -56, 'rock', RK);                       // over the office opening
   solid(-5.5, 4.5, -100, 5.5, 6, 2, 'rock', RK2, 'rock');
   solid(-5.5, 0, 2, 5.5, 4.5, 4, 'rock', RK2);                            // collapse behind the start
-  for (let i = 0; i < 26; i++) B.sphere(rr(-3.2, 3.2), rr(0.2, 2.6), rr(0.6, 2.2), rr(0.5, 1.3), 'rock', RK, 1, rr(0.6, 1), 1, 7);
+  G.mineFall=brokenGallery(B,CV.cols);
   B.box(-3.5, -0.05, -100, 3.5, 0.02, 2, 'mfloor', 0xb0a89e);
   // rails + sleepers
   for (const x of [-0.62, 0.62]) B.box(x - 0.04, 0.02, -124, x + 0.04, 0.14, 1, 'steel', 0x6a6e70);
@@ -723,7 +726,9 @@ G.leaveCave = () => {
 };
 function colliders() {
   if (G.lvl===3) for (const truck of CV.trucks) attachBody(truck,'mine');
-  for (const c of CV.cols) addBox(c[0], c[1], c[2], c[3], c[4], c[5], c[6] || 'rock'); for (const l of [CV.coverMine, CV.coverB, CV.coverS]) if (l) for (const c of l) c.used = null; }
+  for (const c of CV.cols) addBox(c[0], c[1], c[2], c[3], c[4], c[5], c[6] || 'rock', c[7] || '');
+  for (const l of [CV.coverMine, CV.coverB, CV.coverS]) if (l) for (const c of l) c.used = null;
+}
 
 function makeMates() {
   const t = new Mate('TRUCK', 'head_truck', [0, 0]), g = new Mate('GRINCH', 'head_grinch', [0, 0]);

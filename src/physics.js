@@ -84,14 +84,14 @@ export function rayProjectile(o,d,step,pad,ignore=null,wallPad=0) {
   const max=wall ? Math.max(0,wall.t-wallPad) : step;
   return traceBodies(o,d,max,ignore,{step,pad}) || wall;
 }
-function rayStatic(o, d, max, bullet, glass) {
+function rayStatic(o, d, max, bullet, glass, detail=null) {
   let best = max, hb = null; const n = new THREE.Vector3();
   for (const b of G.boxes) {
-    if (!b.enabled || (bullet && (b.inv || b.tag === 'fence')) || (b.tag === 'glass' && !glass)) continue; // glass: seen through, only bullets stop on it
+    if (!b.enabled || (detail && b.tag==='slate') || (bullet && (b.inv || b.tag === 'fence')) || (b.tag === 'glass' && !glass)) continue; // glass: seen through, only bullets stop on it
     const t = rayBox(o, d, b, best, _n);
     if (t >= 0 && t < best) { best = t; hb = b; n.copy(_n); }
   }
-  return hb ? { t: best, box: hb, normal: n, mat: hb.mat } : null;
+  return detail?.(o,d,best) || (hb ? { t: best, box: hb, normal: n, mat: hb.mat } : null);
 }
 
 export function rayGround(o, d, max) {
@@ -139,7 +139,7 @@ export function rayShields(o,d,max){
 // full scene raycast for bullets: boxes, ground, entities (with rayTest)
 export function raycast(o, d, max, ignore = null, opts = {}) {
   let best = null;
-  const hb = rayStatic(o, d, max, true, !opts.noGlass);
+  const hb = rayStatic(o, d, max, true, !opts.noGlass, G.lvl===1 ? G.mineFall : null);
   if (hb && hb.box.tag === 'glass') { // the round breaks the pane (if nothing nearer stops it first) and flies on
     const near = raycast(o, d, hb.t, ignore, { ...opts, noGlass: true });
     if (near) return near;

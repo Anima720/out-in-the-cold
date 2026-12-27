@@ -58,6 +58,8 @@ export function mineBed(source) {
         stain(x + rng() * 1.54 - .65, z + (rng() - .5) * 3.2, .08 + rng() * .49, .09 + rng() * .73, '#ffff00', .4 + rng() * .58, a);
       }
     }
+    contact(0, .16, 6.97, 2.53, .94);
+    for (const x of [-2.7,-1.71,1.22,2.75]) contact(x, -.38, 1.2, 2.1, .77);
     for (let z = 0; z > -124; z -= .9) contact(0, z, 1.34, .29, .69);
     for (const s of [-1, 1]) {
       for (let z = -2; z > -99; z -= 5) {
