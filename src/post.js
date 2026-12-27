@@ -6,7 +6,7 @@ import { Glow } from './glow.js';
 import { scopeGLSL,setLongGlass } from './long-glass.js';
 import { worldFocus } from './focus.js';
 import { exposeProbe } from './scene-probe.js';
-import { setGear } from './optic-contact.js';
+import { setGear,setHandLens } from './optic-contact.js';
 import { SkyCover } from './cloud-filter.js';
 import { HorizonAO } from './horizon.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -161,7 +161,9 @@ class ViewmodelPass extends Pass {
     this.draw(r,readBuffer,this.get());
   }
   draw(r,readBuffer,v) {
-    const contact=G.quality==='high'&&!thermalActive()?prefs.occlusion/100:0;
+    const thermal=thermalActive();
+    const contact=G.quality==='high'&&!thermal?prefs.occlusion/100:0;
+    setHandLens(PP.output.uniforms,v,readBuffer.height,thermal);
     setGear(PP.output.uniforms,readBuffer.depthTexture,v?.cam,readBuffer.height,contact);
     if (!v) return;
     r.setRenderTarget(readBuffer);

@@ -48,9 +48,17 @@ def test():
             __input.pressed.add('KeyI');__sim(.88,.02)""")
         frame(pg, 4)
         assert ev("__WP.checkMix>.9&&!!__profile.PP.vm.get()")
-        saved = ev("snapshot()")
-        textures = ev("__G.renderer.info.memory.textures")
+        # A frozen RAF still advances the engine frame ID. Capture the
+        # *last* live state at keydown, ahead of the game's bubble handler.
+        # Multiple Playwright round trips before pressing P race the RAF.
+        ev("""addEventListener("keydown",e=>{
+            if(e.code==="KeyP"&&!__G.paused&&!__G.photo){
+                window.beforePrint=snapshot();
+                window.textureCount=__G.renderer.info.memory.textures;
+            }
+        },{once:true,capture:true})""")
         pg.keyboard.press("p")
+        saved, textures = ev("[beforePrint,textureCount]")
         ready()
         near = ev("__G.photo.settings.distance")
         assert .35 < near < .82, near

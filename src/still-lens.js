@@ -176,6 +176,7 @@ export function darkroom(){
       r.toneMappingExposure=ev*2**s.ev;
       output.uniforms.toneMappingExposure.value=r.toneMappingExposure;
       output.uniforms.gear.value.w=0;
+      output.uniforms.handLens.value.set(0,0,0,0);
       if(bloom.enabled)bloom.render(r,null,total);
       output.render(r,ldr,total);
       const u=film.uniforms;
