@@ -80,6 +80,18 @@ for(const packed of [false,true]){
       assert.deepEqual([scene.rt.width,scene.rt.height],[innerWidth,innerHeight]);
       const down=q.name==='high'?2:3;
       assert.equal(gtao.factor,down);
+      for(const rt of [gtao.raw,gtao.filtered]){
+        assert.equal(rt.textures.length,q.name==='high'?2:1);
+        if(q.name==='high'){
+          const bounce=rt.textures[1];
+          assert.equal(bounce.type,T.UnsignedByteType);
+          assert.equal(bounce.format,T.RGBAFormat);
+          assert.equal(bounce.image.width,rt.width);
+          assert.equal(bounce.image.height,rt.height);
+        }
+      }
+      assert.equal(gtao.gtaoMaterial.uniforms.lit.value,scene.rt.texture);
+      assert.equal(gtao.pdMaterial.uniforms.rawLight.value,gtao.raw.textures[1]||null);
       assert.deepEqual([gtao.raw.width,gtao.raw.height],[Math.ceil(w/down),Math.ceil(h/down)]);
       assert.deepEqual([gtao.filtered.width,gtao.filtered.height],[gtao.raw.width,gtao.raw.height]);
       const light=q.name==='high'?4:6;
@@ -94,6 +106,9 @@ for(const packed of [false,true]){
         renderPost(1/60,0,.2);
         assert.equal(target,outer);
         assert.equal(IN.u.uSnowCov.value,.6);
+        const air=scene.resolve.uniforms;
+        assert.equal(air.bounce.value,q.name==='high');
+        assert.equal(air.reflected.value,gtao.filtered.textures[1]||null);
         assert.equal(composer.writeBuffer,composer.renderTarget1);
         assert.equal(composer.readBuffer,composer.renderTarget2);
         const needDepth=!!(q.ao||smoke||(q.name!=='low'&&(lvl===1||shock)));

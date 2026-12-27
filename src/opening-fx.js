@@ -127,6 +127,7 @@ export function lens(renderer){
     ...focusUniforms(),zBuf:{value:target.depthTexture},depthFit:{value:new T.Vector2()},
     source:{value:target.texture},pixel:{value:new T.Vector2()},time:{value:0},fade:{value:0},
     scenePixels:{value:size},projectionInv:{value:new T.Matrix4()},
+    reflected:{value:null},bounce:{value:false},
     shade:{value:false},contact:{value:null},occlusion:{value:1},worldScale:{value:1}
   };
   const relief=new HorizonAO(u,renderer.extensions.has('EXT_color_buffer_float'));
@@ -164,8 +165,9 @@ export function lens(renderer){
           float z=texelFetch(zBuf,ivec2(px),0).r;
           float metres=1./max(.00001,depthFit.x*z+depthFit.y);
           float ambient=1.-smoothstep(.63,1.87,dot(rgb,vec3(.23,.68,.09)));
-          float ao=contactAt(px/viewport,metres*worldScale)*ambient*occlusion;
-          rgb*=1.-min(.74,ao)*vec3(1.,.975,.918);
+          vec4 light=contactAt(px/viewport,metres*worldScale);
+          float ao=min(.74,light.x*ambient*occlusion);
+          rgb=rgb*(1.-ao*vec3(1.,.975,.918))+diffuseReturn(rgb,light,ambient*occlusion);
         }
         rgb+=glow*.052;
         rgb*=mix(vec3(.86,.965,1.09),vec3(1.04,1.,.957),smoothstep(.03,.87,rgb.g));

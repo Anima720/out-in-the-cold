@@ -219,6 +219,7 @@ export function airShader(rt) {
       scenePixels:{value:new THREE.Vector2()},
       projectionInv:{value:cam.projectionMatrixInverse}, cameraWorld:{value:cam.matrixWorld},
       contact:{value:null},shade:{value:false},occlusion:{value:1},
+      reflected:{value:null},bounce:{value:false},
       dust:{value:0}, mineHeads:{value:new Float32Array(48)},
       pressure:{value:new THREE.Vector4()},refraction:{value:0},
     },
@@ -270,9 +271,9 @@ export function airShader(rt) {
           // Light emitted by a lamp or a fire isn't ambient illumination.
           float l=dot(c,vec3(.23,.68,.09));
           float ambient=(1.-.38*smoothstep(.37,1.52,l))*(1.-smoothstep(1.51,3.1,l));
-          // Preserve cold sky fill and a little reflected colour in crevices.
-          float ao=min(.82,contactAt(screenUv,depth)*ambient*occlusion);
-          c*=1.-ao*vec3(1.,.968,.906);
+          vec4 light=contactAt(screenUv,depth);
+          float ao=min(.82,light.x*ambient*occlusion);
+          c=c*(1.-ao*vec3(1.,.968,.906))+diffuseReturn(c,light,ambient*occlusion);
         }
         if(scattering.w>.0001){
           float z=texelFetch(zBuf,ivec2(px),0).x;

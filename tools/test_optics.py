@@ -51,8 +51,31 @@ def check():
             if os.getenv('REVIEW_OPTICS'):(SHOTS/('optics-'+k+'.png')).write_bytes(data)
             return Image.open(BytesIO(data)).convert('RGB')
         a=grab('contact')
+        # Check the colour attachment in the actual mine, independent of
+        # bloom, grading, hands and the exposure of the final frame.
+        radiance=ev("""()=>{
+          const r=__G.renderer,gl=r.getContext(),prev=r.getRenderTarget(),q=pp.gtao.filtered;
+          if(!air.bounce.value||q.textures[1]!==air.reflected.value)return null;
+          const {width:w,height:h}=q,px=new Uint8Array(w*h*4);
+          r.setRenderTarget(q);
+          try{
+            gl.readBuffer(gl.COLOR_ATTACHMENT1);
+            gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);
+          }finally{gl.readBuffer(gl.COLOR_ATTACHMENT0);r.setRenderTarget(prev)}
+          let warm=0,cold=0,black=0,peak=0;
+          for(let i=0;i<px.length;i+=4){
+            if(px[i]>px[i+2]+6)warm++;
+            if(px[i+2]>px[i]+6)cold++;
+            const k=Math.max(px[i],px[i+1],px[i+2]);
+            if(k<3)black++;peak=Math.max(peak,k);
+          }
+          return {warm,cold,black,peak,error:gl.getError()};
+        }""")
+        assert radiance and not radiance['error'] and 20<radiance['peak']<230,radiance
+        assert min(radiance[k] for k in ('warm','cold','black'))>80,radiance
+        print('PASS indirect light attachment, mixed warm/cool and empty regions',radiance,flush=True)
         change('occlusion',0)
-        assert ev('!air.shade.value && !eyeOpt.gear.value.w')
+        assert ev('!air.shade.value && !air.bounce.value && !air.reflected.value && !eyeOpt.gear.value.w')
         b=grab('plain')
         d=ImageChops.difference(a,b)
         ground=metric(d,(.04,.56,.43,.96))
@@ -93,6 +116,8 @@ def check():
             assert ev("""(()=>{const high=__G.quality==='high',low=__G.quality==='low';
                 const s=pp.scene;
                 return air.shade.value===!low && !!eyeOpt.gear.value.w===high &&
+                  air.bounce.value===high && !!air.reflected.value===high &&
+                  pp.gtao.filtered.textures.length===(high?2:1) &&
                   (low || pp.gtao.filtered.width===Math.ceil(s.width/(high?2:3))) &&
                   eyeOpt.gearDepth.value.image.width===s.width &&
                   eyeOpt.gearDepth.value.image.height===s.height &&

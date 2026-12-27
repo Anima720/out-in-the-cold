@@ -5,11 +5,20 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
 const vertexShader = 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
-function layer(format) {
-  return new THREE.WebGLRenderTarget(1,1,{
+function layer(format,bounce) {
+  const rt=new THREE.WebGLRenderTarget(1,1,{
+    count:bounce?2:1,
     type:THREE.HalfFloatType,format,depthBuffer:false,
     minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,
   });
+  // One extra colour plane only at high quality. Square-root encoding
+  // preserves low light at 8 bits without another scene draw.
+  if(bounce){
+    rt.textures[1].type=THREE.UnsignedByteType;
+    rt.textures[1].format=THREE.RGBAFormat;
+    rt.textures[1].name='Reflected diffuse';
+  }
+  return rt;
 }
 function screen(name,uniforms,fragmentShader) {
   return new THREE.ShaderMaterial({name,uniforms,vertexShader,fragmentShader,
@@ -17,7 +26,8 @@ function screen(name,uniforms,fragmentShader) {
 }
 
 const search = `
-  uniform highp sampler2D zBuf;
+  uniform highp sampler2D zBuf,lit;
+  layout(location=1) out highp vec4 returnedLight;
   uniform mat4 projectionInv;
   uniform vec2 scenePixels;
   uniform bool fine;
@@ -33,6 +43,16 @@ const search = `
     ivec2 q=clamp(p+stepPx,ivec2(0),ivec2(scenePixels)-1);
     float z=metres(q);
     return ray*(z-depth)+vec3(vec2(q-p)*pitch*z,0.);
+  }
+  // Only the visible lip of a horizon returns light to the receiver.
+  // Keep one fetch per half slice. Reading the *same* depth and colour
+  // texel keeps sky and distant windows from bleeding across silhouettes.
+  vec3 radiance(ivec2 p,ivec2 delta,float weight){
+    if(weight<=.002)return vec3(0.);
+    vec3 col=max(vec3(0.),texelFetch(lit,clamp(p+delta,ivec2(0),ivec2(scenePixels)-1),0).rgb);
+    // A small emissive bulb cannot illuminate an entire hemisphere.
+    float peak=max(col.r,max(col.g,col.b));
+    return col*(weight/(1.+peak*1.38));
   }
   // Very short contact rays fill the gap left by the sun's depth bias.
   // Sample along the projected 3D ray. Reject a depth discontinuity that
@@ -57,6 +77,7 @@ const search = `
     return shadow*smoothstep(.045,.3,facing)*(1.-smoothstep(19.,31.,depth))*sunRay.w;
   }
   void main(){
+    returnedLight=vec4(0.);
     ivec2 p=min(ivec2(vUv*scenePixels),ivec2(scenePixels)-1);
     float depth=metres(p);
     if(depth>=68. || any(lessThan(scenePixels,vec2(3.)))){
@@ -86,9 +107,11 @@ const search = `
     float radius=min(fine?108.:71.,1.52/pixel);
     float closeRadius=min(27.,.241/pixel);
     vec2 sum=vec2(0.);
+    vec3 indirect=vec3(0.);
     for(int i=0;i<4;i++){
       if(!fine&&i==3)break;
       vec2 nearH=vec2(0.),farH=vec2(0.);
+      ivec2 plus=ivec2(0),minus=ivec2(0);
       for(int j=0;j<4;j++){
         if(!fine&&j==3)break;
         float offset=j==0?1.28+.78*phi:j==1?closeRadius*(.38+phi*.31):
@@ -99,67 +122,100 @@ const search = `
         vec2 dd=vec2(dot(a,a),dot(b2,b2));
         vec2 h=vec2(dot(a,n),dot(b2,n))*inversesqrt(dd+vec2(.000002));
         nearH=max(nearH,(h-.058)*max(vec2(0.),1.-dd*17.2));
-        farH=max(farH,(h-.077)*max(vec2(0.),1.-dd*.428));
+        vec2 cover=(h-.077)*max(vec2(0.),1.-dd*.428);
+        if(cover.x>farH.x)plus=d;
+        if(cover.y>farH.y)minus=-d;
+        farH=max(farH,cover);
       }
+      if(fine)indirect+=radiance(p,plus,farH.x)+radiance(p,minus,farH.y);
       sum+=vec2(nearH.x+nearH.y,farH.x+farH.y);
       dir=rot*dir;
     }
     sum*=fine?.125:.16666667;
     float trust=(1.-smoothstep(5.,14.,jump/pixel))*(1.-smoothstep(28.,68.,depth));
+    if(fine) returnedLight=vec4(sqrt(indirect*(.125*trust)),1.);
     float ao=dot(sum,vec2(.71,.97));
     float sun=fine?sunContact(p,n,ray,depth,pitch,phi):0.;
     gl_FragColor=vec4(min(.79,ao+sun*.38*(1.-ao))*trust,depth,n.xy);
   }`;
 
 const filter = `
-  uniform highp sampler2D rawAO;
+  uniform highp sampler2D rawAO,rawLight;
+  uniform bool fine;
+  layout(location=1) out highp vec4 returnedLight;
+  vec3 gather(ivec2 p){
+    vec3 x=texelFetch(rawLight,p,0).rgb;
+    return x*x;
+  }
   void main(){
     ivec2 p=ivec2(gl_FragCoord.xy), bound=textureSize(rawAO,0)-1;
     vec4 mid=texelFetch(rawAO,p,0);
     vec2 result=vec2(mid.x,1.)*1.6;
+    vec3 indirect=fine?gather(p)*1.6:vec3(0.);
     // Bilateral weights keep feet and rail edges separate from the snow.
     float inv=1./(.009+.009*mid.y);
     for(int j=-1;j<=1;++j)for(int i=-1;i<=1;++i){
       if(i==0 && j==0)continue;
-      vec4 q=texelFetch(rawAO,clamp(p+ivec2(i,j),ivec2(0),bound),0);
+      ivec2 xy=clamp(p+ivec2(i,j),ivec2(0),bound);
+      vec4 q=texelFetch(rawAO,xy,0);
       vec2 dn=mid.zw-q.zw;
       float dz=(mid.y-q.y)*inv;
-      result+=vec2(q.x,1.)/(1.+dz*dz+7.*dot(dn,dn));
+      float k=1./(1.+dz*dz+7.*dot(dn,dn));
+      result+=vec2(q.x,1.)*k;
+      if(fine)indirect+=gather(xy)*k;
     }
     gl_FragColor=vec4(result.x/result.y,mid.y,0.,1.);
+    returnedLight=vec4(sqrt(indirect/result.y),1.);
   }`;
 
 // Four bilateral taps at native scene resolution, folded into the existing
 // world resolve. With no matching depth, leave a disoccluded pixel unshaded.
 export const resolveAO = `
-  uniform highp sampler2D contact;
-  uniform bool shade;
-  float contactAt(vec2 uv,float z){
-    if(z>=68.)return 0.;
+  uniform highp sampler2D contact,reflected;
+  uniform bool shade,bounce;
+  vec4 contactAt(vec2 uv,float z){
+    if(z>=68.)return vec4(0.);
     ivec2 size=textureSize(contact,0);
     vec2 p=uv*vec2(size)-.5, f=fract(p);
     ivec2 base=ivec2(floor(p));
     float inv=1./(.008+.006*z);
     vec2 result=vec2(0.,.035);
+    vec3 indirect=vec3(0.);
     for(int j=0;j<2;++j)for(int i=0;i<2;++i){
       ivec2 cell=ivec2(i,j);
-      vec2 q=texelFetch(contact,clamp(base+cell,ivec2(0),size-1),0).rg;
+      ivec2 xy=clamp(base+cell,ivec2(0),size-1);
+      vec2 q=texelFetch(contact,xy,0).rg;
       float dz=(q.y-z)*inv;
       vec2 w=mix(1.-f,f,vec2(cell));
-      result+=vec2(q.x,1.)*(w.x*w.y/(1.+dz*dz));
+      float k=w.x*w.y/(1.+dz*dz);
+      result+=vec2(q.x,1.)*k;
+      if(bounce){
+        vec3 x=texelFetch(reflected,xy,0).rgb;
+        indirect+=k*x*x;
+      }
     }
-    return result.x/result.y;
+    return vec4(result.x,indirect)/result.y;
+  }
+  vec3 diffuseReturn(vec3 c,vec4 light,float amount){
+    // The scene target is linear HDR. Limit returned energy by the
+    // receiver's own reflectance, preserving paint colour and true black.
+    vec3 albedo=min(vec3(.78),c/(.097+dot(c,vec3(.25,.65,.10))));
+    return amount*albedo*light.yzw*.76;
   }`;
 
 export class HorizonAO {
   constructor(air,rg) {
-    this.raw=layer(THREE.RGBAFormat);
-    this.filtered=layer(rg?THREE.RGFormat:THREE.RGBAFormat);
+    this.format=rg?THREE.RGFormat:THREE.RGBAFormat;
+    this.raw=layer(THREE.RGBAFormat,true);
+    this.filtered=layer(this.format,true);
     this.gtaoMaterial=screen('Contact horizons',{
-      zBuf:air.zBuf,projectionInv:air.projectionInv,scenePixels:air.scenePixels,
+      zBuf:air.zBuf,lit:air.t||air.source,projectionInv:air.projectionInv,scenePixels:air.scenePixels,
       fine:{value:true},sunRay:{value:new THREE.Vector4()},
     },search);
-    this.pdMaterial=screen('Contact denoise',{rawAO:{value:this.raw.texture}},filter);
+    this.pdMaterial=screen('Contact denoise',{
+      rawAO:{value:this.raw.texture},rawLight:{value:this.raw.textures[1]},
+      fine:this.gtaoMaterial.uniforms.fine,
+    },filter);
     this.quad=new FullScreenQuad(this.gtaoMaterial);
     this.air=air;
     this.enabled=false;this.factor=2;this.sun=new THREE.Vector3();
@@ -171,13 +227,27 @@ export class HorizonAO {
   }
   quality(name,enabled) {
     this.enabled=enabled;
-    this.gtaoMaterial.uniforms.fine.value=name==='high';
+    // A low-quality direct draw skips the AO pass entirely. Drop any
+    // references to the former targets here, even on that path.
+    this.air.shade.value=this.air.bounce.value=false;
+    this.air.contact.value=this.air.reflected.value=null;
+    const fine=name==='high',mode=this.gtaoMaterial.uniforms.fine;
+    if(mode.value!==fine){
+      mode.value=fine;
+      this.raw.dispose();this.filtered.dispose();
+      this.raw=layer(THREE.RGBAFormat,fine);
+      this.filtered=layer(this.format,fine);
+      this.pdMaterial.uniforms.rawAO.value=this.raw.texture;
+      this.pdMaterial.uniforms.rawLight.value=this.raw.textures[1]||null;
+    }
     this.factor=name==='high'?2:3;
     if(this.width)this.setSize(this.width,this.height);
   }
   render(r,camera,sunDir,power,amount){
     const active=this.enabled && amount>0;
     this.air.shade.value=active;
+    this.air.bounce.value=active&&this.gtaoMaterial.uniforms.fine.value;
+    this.air.reflected.value=this.air.bounce.value?this.filtered.textures[1]:null;
     this.air.occlusion.value=amount;
     this.air.contact.value=active?this.filtered.texture:null;
     if(!active)return;
