@@ -12,6 +12,7 @@ import { play } from './audio.js';
 import { W } from './world.js';
 import { setIndoor, IN } from './indoor.js';
 import { stationRack, updateRack } from './station-armory.js';
+import { relayInterior } from './relay-interior.js';
 import { dressStation } from './relay.js';
 import { stationFence, finishStation } from './station-finish.js';
 import { stairRail, radarTruss, crateStack, firingLine } from './station-yard.js';
@@ -185,12 +186,12 @@ export function buildStation() {
   for (const z of [-3.6, -2.3, -1.0]) { B.boxC(-7.2, 1.35, z, 0.25, 0.6, 0.85, 'steel', 0x2c2f31); }
   B.boxC(-6.36, 1.013, -2.55, 0.15, 0.026, 0.46, 'steel', 0x26292b); B.boxC(-6.36, 1.028, -2.55, 0.12, 0.006, 0.42, 'dark', 0x3a3d3f, 0, 0, -0.06); // operator keyboard
   solid(-7.65, 0.15, 1.0, -6.85, 2.3, 3.6, 'steel', 0x60666a, 'metal', true, 'comms');
-  solid(2.2, 0.15, 1.2, 4.4, 0.95, 2.6, 'wood', 0x7a6248, 'wood');
-  solid(-5.2, 0.15, -4.4, -3.9, 1.05, -3.6, 'crate', 0xffffff, 'wood');
-  solid(3.9, 0.15, -4.4, 5.3, 0.95, -3.5, 'crate', 0xffffff, 'wood');
+  solid(2.2, 0.15, 1.2, 4.4, 0.95, 2.6, 'wood', 0x7a6248, 'wood', false);
+  solid(-5.2, 0.15, -4.4, -3.9, 1.05, -3.6, 'crate', 0xffffff, 'wood', false);
+  solid(3.9, 0.15, -4.4, 5.3, 0.95, -3.5, 'crate', 0xffffff, 'wood', false);
   B.boxC(-5.9, 0.4, 2.4, 0.55, 0.5, 0.55, 'crate', 0xffffff);                        // stool crate (visual only)
   solid(5.4, 0.15, 2.4, 7.5, 1.2, 4.5, 'steel', 0x575d55, 'metal', true, 'med'); // switchgear doubles as a treatment bench
-  solid(-6.9, 0.15, 3.4, -5.6, 0.9, 4.5, 'crate', 0xffffff, 'wood');
+  solid(-6.9, 0.15, 3.4, -5.6, 0.9, 4.5, 'crate', 0xffffff, 'wood', false);
   // weapon rack + ammo crate along the inner south wall
   S.rack=stationRack(B,root);
   solid(-4.4, 0.15, 3.7, -3.4, 0.75, 4.45, 'paint', 0x4f5b3f, 'metal', true, 'ammo');
@@ -363,6 +364,7 @@ export function buildStation() {
   S.instruments = dressStation(B, root, mats, R);
   S.serviceLights=serviceBeacons(B,root);
   finishStation(S,B,ground,R);
+  relayInterior(B,mats);
   post.build(mats,S.roofPost.root);
   for(const stack of S.stacks){
     const b=new Builder();
@@ -440,7 +442,7 @@ export function buildStation() {
     setUplink('off', 0);
   }
   // interior light (enabled when powered)
-  const pl = new THREE.PointLight(0xffd9a0, 0, 14, 1.6); pl.position.set(0, 3.4, 0); root.add(pl); S.lamp = pl;
+  const pl = new THREE.PointLight(0xffe3bc, 0, 14, 1.6); pl.position.set(0, 3.4, 0); root.add(pl); S.lamp = pl;
 }
 
 export function stationColliders() {

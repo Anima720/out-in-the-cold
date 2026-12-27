@@ -1,5 +1,6 @@
 // Local surfacing for the relay station. All dimensions are in metres.
 // The gate openings, windows, instrument faces and moving leaves belong to station.js.
+import { blockFinish,blockGloss,blockLighting } from './relay-room.js';
 import { THREE, mulberry32 } from './core.js';
 import { canvasTex } from './geom.js';
 import { yardDetail } from './station-yard.js';
@@ -338,6 +339,7 @@ function operations(s,power,wear){
         diffuseColor.rgb*=1.-.79*grime-.31*baseSlab*site.a;
         diffuseColor.rgb*=1.-.49*pitted-.24*damp;
         diffuseColor.rgb*=mix(vec3(1.),vec3(.97,.54,.31),bleed);
+        ${blockFinish}
       `)
       .replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
@@ -345,6 +347,7 @@ function operations(s,power,wear){
           -.33*damp+.16*pitted,.36,1.);
       `)
       .replace('#include <lights_physical_fragment>',`
+        ${blockGloss}
         if(watchNight>.5){
           if(abs(vBlock.y-4.3)<.006 && vBlock.w>.9){
             vec4 marks=texture2D(roofSlush,(vBlock.xz-relayRect.xy)*relayRect.zw);
@@ -380,9 +383,10 @@ function operations(s,power,wear){
         float windowK=(1.-smoothstep(.43,1.55,bandX))*reach*baseSlab*hall;
         relayGlow+=vec3(.039,.081,.152)*windowK*watchNight;
         reflectedLight.indirectDiffuse+=relayGlow*relayPower*diffuseColor.rgb;
+        ${blockLighting}
       `);
   };
-  mat.customProgramCacheKey=()=> 'relayConcrete3';
+  mat.customProgramCacheKey=()=> 'relayConcrete4';
 }
 
 function portal(b){
