@@ -52,6 +52,22 @@ def check():
         assert lift<.33 and extinction<contrast*.36,(lift,extinction)
         print('PASS shadowed wall gain / extinction',round(lift,3),round(extinction,3),flush=True)
         ev("vol.gain=1;pp.vm.receive=.94")
+        ev("""pose(0,.03,-7,0,0);__input.pressed.add('KeyI');__sim(.86,.016)""")
+        engraved=grab('forearm')
+        ev('pp.vm.rigShadow=false')
+        clean=grab('no-forearm')
+        recess=delta(engraved,clean,(.264,.298,.991,.979))
+        sky=delta(engraved,clean,(.021,.021,.867,.196))
+        assert .29<recess<17 and sky<.18,(recess,sky)
+        ev("""pp.vm.rigShadow=true;__sim(3);__WP.ammo=8;
+           __input.pressed.add('KeyR');__sim(.772,.016)""")
+        grabbed=grab('moving-hand')
+        ev('pp.vm.rigShadow=false')
+        free=grab('free')
+        reload=delta(grabbed,free,(.327,.4,.952,.984))
+        assert .22<reload<18,reload
+        print('PASS forearm depth and morphing hand',round(recess,3),round(reload,3),flush=True)
+        ev("pp.vm.rigShadow=true;__sim(2.3,.03);pose(2,.04,.39,1.36,.073)")
         for quality in ['medium','low','high','medium','high','low','medium','high']:
             ev(f"__profile.setQuality('{quality}')")
             frame(pg,4)

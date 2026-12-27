@@ -134,7 +134,7 @@ class ScenePass extends Pass {
 }
 
 class ViewmodelPass extends Pass {
-  constructor(get) { super(); this.needsSwap = false; this.get = get; this.receive=.94; }
+  constructor(get) { super(); this.needsSwap = false; this.get = get; this.receive=.94; this.rigShadow=true; }
   render(r, writeBuffer, readBuffer) {
     const v = this.get();
     const contact=G.quality==='high'&&!thermalActive()?prefs.occlusion/100:0;
@@ -144,7 +144,7 @@ class ViewmodelPass extends Pass {
     const ac = r.autoClear; r.autoClear = false; r.clearDepth();
     const sc = IN.u.uSnowCov.value; IN.u.uSnowCov.value = 0; // the gun sits at the origin of its own scene: no world weathering
     try {
-      illuminateCarried(r,W,G.camera,v,thermalActive()?0:this.receive);
+      illuminateCarried(r,W,G.camera,v,thermalActive()?0:this.receive,this.rigShadow);
     } finally {
       IN.u.uSnowCov.value = sc;
       r.autoClear = ac;

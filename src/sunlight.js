@@ -1,6 +1,7 @@
 // Each scene has at most one sun shadow. A cinematic set has its own depth
 // map and frustum. The mine's spot shadow retains Three's stock packing.
-import { THREE } from './core.js';
+import { G, THREE } from './core.js';
+import { drawRigShadow, orientReflection, rigSample } from './rig-shadow.js';
 
 function sunReceiver(w,h) {
   const depth=new THREE.DepthTexture(w,h);
@@ -46,7 +47,8 @@ float sunVisibility(vec2 size, float strength, float bias, vec4 clip) {
 const unlit=new THREE.DepthTexture(1,1);
 unlit.compareFunction=THREE.LessEqualCompare;
 unlit.needsUpdate=true;
-const carried={lightSpace:new THREE.Matrix4(),map:unlit,mixK:0,pitch:0};
+const carried={lightSpace:new THREE.Matrix4(),map:unlit,mixK:0,pitch:0,
+  rigMatrix:new THREE.Matrix4(),rigMap:unlit,rigPitch:0};
 const viewmodel=`
 #if NUM_DIR_LIGHTS == 2 && NUM_POINT_LIGHTS == 2 && NUM_DIR_LIGHT_SHADOWS == 0
   #define CARRIED_LIGHT
@@ -55,8 +57,12 @@ const viewmodel=`
     highp sampler2DShadow map;
     float mixK;
     float pitch;
+    mat4 rigMatrix;
+    highp sampler2DShadow rigMap;
+    float rigPitch;
   };
   uniform FirstPersonSun carried;
+  ${rigSample}
   float localSun(vec3 eye){
     if(carried.mixK<.001)return 1.;
     vec3 p=(carried.lightSpace*vec4(eye,1.)).xyz;
@@ -70,16 +76,23 @@ const viewmodel=`
   }
 #endif
 `;
-export function illuminateCarried(renderer,world,eye,view,amount=1){
+export function illuminateCarried(renderer,world,eye,view,amount=1,rigShadow=true){
   const shadow=world.sun.shadow,depth=shadow.map?.depthTexture;
-  if(!hardwarePCF || amount<=0 || !world.sun.visible || !world.sun.castShadow ||
-     !world.sky.visible || !depth?.compareFunction || !renderer.shadowMap.enabled)
+  orientReflection(view,eye);
+  if(!hardwarePCF || amount<=0)return renderer.render(view.scene,view.cam);
+  try{
+    if(G.quality==='high'&&rigShadow)drawRigShadow(renderer,view,carried);
+    if(world.sun.visible && world.sun.castShadow && world.sky.visible &&
+       depth?.compareFunction && renderer.shadowMap.enabled){
+      carried.lightSpace.multiplyMatrices(shadow.matrix,eye.matrixWorld);
+      carried.map=depth;carried.mixK=amount;
+      carried.pitch=1.142/shadow.mapSize.x;
+    }
     return renderer.render(view.scene,view.cam);
-  carried.lightSpace.multiplyMatrices(shadow.matrix,eye.matrixWorld);
-  carried.map=depth;carried.mixK=amount;
-  carried.pitch=1.142/shadow.mapSize.x;
-  try{return renderer.render(view.scene,view.cam);}
-  finally{carried.mixK=0;carried.map=unlit;}
+  }finally{
+    carried.mixK=carried.rigPitch=0;
+    carried.map=carried.rigMap=unlit;
+  }
 }
 
 let hardwarePCF=false;
@@ -115,13 +128,24 @@ export function configureLights() {
   chunks.shadowmap_pars_fragment+=filter;
   chunks.lights_pars_begin+=viewmodel;
   const sample='getDirectionalLightInfo( directionalLight, directLight );';
-  chunks.lights_fragment_begin=chunks.lights_fragment_begin.replace(sample,sample+`
+  chunks.lights_fragment_begin=`
+    #ifdef CARRIED_LIGHT
+      float rigVisibility=1.;
+    #endif
+  `+chunks.lights_fragment_begin.replace(sample,sample+`
     #ifdef CARRIED_LIGHT
       #if UNROLLED_LOOP_INDEX == 0
-        directLight.color*=localSun(geometryPosition);
+        rigVisibility=fingerShadow(geometryPosition,geometryNormal,directLight.direction);
+        directLight.color*=localSun(geometryPosition)*mix(.095,1.,rigVisibility);
       #endif
     #endif
     `);
+  chunks.lights_fragment_end+=`
+    #ifdef CARRIED_LIGHT
+      reflectedLight.indirectDiffuse*=mix(.876,1.,rigVisibility);
+      reflectedLight.indirectSpecular*=mix(.714,1.,rigVisibility);
+    #endif
+  `;
   for(const {uniforms} of Object.values(THREE.ShaderLib)){
     if(uniforms.directionalShadowMap){
       uniforms.sunDepth={value:sunlight};

@@ -6,6 +6,7 @@ import { primeDetail } from './actor-detail.js';
 import { THREE, G } from './core.js';
 import { PP } from './post.js';
 import { W } from './world.js';
+import { primeRigShadow } from './rig-shadow.js';
 import { stageCarrier } from './carrier.js';
 import { sledMesh } from './snowmobile.js';
 import { screenModel } from './screen-models.js';
@@ -221,7 +222,10 @@ function launch(r, vm, key) {
       }
       r.setRenderTarget(PP.scene.rt);
       compile(G.scene,G.camera);
-      if(vm)compile(vm.scene,vm.cam,true);
+      if(vm){
+        compile(vm.scene,vm.cam,true);
+        if(G.quality==='high'&&G.state==='play'&&r.render)primeRigShadow(r,vm,uploads);
+      }
       // The chain writes to linear intermediate buffers, then the display.
       const passes = [PP.scene.resolve, PP.output.material];
       if (PP.bloom.enabled) {
