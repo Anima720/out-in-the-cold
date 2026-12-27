@@ -1,5 +1,5 @@
 import { fitVisibility,localLight } from './actor-shade.js';
-import { prepareSoldierFace, poseSoldierFace } from './soldier-face.js';
+import { prepareSoldierFace, poseSoldierFace, animateGaze } from './soldier-face.js';
 import { speechPose } from './articulation.js';
 // Skinned soldier avatars (Microsoft Rocketbox library, MIT; built by tools/make_avatars.py) driven by the procedural
 // 19-joint skeleton in humans.js. Nothing here animates on its own: every frame each of the 20 bones is placed from a
@@ -593,7 +593,10 @@ function solve(av, h, dt, st) {
 export function poseFace(av,h){
   const speech=speechPose(h);
   if(av.crew)workerExpression(av.mesh,av.operator,speech,av.rescuer);
-  else poseSoldierFace(av,h,speech);
+  else {
+    poseSoldierFace(av,h,speech);
+    animateGaze(av,h);
+  }
 }
 export function avMotion(av, h, dt) {
   if (!MO.ready || !av.model.par) return false;

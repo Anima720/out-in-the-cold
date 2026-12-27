@@ -27,7 +27,8 @@ export function uniformSurface(sh,model,faction,field) {
       else if (uFieldKit.z < 2.5) lens = position.z > .239 && px.x>594. && px.x<652.;
     }
     bool eyes=position.z>.091 && position.y>1.651 && position.y<1.71 &&
-      px.x>1232. && px.x<1354. && px.y>891. && px.y<1016.;
+      (uFieldKit.z>2.5 ? px.x>1476. && px.x<1597. && px.y<121. :
+       px.x>1232. && px.x<1354. && px.y>891. && px.y<1017.);
     vField = vec4(position, lens ? 1. : eyes ? -1. : 0.);
   `).replace('#include <project_vertex>', `
     #include <project_vertex>
@@ -79,7 +80,10 @@ export function uniformSurface(sh,model,faction,field) {
       diffuseColor.rgb*=1.+skin*pores*.57+lowerFace*pores*.71;
       diffuseColor.rgb*=mix(vec3(1.),vec3(.845,.642,.577),tired*.53);
       roughnessFactor=mix(roughnessFactor,clamp(.668+.33*pores,.476,.827),skin);
-      roughnessFactor=mix(roughnessFactor,.21,eyes);
+      // Eye socket shadow behind heavy textile covers. Preserve only the
+      // specular reflection of the wet cornea in the darkest surroundings.
+      diffuseColor.rgb*=1.-eyes*(.216+.32*heavy);
+      roughnessFactor=mix(roughnessFactor,.172,eyes);
       roughnessFactor=mix(roughnessFactor,.116,lens);
       diffuseColor.rgb = mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.26,.44,.53)+vec3(.007,.015,.021),lens);
     `).replace('#include <metalnessmap_fragment>', `
@@ -88,7 +92,7 @@ export function uniformSurface(sh,model,faction,field) {
     `).replace('#include <normal_fragment_maps>', `
       #include <normal_fragment_maps>
       // Retain the broad curvature of optics under the atlas normal map.
-      normal = normalize(mix(normal,nonPerturbedNormal,lens*.88+eyes*.36));
+      normal = normalize(mix(normal,nonPerturbedNormal,lens*.967+eyes*.61));
       #ifdef USE_NORMALMAP_TANGENTSPACE
         vec2 thread=texture2D(uFieldThreads,vMapUv*17.).rg-.5;
         float localRange=1.-smoothstep(1.1,5.6,length(vViewPosition));
@@ -117,7 +121,7 @@ export function uniformSurface(sh,model,faction,field) {
       float transmission=exposedFace*(.024+.32*grazing);
       reflectedLight.indirectDiffuse+=vec3(1.,.517,.361)*transmission*(flux+bounce*.58);
       reflectedLight.indirectSpecular*=1.-.24*exposedFace;
-      reflectedLight.indirectDiffuse+=eyes*bounce*.41;
+      reflectedLight.indirectDiffuse+=eyes*bounce*.27;
     `);
   coatedLens(sh,'lens');
 }

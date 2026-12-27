@@ -132,7 +132,7 @@ class Pool {
     const c = o.c || [1, 1, 1];
     this.col[i * 3] = c[0]; this.col[i * 3 + 1] = c[1]; this.col[i * 3 + 2] = c[2];
     this.a0[i] = o.alpha ?? 1; this.grav[i] = o.grav || 0; this.drag[i] = o.drag ?? 0.5; this.wind[i] = o.wind || 0;
-    this.rot[i]=random()*6.28;
+    this.rot[i]=o.rotation??random()*6.28;
     this.rv[i]=o.stretch ? 0 : o.rv??rr(-.75,.75);
     this.fadeIn[i]=o.fadeIn||0;
     this.heat[i]=o.heat??(this.hot&&o.size>.48&&o.life>.21 ? 1 : 0);

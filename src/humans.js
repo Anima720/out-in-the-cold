@@ -8,6 +8,7 @@ import { beginLoose, updateLoose, loosePose } from './loose-arms.js';
 import { initContacts, queueContact, finishContacts } from './loose-shadow.js';
 import { nearParts, resolveJoint } from './mobile-collision.js';
 import { raySegment, raySphere, groundY, rayBoxes } from './physics.js';
+import { coldBreath } from './cold-breath.js';
 import { initAvatars, makeAvatar, avMotion, poseFace } from './avatars.js';
 import { armMaterial, carriedArms, carry, weaponFit } from './carried-arms.js';
 
@@ -1030,7 +1031,7 @@ export function updateHumans(dt) {
   // instances in each shadow cascade. Upload once per part after posing.
   const factions = Object.values(HR.f);
   for (const f of factions) for (const im of f.weapons) im.count = 0;
-  for (const h of G.humans) h.render();
+  for (const h of G.humans) {h.render();coldBreath(h,dt);}
   finishContacts();
   for (const f of factions) {
     for (const im of f.body) {

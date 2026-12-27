@@ -11,7 +11,7 @@ export function coatedLens(shader,coverage){
       float edgeTint=pow(1.-clamp(dot(normal,eyeRay),0.,1.),2.);
       float skyLine=.037+.027*sin(20.*skyRay.x+7.*skyRay.z)
         +.007*sin(88.*skyRay.x-25.*skyRay.z);
-      float up=smoothstep(skyLine-.032,skyLine+.017,skyRay.y);
+      float up=smoothstep(skyLine-.041,skyLine+.024,skyRay.y);
       vec3 upper=hemisphereLights[0].skyColor*vec3(.089,.112,.138);
       vec3 lower=hemisphereLights[0].groundColor*vec3(.074,.079,.081);
       vec3 sky=mix(lower,upper,up)*(.41+.59*exp(-2.63*abs(skyRay.y)));

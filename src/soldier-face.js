@@ -4,7 +4,7 @@ import { G, THREE, clamp, smooth } from './core.js';
 // of the lip line occupy separate islands on the 2048px reference atlas.
 // Match the duplicated skin / mouth vertices so every UV split moves as
 // one, while the upper and lower rims can part even if they overlap in Y.
-const HEAD = 5, JAW = 20, TOP = 21, BOTTOM = 22, CORNER = 23;
+const HEAD = 5, JAW = 20, TOP = 21, BOTTOM = 22, CORNER = 23, LID = 24, EYE = 25;
 const models = new WeakMap(), faces = new WeakMap(), covers = new WeakMap();
 const supported = new Set(['mm01', 'mm03', 'mm04', 'price', 'yuri', 'kras', 'jugg']);
 const unit = v => Number.isFinite(v) ? clamp(v, 0, 1) : 0;
@@ -138,12 +138,13 @@ function makeFace(model) {
       weights.set([255 - a - b, a, b - c, c], i * 4);
     }
   }
+  weightLids(g,masked);
   return { model: Object.assign(Object.create(model), { g }), hy: cy + .033, hz: cz - .088, masked };
 }
 
 // Call at creation, before the first actor-detail index view is cached.
 // Each extra palette entry reads the live head matrix, so head tracking,
-// body animation and shadows all use the same pose. 20 and 24 matrices
+// body animation and shadows all use the same pose. 20 and 26 matrices
 // both fit in the original 12 x 12 bone texture.
 export function prepareSoldierFace(av) {
   if (faces.has(av)) return true;
@@ -163,7 +164,7 @@ export function prepareSoldierFace(av) {
   }
   // THREE.Skeleton normally retains the model's inverse array by reference.
   sk.boneInverses = sk.boneInverses.slice();
-  for (let i = JAW; i <= CORNER; i++) {
+  for (let i = JAW; i <= EYE; i++) {
     sk.bones.push(sk.bones[HEAD]);
     sk.boneInverses.push(sk.boneInverses[HEAD]);
   }
@@ -202,4 +203,50 @@ export function poseSoldierFace(av, h, speech) {
   inv[BOTTOM] = m[2].set(sx,0,0,0, 0,c,-s,ty-.001*open, 0,s,c,tz+forward, 0,0,0,1).premultiply(inv[HEAD]);
   inv[CORNER] = m[3].set(1-.33*round+.18*wide,0,0,0, 0,1,0,-.0036*open+.0025*wide,
     0,0,1,.0018*round-.0017*wide-.0016*open, 0,0,0,1).premultiply(inv[HEAD]);
+}
+
+// Eye shells and lids are separate islands of the atlas. The upper lid
+// rolls over the eye and the eye retreats slightly, without affecting the
+// goggles, nose, speech weights, or the camera used by the aiming rig.
+function weightLids(g,masked){
+  const {position:p,uv,skinIndex:indices,skinWeight:weights}=g.attributes;
+  for(let i=0;i<p.count;i++){
+    const x=Math.abs(p.getX(i)),y=p.getY(i),z=p.getZ(i);
+    if(x<.012||x>.056||y<1.662||y>1.708||z<.089||z>.126)continue;
+    if(indices.getX(i)!==HEAD||weights.getX(i)<1)continue;
+    const u=uv.getX(i)*2048,v=(1-uv.getY(i))*2048;
+    const lens=masked?u>1476&&u<1597&&v<121:u>1232&&u<1354&&v>891&&v<1017;
+    const face=masked?v>121&&v<218&&u>1280&&u<1792:v<401&&u>1280&&u<1792;
+    if(!lens&&!face)continue;
+    const border=smooth((z-.092)/.012)*smooth((x-.013)/.01)*smooth((.054-x)/.011);
+    const fold=smooth((y-1.666)/.012)*smooth((1.702-y)/.012);
+    const amount=lens?255:Math.round(255*border*fold);
+    if(!amount)continue;
+    indices.array.set([HEAD,lens?EYE:LID,0,0],i*4);
+    weights.array.set([255-amount,amount,0,0],i*4);
+  }
+}
+
+export function animateGaze(av,h){
+  const face=faces.get(av);
+  if(!face)return;
+  const {inv}=face;
+  const cam=G.camera,zoom=cam?.isPerspectiveCamera?cam.projectionMatrix.elements[5]/1.37638192:1;
+  if(!h||h.hidden||!av.mesh.visible||(cam&&av.mesh.position.distanceToSquared(cam.position)>100*zoom*zoom)){
+    inv[LID]=inv[EYE]=inv[HEAD];
+    return;
+  }
+  const offset=(h.slot||0)*1.619+(h.faction==='us'?.731:1.613);
+  const t=G.t+offset,bias=Math.sin(offset*5.78);
+  const phase=(t+.18*Math.sin(t*1.57))%(3.53+.78*bias);
+  const blink=smooth((phase-.967)/.068)*(1-smooth((phase-1.056)/.119));
+  const focus=unit(h.aimT),hit=unit(h.flinch);
+  const closed=h.alive===false?.897:Math.min(1,.038+blink+.082*focus+.914*hit);
+  const dart=Math.tanh(7*Math.sin(t*1.347+Math.sin(t*1.173)));
+  const free=(1-closed)*(1-.81*focus);
+  const m=face.gaze||=[new THREE.Matrix4(),new THREE.Matrix4()];
+  const hinge=1.6825,d=.966*closed;
+  inv[LID]=m[0].set(1,0,0,0, 0,1-d,0,hinge*d, 0,0,1,.00255*closed, 0,0,0,1).premultiply(inv[HEAD]);
+  inv[EYE]=m[1].makeTranslation(.00146*dart*free,.00049*Math.sin(t*3.51)*free,
+    -.0071*closed).premultiply(inv[HEAD]);
 }

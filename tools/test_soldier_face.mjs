@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { G, THREE } from '../src/core.js';
 import { AV, initAvatars, makeAvatar } from '../src/avatars.js';
-import { prepareSoldierFace, poseSoldierFace } from '../src/soldier-face.js';
+import { prepareSoldierFace, poseSoldierFace, animateGaze } from '../src/soldier-face.js';
 import { updateActorDetail } from '../src/actor-detail.js';
 import { soldierKit } from '../src/soldier-kit.js';
 
@@ -92,7 +92,7 @@ function exercise(name) {
   atBind(a); atBind(b);
   assert.equal(a.bones.length, 20);
   assert.equal(source.inv.length, 20);
-  assert.equal(sk.bones.length, 24);
+  assert.equal(sk.bones.length, 26);
   assert.equal(b.model.g, a.model.g);
   assert.notEqual(sk.boneInverses, b.mesh.skeleton.boneInverses);
   assert.notEqual(source.g, a.model.g);
@@ -170,6 +170,37 @@ function exercise(name) {
     poseSoldierFace(a, h, open); poseSoldierFace(a, h, reset); sk.update();
     assert.deepEqual(sk.boneMatrices, idle);
   }
+  // Independent blink palette, no influence on lip seams, optics or
+  // another instance's eye position. Force the full closure with a hit.
+  const lids=[],iris=[];
+  for(let i=0;i<p.count;i++){
+    if(si.getY(i)===24&&sw.getY(i)>.7)lids.push(i);
+    if(si.getY(i)===25&&sw.getY(i)>.99)iris.push(i);
+  }
+  assert.ok(lids.length>=16&&iris.length>=120,'unmatched eye islands '+name+' '+lids.length+'/'+iris.length);
+  const height=()=>Math.max(...lids.map(i=>point(mesh,i).y))-Math.min(...lids.map(i=>point(mesh,i).y));
+  const aperture=height(),limit=point(mesh,iris[0]),lip=point(mesh,moved[0]);
+  animateGaze(a,{alive:true,slot:2,flinch:1,aimT:.7});
+  assert.ok(height()<aperture*.46,'eyelids did not close');
+  assert.ok(limit.z-point(mesh,iris[0]).z>.006);
+  assert.ok(limit.distanceTo(point(b.mesh,iris[0]))<1e-7);
+  assert.ok(lip.distanceTo(point(mesh,moved[0]))<1e-7);
+  const originT=G.t;
+  let closures=0,shut=false,minIris=Infinity,maxIris=-Infinity;
+  for(let i=0;i<640;i++){
+    G.t=i*.02;
+    animateGaze(a,{alive:true,slot:2});
+    const x=point(mesh,iris[0]).x;
+    minIris=Math.min(minIris,x);maxIris=Math.max(maxIris,x);
+    const blinking=height()<aperture*.45;
+    if(!shut && blinking)closures++;
+    shut=blinking;
+  }
+  assert.ok(closures>=2 && closures<=6 && maxIris-minIris>.0024);
+  G.t=originT;
+  animateGaze(a,null);
+  sk.update();assert.deepEqual(sk.boneMatrices,idle);
+
   poseSoldierFace(a,h,open); mesh.visible = false;
   poseSoldierFace(a,h,open); sk.update();
   assert.deepEqual(sk.boneMatrices, idle);

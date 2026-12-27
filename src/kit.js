@@ -196,17 +196,18 @@ export function kitMaterial(fade = false, watch = false) {
       if (vFinish>.5 && vFinish<1.5) roughnessFactor=.59;
       if (vFinish>3.5 && vFinish<4.5) { roughnessFactor=.4; metalnessFactor=.39; }
       if (vFinish>4.5 && vFinish<5.5) roughnessFactor=.61;
-      if (onLens>.5){roughnessFactor=.123;metalnessFactor=.39;diffuseColor.rgb*=.33;}
+      if (onLens>.5){roughnessFactor=.123;metalnessFactor=.39;diffuseColor.rgb*=.21;}
     `).replace('#include <normal_fragment_maps>', `
       vec3 cleanNormal = normal;
       #include <normal_fragment_maps>
-      normal = normalize(mix(cleanNormal,normal,vFinish<.5 ? 1. : .14));
+      normal = normalize(mix(cleanNormal,normal,vFinish<.5 ? 1. : .14*(1.-onLens)));
       ${watch ? `
         float sky = (cleanNormal*mat3(viewMatrix)).y;
         float frost = smoothstep(.51,.88,sky)*smoothstep(.71,1.,mix(weather,weave.r,.74));
         diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.61,.69,.74),frost*(vFinish<.5 ? .088 : .022));
         roughnessFactor = clamp(roughnessFactor+(weather-.84)*.28,.25,.95);
       ` : ''}
+      roughnessFactor=mix(roughnessFactor,.137,onLens);
     `).replace('#include <emissivemap_fragment>', `
       #include <emissivemap_fragment>
       float fill = vFinish>1.5 && vFinish<2.5 ? .23 : vFinish>2.5 && vFinish<3.5 ? .51 : .039;
