@@ -39,6 +39,7 @@ const depth=T.ShaderLib.standard.uniforms.sunDepth.value[0];
 }
 for(const size of [1024,2048,1024]){
   const grid=52/size;
+  const previous=T.ShaderLib.standard.uniforms.sunDepth.value[0];
   sun.shadow.map?.dispose();
   sun.shadow.map=null;
   sun.shadow.mapSize.set(size,size);
@@ -50,7 +51,10 @@ for(const size of [1024,2048,1024]){
     placeSun(world,camera);
     sun.updateMatrixWorld();sun.target.updateMatrixWorld();sun.shadow.updateMatrices(sun);
     prepareSunCull(world,camera);
-    assert.equal(sun.shadow.map.depthTexture,depth);
+    const current=T.ShaderLib.standard.uniforms.sunDepth.value[0];
+    assert.equal(sun.shadow.map.depthTexture,current);
+    assert.equal(current.image.width,size);assert.equal(current.image.height,size);
+    assert.notEqual(current,previous);
     assert.equal(sun.shadow.map.width,size);
     xAxis.set(world.sunDir.z,0,-world.sunDir.x).normalize();
     yAxis.crossVectors(world.sunDir,xAxis);

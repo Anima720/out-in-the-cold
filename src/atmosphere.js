@@ -2,6 +2,7 @@
 // before the weapon. The resolved scene depth stops shafts at solid walls and actors.
 import { G, THREE } from './core.js';
 import { focusUniforms,lensGLSL } from './focus.js';
+import { volumeBindings,volumeResolve } from './sun-volume.js';
 import { resolveAO } from './horizon.js';
 
 // Preserve the transparent ridges' original (far-to-near) triangle order.
@@ -192,7 +193,7 @@ export function airShader(rt) {
   const cam=G.camera;
   return new THREE.ShaderMaterial({
     uniforms: {
-      ...focusUniforms(),
+      ...focusUniforms(), ...volumeBindings(),
       t:{value:rt.texture}, zBuf:{value:rt.depthTexture},
       scenePixels:{value:new THREE.Vector2()},
       projectionInv:{value:cam.projectionMatrixInverse}, cameraWorld:{value:cam.matrixWorld},
@@ -216,9 +217,10 @@ export function airShader(rt) {
       uniform float refraction;
       varying vec2 vUv;
       ${resolveAO}
+      ${volumeResolve}
       ${lensGLSL}
       void main(){
-        if(!shade && refraction<=0. && dust<=0. && aperture.z<.48) {
+        if(!shade && scattering.w<=0. && refraction<=0. && dust<=0. && aperture.z<.48) {
           gl_FragColor=texelFetch(t,ivec2(gl_FragCoord.xy),0);
           return;
         }
@@ -250,6 +252,11 @@ export function airShader(rt) {
           // Preserve cold sky fill and a little reflected colour in crevices.
           float ao=min(.82,contactAt(screenUv,depth)*ambient*occlusion);
           c*=1.-ao*vec3(1.,.968,.906);
+        }
+        if(scattering.w>.0001){
+          float z=texelFetch(zBuf,ivec2(px),0).x;
+          float depth=1./(az*(z*2.-1.)+projectionInv[3][3]);
+          c=sunlightInAir(c,screenUv,depth,vec2(projectionInv[0][0],projectionInv[1][1]));
         }
         if(dust>0.){
           float z=texelFetch(zBuf,ivec2(gl_FragCoord.xy),0).x;

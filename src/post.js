@@ -12,13 +12,14 @@ import { thermalActive, renderThermal } from './sortie-sensor.js';
 import { IN } from './indoor.js';
 import { G } from './core.js';
 import { prefs } from './preferences.js';
+import { SunVolume } from './sun-volume.js';
 import { lightCanopy } from './trees.js';
 import { airShader, RidgeView } from './atmosphere.js';
 import { placeRange } from './alpine.js';
 import { prepareFoliage } from './foliage.js';
 import { updateActorDetail } from './actor-detail.js';
 import { W } from './world.js';
-import { placeSun, prepareSunCull } from './sunlight.js';
+import { placeSun, prepareSunCull, illuminateCarried } from './sunlight.js';
 
 export const PP = { composer: null, noAO: [] };
 
@@ -45,6 +46,7 @@ class ScenePass extends Pass {
     this.rt.depthTexture = new THREE.DepthTexture(4, 4);
     this.resolve = airShader(this.rt);
     this.ao = new HorizonAO(this.resolve.uniforms,rg);
+    this.volume = new SunVolume(this.resolve.uniforms);
     this.fsq = new FullScreenQuad(this.resolve);
     this.surfaces=[];
     this.surfaceViews=new WeakMap();
@@ -65,6 +67,7 @@ class ScenePass extends Pass {
     rt.setSize(c.width,c.height);
     rt.viewport.set(0,0,w,h);
     this.ao.setSize(w,h);
+    this.volume.setSize(w,h);
     this.resolve.uniforms.scenePixels.value.set(w,h);
   }
   render(r, writeBuffer) {
@@ -102,7 +105,7 @@ class ScenePass extends Pass {
     // multisample depth when a subsequent pass actually consumes it.
     const prime=this.primeGas;this.primeGas=false;
     const gas=prime || fx.alpha.n || fx.add.n;
-    const needDepth=!!(gas || u.dust.value || u.refraction.value || u.aperture.value.z>=.48 || this.ao.enabled);
+    const needDepth=!!(gas || u.dust.value || u.refraction.value || u.aperture.value.z>=.48 || this.ao.enabled || this.volume.enabled);
     const direct=!this.rt.samples && !needDepth;
     this.rt.resolveDepthBuffer=needDepth;
     r.setRenderTarget(direct?writeBuffer:this.rt);
@@ -110,6 +113,7 @@ class ScenePass extends Pass {
     if(thermalActive())renderThermal(r,G.scene,camera,G.survival);
     else r.render(G.scene,camera);
     if(direct)return;
+    this.volume.render(r,W,camera,thermalActive());
     this.ao.render(r,camera,W.sunDir,W.sun.castShadow?Math.min(1,W.sun.intensity*.68):0,
       thermalActive()?0:prefs.occlusion/100);
     r.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.fsq.render(r);
@@ -130,7 +134,7 @@ class ScenePass extends Pass {
 }
 
 class ViewmodelPass extends Pass {
-  constructor(get) { super(); this.needsSwap = false; this.get = get; }
+  constructor(get) { super(); this.needsSwap = false; this.get = get; this.receive=.94; }
   render(r, writeBuffer, readBuffer) {
     const v = this.get();
     const contact=G.quality==='high'&&!thermalActive()?prefs.occlusion/100:0;
@@ -139,9 +143,12 @@ class ViewmodelPass extends Pass {
     r.setRenderTarget(readBuffer);
     const ac = r.autoClear; r.autoClear = false; r.clearDepth();
     const sc = IN.u.uSnowCov.value; IN.u.uSnowCov.value = 0; // the gun sits at the origin of its own scene: no world weathering
-    r.render(v.scene, v.cam);
-    IN.u.uSnowCov.value = sc;
-    r.autoClear = ac;
+    try {
+      illuminateCarried(r,W,G.camera,v,thermalActive()?0:this.receive);
+    } finally {
+      IN.u.uSnowCov.value = sc;
+      r.autoClear = ac;
+    }
   }
 }
 
@@ -246,6 +253,7 @@ export function applyPost(Q) {
   if (!PP.composer) return;
   PP.gtao.quality(Q.name,!!Q.ao);
   PP.bloom.quality(Q.name);
+  PP.scene.volume.quality(Q.name);
   G.quality = Q.name;
   PP.film.uniforms.uGrain.value = Q.name === 'low' ? 0.006 : 0.008;
   PP.film.uniforms.uSharp.value = Q.name === 'low' ? 0.065 : Q.name === 'medium' ? 0.14 : 0.18;

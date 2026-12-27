@@ -712,7 +712,7 @@ function fieldLight(W,dt,ind) {
   W.hemi.intensity*=.86;
   W.fill.intensity*=.72;
   W.sun.color.copy(blueKey);
-  W.sun.intensity=1.36*(1-.76*ind);
+  W.sun.intensity=1.28*(1-(WLD.sun.castShadow ? .19 : .76)*ind);
   W.scene.environmentIntensity*=.85;
 }
 
@@ -722,20 +722,21 @@ export function updateViewmodel(dt, p) {
   W.rim.position.copy(baseRim);
   W.sun.position.copy(WLD.sunDir).applyQuaternion(_viewQ.copy(G.camera.quaternion).invert());
   // A slightly broader overhead key on the viewmodel keeps the rail from blooming into the sight.
-  W.sun.position.y += .42;
+  W.sun.position.y += WLD.sun.castShadow ? .194 : .42;
   W.sun.position.normalize().multiplyScalar(5);
   { // the gun lives in its own scene: borrow the world's light level (mine, blizzard, interiors) so it never glows in a dark room
     const ind = IN.cam || 0, sk = clamp(WLD.sun.intensity / 1.9, 0, 1.2), hk = clamp(WLD.hemi.intensity / 0.6, 0.35, 1.3);
     // no sun to borrow (mine, the cage shaft): a dim warm key stands in for the work lamps so the gun still reads as metal, not a cut-out
     const dark = 1 - Math.min(1, sk / 0.35);
     W.hemi.intensity = .69 * Math.max(hk, .74) * lerp(1, .71, ind);
-    W.rim.intensity=1.24+.33*ind+.67*dark;
+    W.rim.intensity=1.28-.49*ind+.67*dark;
     W.rim.color.set(G.north?0x88c4ff:dark>.5?0xffb070:0xc5e3ff);
     W.fill.color.set(G.north?0xc0d8ff:dark>.42?0xffd4a5:0xd9e8ff);
-    W.sun.intensity = Math.max(1.18 * sk * (1 - ind * 0.78), 0.87 * dark);
+    W.sun.intensity = Math.max(1.32 * sk * (1 - ind * (WLD.sun.castShadow ? .153 : .78)), .87 * dark);
     W.sun.color.setRGB(1, lerp(0.88, 0.62, dark), lerp(0.76, 0.38, dark)); // linear: 0xfff1e2 -> lamp amber
     W.scene.environmentIntensity = Math.max(.58,(G.scene.environmentIntensity ?? 1) * lerp(1,.65,ind));
-    W.fill.intensity=.68+(1-Math.min(1,sk))*.21+ind*.04;
+    if(!dark) W.sun.color.lerp(WLD.sun.color,.62);
+    W.fill.intensity=(.569+(1-Math.min(1,sk))*.135)*(1-.395*ind);
   }
   fieldLight(W,dt,IN.cam||0);
   if(G.lvl===1){

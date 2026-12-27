@@ -2,12 +2,15 @@
 // map and frustum. The mine's spot shadow retains Three's stock packing.
 import { THREE } from './core.js';
 
-const sunDepth = new THREE.DepthTexture(1, 1);
-sunDepth.compareFunction = THREE.LessEqualCompare;
-sunDepth.minFilter = sunDepth.magFilter = THREE.LinearFilter;
+function sunReceiver(w,h) {
+  const depth=new THREE.DepthTexture(w,h);
+  depth.compareFunction=THREE.LessEqualCompare;
+  depth.minFilter=depth.magFilter=THREE.LinearFilter;
+  return depth;
+}
 // UniformsUtils shallow-copies real arrays. An array-like sampler keeps this
 // binding shared between all material clones, including pooled vehicles.
-const sunlight={0:sunDepth,length:1};
+const sunlight={0:sunReceiver(1,1),length:1};
 const filter = `
 #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
 uniform highp sampler2DShadow sunDepth[1];
@@ -32,6 +35,52 @@ float sunVisibility(vec2 size, float strength, float bias, vec4 clip) {
 }
 #endif
 `;
+
+// The arms are rendered after the world and use a 50 degree projection.
+// Receiving an existing shadow in *view metres* is independent of either
+// camera's field of view. This binding is shared through material clones,
+// but is live only during the first-person pass.
+// Even an untaken sampler2DShadow branch needs an allocated comparison
+// texture on ANGLE. A null binding can invalidate the entire weapon draw
+// in a mine, during quality changes, or if the sun has no shadow yet.
+const unlit=new THREE.DepthTexture(1,1);
+unlit.compareFunction=THREE.LessEqualCompare;
+unlit.needsUpdate=true;
+const carried={lightSpace:new THREE.Matrix4(),map:unlit,mixK:0,pitch:0};
+const viewmodel=`
+#if NUM_DIR_LIGHTS == 2 && NUM_POINT_LIGHTS == 2 && NUM_DIR_LIGHT_SHADOWS == 0
+  #define CARRIED_LIGHT
+  struct FirstPersonSun {
+    mat4 lightSpace;
+    highp sampler2DShadow map;
+    float mixK;
+    float pitch;
+  };
+  uniform FirstPersonSun carried;
+  float localSun(vec3 eye){
+    if(carried.mixK<.001)return 1.;
+    vec3 p=(carried.lightSpace*vec4(eye,1.)).xyz;
+    if(max(abs(p.x-.5),abs(p.y-.5))>.489||p.z<=0.||p.z>=1.)return 1.;
+    p.z-=.000121;
+    vec2 d=vec2(carried.pitch,0.);
+    float vis=texture(carried.map,p)*2.;
+    vis+=texture(carried.map,p+d.xyy)+texture(carried.map,p-d.xyy);
+    vis+=texture(carried.map,p+d.yxy)+texture(carried.map,p-d.yxy);
+    return mix(1.,vis/6.,carried.mixK);
+  }
+#endif
+`;
+export function illuminateCarried(renderer,world,eye,view,amount=1){
+  const shadow=world.sun.shadow,depth=shadow.map?.depthTexture;
+  if(!hardwarePCF || amount<=0 || !world.sun.visible || !world.sun.castShadow ||
+     !world.sky.visible || !depth?.compareFunction || !renderer.shadowMap.enabled)
+    return renderer.render(view.scene,view.cam);
+  carried.lightSpace.multiplyMatrices(shadow.matrix,eye.matrixWorld);
+  carried.map=depth;carried.mixK=amount;
+  carried.pitch=1.142/shadow.mapSize.x;
+  try{return renderer.render(view.scene,view.cam);}
+  finally{carried.mixK=0;carried.map=unlit;}
+}
 
 let hardwarePCF=false;
 export function configureLights() {
@@ -64,8 +113,20 @@ export function configureLights() {
       'sunVisibility( $1.shadowMapSize, $1.shadowIntensity, $1.shadowBias, vDirectionalShadowCoord[ i ] )');
   }
   chunks.shadowmap_pars_fragment+=filter;
+  chunks.lights_pars_begin+=viewmodel;
+  const sample='getDirectionalLightInfo( directionalLight, directLight );';
+  chunks.lights_fragment_begin=chunks.lights_fragment_begin.replace(sample,sample+`
+    #ifdef CARRIED_LIGHT
+      #if UNROLLED_LOOP_INDEX == 0
+        directLight.color*=localSun(geometryPosition);
+      #endif
+    #endif
+    `);
   for(const {uniforms} of Object.values(THREE.ShaderLib)){
-    if(uniforms.directionalShadowMap)uniforms.sunDepth={value:sunlight};
+    if(uniforms.directionalShadowMap){
+      uniforms.sunDepth={value:sunlight};
+      uniforms.carried={value:carried};
+    }
   }
   hardwarePCF=true;
 }
@@ -78,9 +139,7 @@ export function renderSunScene(renderer,scene,camera,sun){
   const s=sun.shadow,previous=sunlight[0];
   if(!s.map?.depthTexture?.compareFunction) {
     s.map?.dispose();
-    const {x,y}=s.mapSize,depth=new THREE.DepthTexture(x,y);
-    depth.compareFunction=THREE.LessEqualCompare;
-    depth.minFilter=depth.magFilter=THREE.LinearFilter;
+    const {x,y}=s.mapSize,depth=sunReceiver(x,y);
     s.map=new THREE.WebGLRenderTarget(x,y,{format:THREE.RedFormat,depthTexture:depth});
     s.needsUpdate=true;s.camera.updateProjectionMatrix();
   }
@@ -129,7 +188,10 @@ export function placeSun({sun,sunDir},camera){
     if(hardwarePCF && !shadow.map) {
       const {x,y}=shadow.mapSize;
       // The renderer still attaches a colour target. Only the depth is read.
-      shadow.map=new THREE.WebGLRenderTarget(x,y,{format:THREE.RedFormat,depthTexture:sunDepth});
+      // The old target owns its depth image. Keep the shared sampler,
+      // never its disposed image, when changing shadow resolution.
+      sunlight[0]=sunReceiver(x,y);
+      shadow.map=new THREE.WebGLRenderTarget(x,y,{format:THREE.RedFormat,depthTexture:sunlight[0]});
       ortho.updateProjectionMatrix();
     }
     xAxis.set(sunDir.z,0,-sunDir.x).normalize();
