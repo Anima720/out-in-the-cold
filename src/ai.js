@@ -109,6 +109,7 @@ export class Enemy {
         if (!tgt) { this.state = 'cover'; this.t = 0.8; }
         else if (this.t <= 0) {
           if (friendlyInLine(h, mz, tgt)) { this.state = 'cover'; this.t = 0.45; return; }
+          D.movement?.shot(G.t);
           this.t = 0.11; this.burst--; h.recoil = 1; D.pitch.rotation.x += 0.012;
           const near = mz.distanceToSquared(tgt) < 900;
           if (onP && this.seen) shootAtPlayer(mz, { shooter: h, dmg: 13, acc: 0.65, snd: near ? 'dshk' : 'dshk_far', vol: near ? 0.8 : 1.1, flash: 2.2, width: 0.05, tracer: 0.75 });

@@ -198,6 +198,7 @@ function launch(r, vm, key) {
       G.survival?.wing?.traverse?.(loadModel);
       if (G.lvl === 2 || G.lvl === 5 || G.lvl === 40) sledMesh().traverse(loadModel);
       G.coldRoad?.warmPursuit?.(loadModel);
+      if(G.lvl===2||G.lvl===40)scene.getObjectByName('Mounted gun')?.traverse(loadModel);
       if(G.north?.zone==='rail'){
         scene.getObjectByName('north-junction')?.traverse(visit);
         for(const h of G.north.jumpers||[])h.av?.mesh.traverse(visit);

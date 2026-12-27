@@ -345,6 +345,7 @@ function tick(rdt, render, primeGame=false) {
       G.coldRoad.poseGunner();
       G.coldRoad.placeCamera(dt);
     }
+    T.dshk?.movement?.animate(G.t);
     updateHumans(dt);
     if(!finished&&!G.north&&!G.coldRoad?.riding)updatePickups();
     updateSignal(dt,P,WP,WDEF,!G.north && !G.survival && !G.coldRoad && !(G.lvl===5 && D.p5?.ph==='finale'));
@@ -358,6 +359,7 @@ function tick(rdt, render, primeGame=false) {
     updateTitle(rdt); endFrame(); return;
   }
   updateHUD(rdt);
+  T.dshk?.movement?.visibility(G.camera);
   updateListener(G.camera);
   // The report has a static camera and no actors. Keep one clean frame
   // under the DOM and redraw it only when the drawing buffer changes.

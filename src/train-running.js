@@ -122,25 +122,9 @@ export function brakeWheel(b,z,y){
   b.cyl(-1.2,y+1.15,z-.07,.104,.1,.152,'dark',0x3e413e,H,0,0,9);
 }
 
-// Close-up ammunition links share the existing gun metal material. Thin
+// The ammunition links move separately from these fixed feed guides. Thin
 // raised edges catch the sky without moving the sight, muzzle or grips.
 export function gunFeed(b){
-  const shape=[[.0008,-.068],[.007,-.041],[.007,-.029],[.008,-.019],[.008,.051],[.005,.057],[0,.057]];
-  const round=new T.LatheGeometry(shape.map(p=>new T.Vector2(...p)),7);
-  const p=round.attributes.position,c=new T.BufferAttribute(new Float32Array(3*p.count),3);
-  for(let i=0;i<p.count;i++){
-    const brass=p.getY(i)>-.032;
-    c.setXYZ(i,brass?8.4:5.3,brass?4.86:1.74,brass?1.54:.8);
-  }
-  round.setAttribute('color',c);
-  for(let i=0;i<6;i++){
-    const t=i/5,x=-.182+t*.094,y=.093+sin(t*Math.PI)*.026;
-    b.add(round,'gunW','keep',mat4(x,y,.059,H));
-    for(const z of [.059,.088]){
-      b.cyl(x,y,z,.01,.01,.012,'gun',0,H,0,0,7);
-      if(i<5)block(b,x+.009,y-.004,z,.018,.005,.011,'dark',0x363535);
-    }
-  }
   for(const z of [.019,.11])block(b,-.149,.09,z,.061,.012,.008,'dark',0x181a1b);
   for(const x of [-.062,.062]){
     block(b,x,.057,.433,.018,.023,.016,'gunW');

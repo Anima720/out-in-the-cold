@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {heavyReceiver} from '../src/pintle.js';
 import {Builder} from '../src/geom.js';
 import {carbine} from '../src/carbine.js';
 import {kalashnikov} from '../src/model-ak.js';
@@ -40,5 +41,6 @@ export function weaponSamples(){
   for(const [key,{g}] of Object.entries({reddot:microSight(VM,ret(),.066),holo:windowSight(VM,ret(),.07),x2:prismSight(VM,ret(),ret(),.15)})){
     groups[key]=g;
   }
+  heavyReceiver(add('mounted'),VM);
   return groups;
 }

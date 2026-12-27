@@ -3,13 +3,16 @@ import { attachRadio } from './signals.js';
 import { G, THREE, clamp } from './core.js';
 import { Builder, mat4 } from './geom.js';
 import { block } from './industry.js';
-import { AXLE, RADIUS, gondolaRib, tailBeam, brakeWheel, fanDeck, gunFeed, gunPosition, hanger, walkwayJoint, wheelBox, wheelRim } from './train-running.js';
+import { AXLE, RADIUS, gondolaRib, tailBeam, brakeWheel, fanDeck, gunPosition, hanger, walkwayJoint, wheelBox, wheelRim } from './train-running.js';
 import { pane, doorFrame, cabFinish, instrumentCluster } from './train-cab.js';
 import { plate, trainPrint } from './train-print.js';
 import { barricade, cargoCover, timberDeck } from './train-freight.js';
 import { M } from './mats.js';
 import { loadedOre, straps, carDetails } from './rolling.js';
 import { addBox, groundY, gorge } from './physics.js';
+import { heavyReceiver } from './pintle.js';
+import { mountedFinishes,mechanism } from './pintle-action.js';
+import { shadeWeapon } from './weapon-shade.js';
 import { J } from './humans.js';
 import { hand, gloveMats } from './hands.js';
 
@@ -390,61 +393,14 @@ function buildGunCar(b, c) {
 // DShK heavy MG on a pivot (yaw group -> pitch group -> gun). Pitch space: pivot at the origin, muzzle toward -Z,
 // spade grips at z 0.48, the gunner's eye at (0, 0.2, 0.92).
 export function buildDShK() {
-  const m = mats();
+  const m = mountedFinishes(mats());
   const yaw = new THREE.Group(); yaw.position.copy(GUN_PIVOT);
   const pitch = new THREE.Group(); yaw.add(pitch);
-  const b = new Builder();
-  const k = 0x26292a, olive = 0x4a5236, H = Math.PI / 2;
-  // cradle and mount
-  b.cyl(0, -0.45, 0, 0.07, 0.07, 0.5, 'dark', k, 0, 0, 0, 10);
-  b.boxC(0, -0.15, 0.05, 0.36, 0.08, 0.36, 'dark', k, 0, 0, 0, 0.012);
-  for (const sx of [-0.1, 0.1]) b.boxC(sx, -0.1, 0.06, 0.03, 0.1, 0.3, 'gun', 0, 0, 0, 0, 0.006);       // cradle cheeks
-  b.cyl(0, -0.085, 0.05, 0.022, 0.022, 0.24, 'gun', 0, 0, 0, H, 10);                                     // trunnion pin
-  // receiver: body, hinged top cover, back plate, cocking handle
-  b.boxC(0, 0.0, 0.1, 0.16, 0.2, 0.6, 'gun', 0, 0, 0, 0, 0.008);
-  b.boxC(0, 0.112, 0.07, 0.152, 0.026, 0.46, 'gun', 0, 0, 0, 0, 0.006);
-  for (let i = 0; i < 4; i++) b.boxC(0, 0.127, -0.08 + i * 0.1, 0.12, 0.006, 0.012, 'gun', 0, 0, 0, 0, 0.002); // cover stiffeners
-  b.cyl(0, 0.104, -0.16, 0.014, 0.014, 0.17, 'gun', 0, 0, 0, H, 10);                                    // cover hinge
-  b.boxC(0, 0.142, -0.1, 0.05, 0.03, 0.05, 'gun', 0, 0, 0, 0, 0.004);                                   // rear leaf sight
-  b.boxC(0, -0.03, 0.41, 0.15, 0.17, 0.04, 'gun', 0, 0, 0, 0, 0.012);                                    // back plate
-  b.boxC(0.087, -0.03, 0.02, 0.016, 0.03, 0.2, 'gun', 0, 0, 0, 0, 0.004);                                // charging slide
-  b.cyl(0.11, -0.03, 0.12, 0.016, 0.016, 0.05, 'poly', 0, 0, 0, H, 10);                                  // its knob
-  for (let i = 0; i < 5; i++) b.cyl(-0.081, 0.02, -0.12 + i * 0.07, 0.006, 0.006, 0.004, 'gun', 0, 0, 0, H, 8); // rivets
-  // barrel: radiator fins on the rear half, carrying handle, gas cylinder underneath, slotted muzzle brake
-  b.cyl(0, 0.0, -0.62, 0.032, 0.032, 1.0, 'gunW', 0, H, 0, 0, 12);
-  for (let i = 0; i < 14; i++) b.cyl(0, 0.0, -0.24 - i * 0.04, 0.054, 0.054, 0.012, 'gunW', 0, H, 0, 0, 14);
-  b.cyl(0, 0.0, -0.215, 0.046, 0.046, 0.04, 'gun', 0, H, 0, 0, 14);                                    // barrel nut
-  for (const z of [-0.5, -0.66]) b.boxC(0, 0.07, z, 0.018, 0.08, 0.018, 'gun', 0, 0, 0, 0, 0.004);     // handle posts
-  b.cyl(0, 0.11, -0.58, 0.014, 0.014, 0.22, 'poly', 0, H, 0, 0, 10);                                   // handle grip
-  b.cyl(0, -0.068, -0.52, 0.021, 0.021, 0.66, 'gun', 0, H, 0, 0, 10);                                  // gas cylinder
-  b.boxC(0, -0.036, -0.86, 0.045, 0.075, 0.05, 'gun', 0, 0, 0, 0, 0.006);                               // gas block
-  b.cyl(0, 0.0, -1.165, 0.05, 0.05, 0.13, 'gun', 0, H, 0, 0, 14);                                      // muzzle brake
-  for (const sx of [-1, 1]) for (const z of [-1.135, -1.18]) b.boxC(sx * 0.044, 0, z, 0.016, 0.05, 0.022, 'dark', 0x0b0c0c);
-  b.boxC(0, 0.07, -1.02, 0.03, 0.05, 0.03, 'gun', 0, 0, 0, 0, 0.004);                                   // front sight base
-  b.boxC(0, 0.11, -1.02, 0.008, 0.05, 0.008, 'dark', k);                                                // front post
-  // anti-aircraft ring sight with its web
-  b.add(new THREE.TorusGeometry(0.075, 0.005, 6, 28), 'gun', 0, mat4(0, 0.17, -0.12));
-  b.add(new THREE.TorusGeometry(0.038, 0.003, 6, 22), 'gun', 0, mat4(0, 0.17, -0.12));
-  b.boxC(0, 0.17, -0.12, 0.15, 0.003, 0.003, 'gun'); b.boxC(0, 0.17, -0.118, 0.003, 0.15, 0.003, 'gun');
-  b.boxC(0, 0.12, -0.12, 0.012, 0.05, 0.012, 'gun', 0, 0, 0, 0, 0.003);
-  // spade grips and the butterfly trigger the thumbs press
-  for (const sx of [-0.09, 0.09]) {
-    b.cyl(sx, -0.02, 0.48, 0.017, 0.019, 0.16, 'poly', 0, -0.2, 0, 0, 12);
-    b.boxC(sx, -0.11, 0.462, 0.04, 0.02, 0.05, 'gun', 0, -0.2, 0, 0, 0.004);
-    b.boxC(sx, 0.07, 0.5, 0.04, 0.02, 0.05, 'gun', 0, -0.2, 0, 0, 0.004);
-  }
-  b.boxC(0, -0.02, 0.43, 0.2, 0.03, 0.03, 'gun', 0, 0, 0, 0, 0.006);
-  b.boxC(0, 0.05, 0.463, 0.085, 0.032, 0.012, 'gun', 0, -0.2, 0, 0, 0.004);                                 // butterfly
-  // ammunition can on the left; the belt rises into the feed with brass showing
-  b.boxC(-0.2, -0.04, 0.06, 0.16, 0.22, 0.32, 'paint', olive, 0, 0, 0, 0.01);
-  b.boxC(-0.2, 0.077, 0.06, 0.168, 0.016, 0.33, 'paint', 0x434b31, 0, 0, 0, 0.005);
-  b.boxC(-0.283, 0.03, 0.06, 0.01, 0.04, 0.07, 'dark', 0x2c2f25);                                       // latch
-  gunFeed(b);
-  b.build(m, pitch);
+  const {spade,action,detail}=heavyReceiver(pitch,m);
+  shadeWeapon(pitch,'mounted');
   // the player's hands (shown when mounted): both fists on the spade grips, thumbs on the butterfly trigger
   const gm = { ...m, ...gloveMats() }, gb = new Builder();
   // the fingers close onto the spade grip assembly only (the receiver's back plate is out of their reach)
-  const spade = b.prims.filter((q) => { const c = q.box ? q.box[0] : q.cyl[0]; return Math.abs(Math.abs(c[0]) - 0.09) < 0.03 && c[2] > 0.44; });
   const curl = [[1.5, 1.6, 0.8], [1.5, 1.6, 0.8], [1.5, 1.6, 0.8], [1.5, 1.6, 0.8]];
   for (const sx of [1, -1]) {
     hand(gb, { grip: spade, tag: sx > 0 ? 'dshkR' : 'dshkL',
@@ -454,7 +410,9 @@ export function buildDShK() {
   }
   const gloves = new THREE.Group(); gb.build(gm, gloves, { cast: false }); gloves.visible = false; pitch.add(gloves);
   const root = new THREE.Group(); root.add(yaw); G.scene.add(root); // identity unless the gun car is falling (then root rides the car's transform)
-  T.dshk = { root, glue: null, unglue() { this.glue = null; root.matrixAutoUpdate = true; root.matrix.identity(); root.position.set(0, 0, 0); root.quaternion.identity(); root.scale.set(1, 1, 1); root.matrixWorldNeedsUpdate = true; }, yaw, pitch, gloves, muzzleLocal: new THREE.Vector3(0, 0, -1.25), eyeLocal: new THREE.Vector3(0, 0.175, 0.92) };
+  root.name='Mounted gun';
+  const movement=mechanism(m,root,yaw,pitch,action,detail,gloves);
+  T.dshk = { root, movement, glue: null, unglue() { movement.reset();this.glue = null; root.matrixAutoUpdate = true; root.matrix.identity(); root.position.set(0, 0, 0); root.quaternion.identity(); root.scale.set(1, 1, 1); root.matrixWorldNeedsUpdate = true; }, yaw, pitch, gloves, muzzleLocal: new THREE.Vector3(0, 0, -1.25), eyeLocal: new THREE.Vector3(0, 0.175, 0.92) };
   return T.dshk;
 }
 

@@ -45,6 +45,24 @@ with game(960, 540, params="q=medium&adaptive=0&profile=1") as (page, run):
     assert run("__G.coldRoad.ride.broken===1")
     print("PASS projected sight clearance, mounted DShK and immediate marker removal")
 
+    # The visible feeds on both mounts share a fixed pool, and recoil
+    # never displaces the resolved sights or grips.
+    run("""window.mech=__T.dshk.movement;
+        window.linkRest=mech.rounds.instanceMatrix.array.slice();
+        window.pivotRest=__T.dshk.eyeLocal.clone();
+        window.linked=__G.renderer.info.programs.length;
+        __input.lmb=true;__sim(.254,.01);""")
+    frame(page)
+    assert run("""mech.rounds.visible&&mech.rounds.count===9&&
+        mech.rounds.instanceMatrix.array.some((n,j)=>Math.abs(n-linkRest[j])>.0001)&&
+        mech.shells.visible&&mech.links.visible&&mech.shells.count>=2&&
+        mech.action.position.z>0&&pivotRest.equals(__T.dshk.eyeLocal)&&
+        __G.renderer.info.programs.length===linked""")
+    run("__input.lmb=false;__sim(.95)")
+    assert run("""!mech.links.visible&&!mech.shells.visible&&
+        mech.links.count===0&&mech.shells.count===0&&mech.action.position.z===0&&
+        mech.rounds.instanceMatrix.array.every((n,j)=>n===linkRest[j])""")
+    print("PASS cyclic feed, short recoil, ejected brass, cleared pool, no late compilation")
     page.set_viewport_size({"width": 620, "height": 360})
     run("__begin(41);__sim(.75)")
     frame(page)

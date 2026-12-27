@@ -602,6 +602,7 @@ export function fireDShK(player) {
   const res = hitResult(hit, _d, 110, 16, true);
   if(res && G.hud)G.hud.hitmarker(res===2,hit.part);
   if(res&&hit.ent?.faction&&!hit.ent.inTransport)play(hitMaterial(hit),{pos:hit.point,ref:16,roll:.42,vol:.84,delay:Math.min(.11,hit.t/750),prio:true});
+  Dk.movement?.shot(G.t);
   Dk.pitch.localToWorld(_mz.copy(Dk.muzzleLocal));
   const end = hit ? hit.point : _o.copy(cam.position).addScaledVector(_d, 600);
   if (W.shotN % 2 === 0) G.fx.tracer(_mz, end, { start: 1, width: 0.045, speed: 520, len: 5 });
