@@ -212,7 +212,7 @@ function hitPatch(earth,p,o,dir,max){
 // Retain the existing station snow, tracks and reflected light. The cut
 // gets a compressed floor, scored walls and scattered soil under the ice
 // crust. World-space marks stay fixed when the view moves or a pit is added.
-function cutSnow(base){
+export function cutSnow(base){
   const mat=base.clone();
   mat.vertexColors=true;
   mat.customProgramCacheKey=()=>base.customProgramCacheKey()+'|foxhole';

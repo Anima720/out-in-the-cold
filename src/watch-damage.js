@@ -2,7 +2,7 @@
 // survives a restart. Its craters, splinters and missing cover do not.
 import { G, THREE as T, V3, clamp, mulberry32 } from './core.js';
 import { S, ground5 } from './station.js';
-import { snowCellCount, stampSnow } from './relief-earth.js';
+import { cutSnow, snowCellCount, stampSnow } from './relief-earth.js';
 import { invalidateYard } from './relief-cover.js';
 import { rayBoxes } from './physics.js';
 import { M } from './mats.js';
@@ -123,7 +123,15 @@ function splinters(random){
 
 export function battlefieldDamage(s){
   const random=mulberry32(4281),marks=[],broken=[],panes=[];
-  let debris,disposed=false;
+  let debris,preview,disposed=false;
+  // Link the first crater shader with the rest of the station. Only
+  // borrow the terrain geometry for compilation. Never draw this mesh.
+  function traverse(visit){
+    if(disposed||!S.ground)return;
+    preview??=new T.Mesh(S.ground.geometry,cutSnow(S.ground.material));
+    preview.receiveShadow=true;
+    visit(preview);
+  }
   function shatter(p,size){
     // Test the path through the window recess. The wall and a parked
     // vehicle can shield the glass, but a chain-link fence cannot.
@@ -199,7 +207,7 @@ export function battlefieldDamage(s){
   }
   function dispose(){
     if(disposed)return;
-    disposed=true;debris?.dispose();
+    disposed=true;debris?.dispose();preview?.material.dispose();preview=null;
     if(s.earth?.craters===marks)stampSnow(s,S.ground,[]);
     for(const p of panes){p.mesh.visible=true;p.box.enabled=true;}
     for(const {stack,index,removed} of broken.reverse()){
@@ -212,5 +220,5 @@ export function battlefieldDamage(s){
     if(broken.length)invalidateYard(s);
     broken.length=panes.length=marks.length=0;
   }
-  return {impact,update,dispose};
+  return {impact,update,dispose,traverse};
 }
