@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Glow } from './glow.js';
+import { scopeGLSL,setLongGlass } from './long-glass.js';
 import { worldFocus } from './focus.js';
 import { exposeProbe } from './scene-probe.js';
 import { setGear } from './optic-contact.js';
@@ -176,17 +177,19 @@ class ViewmodelPass extends Pass {
 }
 
 const FILM = {
-  uniforms: { tDiffuse: { value: null }, uThermal: { value: 0 }, uLow: { value: 0 }, uSlow: { value: 0 }, uGrain: { value: 0.018 }, uPixel: {value:new THREE.Vector2()}, uSharp:{value:0} },
+  uniforms: { ocular:{value:new THREE.Vector4()}, glints:{value:new THREE.Vector4()},
+    tDiffuse: { value: null }, uThermal: { value: 0 }, uLow: { value: 0 }, uSlow: { value: 0 }, uGrain: { value: 0.018 }, uPixel: {value:new THREE.Vector2()}, uSharp:{value:0} },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uLow, uSlow, uGrain, uSharp, uThermal; uniform vec2 uPixel; varying vec2 vUv;
     float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    ${scopeGLSL}
     float lum(vec3 rgb) { return dot(rgb,vec3(.23,.67,.10)); }
     // Resolve the weapon too: its separate camera is drawn after scene MSAA.
     // Reuse the sharpening taps to steer a short filter along high-contrast edges.
-    vec3 resolveEdge(vec3 mid) {
+    vec3 resolveEdge(vec3 mid,vec2 imageUv) {
       vec2 dx=vec2(uPixel.x,0.),dy=vec2(0.,uPixel.y);
-      vec3 n=texture2D(tDiffuse,vUv+dy).rgb,s=texture2D(tDiffuse,vUv-dy).rgb;
-      vec3 e=texture2D(tDiffuse,vUv+dx).rgb,w=texture2D(tDiffuse,vUv-dx).rgb;
+      vec3 n=texture2D(tDiffuse,imageUv+dy).rgb,s=texture2D(tDiffuse,imageUv-dy).rgb;
+      vec3 e=texture2D(tDiffuse,imageUv+dx).rgb,w=texture2D(tDiffuse,imageUv-dx).rgb;
       vec3 avg=(n+s+e+w)*.25;
       float N=lum(n),S=lum(s),E=lum(e),W=lum(w),M=lum(mid);
       float hi=max(M,max(max(N,S),max(E,W))),lo=min(M,min(min(N,S),min(E,W)));
@@ -198,7 +201,7 @@ const FILM = {
       vec2 dir=vec2(S-N,E-W);
       float extent=max(abs(dir.x),abs(dir.y));
       vec2 offset=dir*uPixel*(1.16/max(extent,.002));
-      vec3 side=.5*(texture2D(tDiffuse,vUv+offset).rgb+texture2D(tDiffuse,vUv-offset).rgb);
+      vec3 side=.5*(texture2D(tDiffuse,imageUv+offset).rgb+texture2D(tDiffuse,imageUv-offset).rgb);
       // Subpixel specular glints have no stable tangent. Retain their energy locally.
       float thin=1.-smoothstep(.04,.62,extent/contrast);
       float sub=smoothstep(.09,.72,abs(lum(avg)-M)/contrast);
@@ -211,7 +214,18 @@ const FILM = {
     }
     void main(){
       vec2 c = vUv - .5; float r2 = dot(c, c);
-      vec3 col=resolveEdge(texture2D(tDiffuse,vUv).rgb);
+      vec2 imageUv=vUv;
+      #ifdef LONG_GLASS
+        vec2 p=c*vec2(uPixel.y/uPixel.x,1.)/.37;
+        p=mat2(ocular.z,ocular.w,-ocular.w,ocular.z)*p;
+        float window=apertureStop(p);
+        vec3 tube=eyecup(p,window);
+        if(window>1.008){gl_FragColor=vec4(tube,1.);return;}
+        // Leave the entrance pupil's central rays unchanged. A restrained
+        // pincushion only at the edge gives depth to the objective.
+        imageUv-=c*.017*smoothstep(.49,1.,dot(p,p));
+      #endif
+      vec3 col=resolveEdge(texture2D(tDiffuse,imageUv).rgb,imageUv);
       if(uSlow>0.){
         vec2 o=c*r2*.0017*uSlow;
         col.rb=mix(col.rb,vec2(texture2D(tDiffuse,vUv+o).r,texture2D(tDiffuse,vUv-o).b),.45);
@@ -235,6 +249,9 @@ const FILM = {
       // Anchor the grain to the display. It no longer changes seed every
       // frame or when the internal scene resolution changes.
       col += (h(gl_FragCoord.xy) - .5) * uGrain * (1.0 - l * .6);
+      #ifdef LONG_GLASS
+        col=throughGlass(col,p,window,imageUv,tube);
+      #endif
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
@@ -267,6 +284,12 @@ export function initPost(renderer, Q, getVM) {
   PP.film = new ShaderPass(FILM); composer.addPass(PP.film);
   // Exactly two swaps at every preset keep the two depth sources separate.
   PP.film.needsSwap=false;
+  // A distinct program, pre-linked before takeoff. Every frame still
+  // ends in one film pass and the two variants share the exposure state.
+  PP.longGlass=PP.film.material.clone();
+  PP.longGlass.name='Long glass / ocular';
+  PP.longGlass.defines.LONG_GLASS=1;
+  PP.longGlass.uniforms=PP.film.uniforms;
   PP.composer = composer;
   applyPost(Q);
   return PP;
@@ -307,11 +330,17 @@ export function resizePost(scale) {
   if (PP.scene.width!==w || PP.scene.height!==h || rt.width!==c.width || rt.height!==c.height) PP.composer.setSize(w,h);
 }
 
-export function renderPost(dt, low, slow) {
+export function renderPost(dt, low, slow, glass=null) {
   const u = PP.film.uniforms;
   u.uPixel.value.set(1/PP.scene.width, 1/PP.scene.height);
   u.uLow.value = low; u.uSlow.value = slow;
   u.uThermal.value=thermalActive()?1:0;
   PP.output.uniforms.toneMappingExposure.value=G.renderer.toneMappingExposure;
-  PP.composer.render(dt);
+  if(!glass){PP.composer.render(dt);return;}
+  setLongGlass(u,glass,W);
+  const plain=PP.film.material;
+  try{
+    PP.film.material=PP.longGlass;
+    PP.composer.render(dt);
+  }finally{PP.film.material=plain;}
 }

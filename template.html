@@ -129,13 +129,11 @@ html,body { margin:0; height:100%; background:var(--ink); overflow:hidden; color
 #ui:not(.hud-on) .upl, #ui:not(.hud-on) .lockbox, #ui:not(.hud-on) .hold { display:none; }
 
 /* ---- v5 UI pass ---- */
-.scope { inset:0; display:none; background:radial-gradient(circle at 50% 50%, transparent 0, transparent 37vh, #000 37.3vh); }
+.scope { inset:0; display:none; overflow:hidden; pointer-events:none; }
 .scope.on { display:block; }
 .scope-ret { position:absolute; inset:0; transform-origin:50% 50%; }
-.scope i { position:absolute; background:#000; }
-.scope i:nth-child(1) { left:50%; top:13vh; bottom:13vh; width:2px; margin-left:-1px; }
-.scope i:nth-child(2) { top:50%; left:calc(50% - 37vh); right:calc(50% - 37vh); height:2px; margin-top:-1px; }
-.scope b { position:absolute; left:50%; top:50%; width:0; height:0; border:7px solid transparent; border-bottom:12px solid #000; transform:translate(-50%, -2px); }
+.scope-ret svg { position:absolute; left:50%; top:50%; width:74vh; height:74vh; transform:translate(-50%,-50%); }
+.scope.night .scope-ret svg { filter:drop-shadow(0 0 1px #d9ecf7a1); }
 .ftag { left:0; top:0; font-size:13px; letter-spacing:.14em; color:#8fd18a; text-shadow:var(--sh); opacity:0; transition:opacity .15s; white-space:nowrap; }
 #ui:not(.hud-on) .ftag { display:none; }
 .obj { top:22px; left:26px; max-width:34vw; padding:10px 18px 12px 14px; background:linear-gradient(90deg, rgba(6,8,10,.55), rgba(6,8,10,0)); }

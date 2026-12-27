@@ -249,7 +249,7 @@ function launch(r, vm, key) {
       for(const m of quad.material)material(m);
       r.compile(screen,G.camera);
       r.setRenderTarget(null);
-      quad.material = PP.film.material;
+      quad.material = PP.longGlass?[PP.film.material,PP.longGlass]:PP.film.material;
       r.compile(screen,G.camera);
     }
     for (const p of r.info.programs || []) if(!reflected.has(p)){

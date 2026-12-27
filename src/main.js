@@ -385,7 +385,7 @@ function tick(rdt, render, primeGame=false) {
   // under the DOM and redraw it only when the drawing buffer changes.
   const report=G.survival&&(G.state==='end'||G.state==='fail')?G.survival:null;
   if (render && !report?.presented && !G.stillFrame && !needsStage()) {
-    if (PP.composer) renderPost(rdt, G.state === 'play' ? clamp(1 - P.health / 60, 0, 1) : 0, G.state === 'play' ? clamp((1 - G.timeScale) * 1.3, 0, 1) : 0);
+    if (PP.composer) renderPost(rdt, G.state === 'play' ? clamp(1 - P.health / 60, 0, 1) : 0, G.state === 'play' ? clamp((1 - G.timeScale) * 1.3, 0, 1) : 0, WP.scoped ? WP : null);
     else {
       const r = G.renderer;
       r.clear(); r.render(G.scene, G.camera);

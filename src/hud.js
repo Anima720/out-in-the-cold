@@ -1,3 +1,4 @@
+import { etchedSight } from './long-glass.js';
 import { prefs } from './preferences.js';
 import { RACK,drawRackPin } from './rack-guide.js';
 import { watchContacts } from './watch-radar.js';
@@ -73,7 +74,7 @@ export function initHUD() {
   HUD.credits = $('div', 'credits', ui);
   HUD.toastEl = $('div', 'toast', ui);
   HUD.ftag = $('div', 'ftag', ui);
-  HUD.scope = $('div', 'scope', ui, '<div class="scope-ret"><i></i><i></i><b></b></div>'); HUD.scopeRet = HUD.scope.firstChild;
+  HUD.scope = $('div', 'scope', ui, etchedSight()); HUD.scopeRet = HUD.scope.firstChild;
   HUD.threat = $('div', 'threat', ui, '<b></b><i></i><span></span>'); HUD.thS = HUD.threat.querySelector('span'); HUD.thA = HUD.threat.querySelector('b');
   initMinimap(ui);
   // Read widths after layout. Synchronous clientWidth reads after mutating
@@ -240,7 +241,11 @@ export function updateHUD(dt) {
     if (HUD._bk !== k) { HUD._bk = k; const n = Math.min(mag, 40); HUD.amBar.innerHTML = mag ? '<i></i>'.repeat(Math.min(WP.ammo, n)) .replace(/<i><\/i>/g, '<i></i>') + '<i class="e"></i>'.repeat(Math.max(0, n - WP.ammo)) : ''; } }
   WP.scoped = G.state === 'play' && !P.mounted && WP.cur === 'svd' && WP.adsT > 0.85 && !WP.sw;
   HUD.scope.classList.toggle('on', WP.scoped); HUD.cross.style.opacity = WP.scoped ? '0' : '';
-  if (WP.scoped) HUD.scopeRet.style.transform = `rotate(${-(WP.root?.rotation.z || 0)}rad)`;
+  if(WP.scoped){
+    HUD.scopeRet.style.transform=`rotate(${-(WP.root?.rotation.z||0)}rad)`;
+    HUD.scopeRet.style.opacity=String(clamp((WP.adsT-.855)*11,0,1));
+    HUD.scope.classList.toggle('night',G.lvl===1||(G.survival?.night||G.north?.night||0)>.34);
+  }
   // friendly name tag when looking at a teammate
   { let best = null, ba = 0.09;
     if (G.state === 'play' && G.mates) { G.camera.getWorldDirection(_v2);
