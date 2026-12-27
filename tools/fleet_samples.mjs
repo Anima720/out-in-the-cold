@@ -1,5 +1,8 @@
 // Build the same cached vehicle meshes as the game. Only the canvas
 // rasterizer is stubbed. Visibility uses positions, normals and indices.
+import { aircraftKit } from '../src/wing-kit.js';
+import { buildJet,buildGunship } from '../src/wing-aircraft.js';
+import { THREE as T } from '../src/core.js';
 import { readFileSync } from 'node:fs';
 import { initAvatars } from '../src/avatars.js';
 import { carrier } from '../src/carrier.js';
@@ -21,6 +24,15 @@ export function fleetSamples(){
   initAvatars();
   const btr=carrier();
   runWheels(btr,0,0);
-  return {btr:btr.group,truck:roadRig('truck').group,mine:roadRig('mine').group,
+  const kit=aircraftKit(),wing={};
+  for(const aircraft of [buildJet(kit),buildJet(kit,{gear:true}),buildGunship(kit)]){
+    for(const mesh of aircraft.root.children){
+      const id=mesh.userData.airframe;
+      if(!id)continue;
+      wing[id]??=new T.Group();
+      wing[id].add(mesh.clone(false));
+    }
+  }
+  return {...wing,btr:btr.group,truck:roadRig('truck').group,mine:roadRig('mine').group,
     suv:roadRig('suv').group,hind:buildHindHeli(),transport:buildTransportHeli(),rescue:buildRescueHeli().g};
 }

@@ -1,5 +1,6 @@
 // Original naval air group. Metres, +X starboard, +Y up, -Z flight.
 import { THREE as T, clamp, smooth } from './core.js';
+import { belly,finishHull,gunshipTrim } from './flight-plates.js';
 import { shaft } from './light-shaft.js';
 import { launchPilot, launchGear, dorsalPanels } from './wing-flightline.js';
 import { Skin, mount, TAU, LR, X, Y, Z, add, mid, times, ink, seal, rim, nickel } from './airframe-kit.js';
@@ -272,16 +273,16 @@ export function buildJet(kit,{gear=false,staticModel=false}={}){
     [6.666,.129,.756,.294],[7.261,.117,.071,.076]],
     [rim,rim,0x7b8d97,paint,paint,paint,paint,paint,paint,paint,paint,paint,paint],
     [rim,rim,0x788891,silver,silver,silver,silver,silver,silver,silver,silver,silver,silver],20);
-  fighterCockpit(b,gear);
-  const look=gear?launchPilot(kit,root,b):null;
-  if(gear)dorsalPanels(b);
+  fighterCockpit(b,true);
+  const look=launchPilot(kit,root,b);
+  dorsalPanels(b);
   b.tube([0,-.011,-9.365],[0,-.011,-9.772],.023,nickel,'metal',6,.006);
   b.tube([0,-.61,3.743],[0,-.294,6.788],.056,ink);
   b.tube([-.157,-.264,6.811],[.157,-.264,6.811],.067,seal);
   b.box([0,-.911,.312],[.163,.184,2.03],rim);
   for(const s of LR){
     fighterWings(b,s);nozzle(b,s);
-    if(gear)panelWork(b,s);
+    panelWork(b,s);belly(b,s,gear);
     b.ball([s*6.944,.19,2.508],.064,s<0?0xff2520:0x37ffa3,'lit');
     if(!gear){
       kit.halo(root,[s*6.995,-.074,2.508],s<0?0xff2516:0x47ffad,1.631);
@@ -291,7 +292,7 @@ export function buildJet(kit,{gear=false,staticModel=false}={}){
     b.tube([s*.715,-.037,-5.214],[s*.747,-.086,-5.042],.042,stripe);
     b.tube([s*.594,.452,-6.161],[s*.842,.489,-6.459],.027,rim);
   }
-  kit.finish(b,root,true);
+  finishHull(b,root,kit,gear?'launch':'strike');
   // Rigid parts and their buffers can fly again in the closing formation.
   // Keep the exhaust, rotating beacon and weapons off this attachment list.
   const skin=gear?null:root.children.slice();
@@ -324,7 +325,7 @@ export function buildJet(kit,{gear=false,staticModel=false}={}){
 
 export function buildWingman(kit,leader,number){
   const root=new T.Group();root.name=number+' • ridge wingman';
-  for(const part of leader.skin)root.add(part.clone(false));
+  for(const part of leader.skin)root.add(part.clone(true));
   const plume=jetPlume(kit,root,false),beacon=kit.halo(root,[0,.944,.51],0xff3718,1.54);
   return {root,animate(t,power){
     plume(t,power);
@@ -396,6 +397,7 @@ export function buildGunship(kit){
   b.tube([0,2.036,.38],[0,2.409,.38],.098,seal,'metal');
   b.ball([0,2.448,.38],[.518,.265,.511],blue);
   for(const s of LR){
+    gunshipTrim(b,s);
     const x=1.013*s;
     b.lathe([x,.658,0],Z,[[-.761,.005],[-.76,.341],[-.482,.449],[1.353,.493],
       [1.468,.399],[1.985,.319],[2.015,.268],[1.874,.006]],[ink,rim,fuselage,rim,seal,nickel,ink],'coat',10);
@@ -428,7 +430,7 @@ export function buildGunship(kit){
   b.ball([0,-.48,-4.709],[.39,.382,.479],seal);
   b.ball([0,-.411,-5.084],[.188,.202,.134],0x1d4d60,'metal');
   b.ball([0,-.945,-3.925],.313,ink);
-  kit.finish(b,root,true);
+  finishHull(b,root,kit,'escort');
   const turret=mount(root,'tracking cannon',[0,-1.113,-3.93]),gun=new Skin();
   gun.box([0,0,-.276],[.393,.262,.647],rim);
   gun.tube([0,0,-.38],[0,0,-1.289],.068,seal,'metal');

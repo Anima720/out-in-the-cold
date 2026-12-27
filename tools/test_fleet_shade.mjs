@@ -11,6 +11,9 @@ import { snowfall } from './mesh_visibility.mjs';
 
 const models=fleetSamples();
 let vertices=0;
+const expected=['btr','truck','mine','suv','hind','transport','rescue','strike','escort','launch'].sort();
+assert.deepEqual(Object.keys(models).sort(),expected);
+assert.deepEqual(Object.keys(fleetVisibility).sort(),expected);
 for(const [id,g] of Object.entries(models)){
   const packet=fleetVisibility[id];
   assert.ok(packet,id);
@@ -42,7 +45,6 @@ for(const [id,g] of Object.entries(models)){
   shadeFleet(g,id);
   for(const [m,c] of seen)assert.deepEqual(m.geometry.attributes.color.array,c);
 }
-assert.equal(Object.keys(models).length,7);
 
 // Steering must not change the Euler order of later panel construction.
 // A distinct paint colour forces an uncached tread of the same dimensions.
@@ -63,4 +65,4 @@ const ground=new T.PlaneGeometry(3,3,2,2).rotateX(-Math.PI/2);
 const roof=new T.BoxGeometry(1.5,.09,1.5).translate(0,1,0);
 const mask=snowfall(ground,[roof]);
 assert.equal(mask[4],0);assert.equal(mask[0],255);
-console.log('PASS seven assemblies',vertices,'vertices, moving tyres, shared LOD colour, independent suspension, cabin cover');
+console.log('PASS',Object.keys(models).length,'assemblies',vertices,'vertices, moving tyres, shared LOD colour, independent suspension, cabin cover');

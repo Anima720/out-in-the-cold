@@ -1,5 +1,4 @@
-// Close-up detail carried by the launch aircraft only. A conventional
-// strike sortie retains its lightweight pilot and clean belly.
+// Shared cockpit and upper panels. Only the launch aircraft deploys wheels.
 import { THREE as T, smooth } from './core.js';
 import { Skin, mount, TAU, LR, X, Y, Z, add, mid, ink, seal, nickel, rim } from './airframe-kit.js';
 import { stencil27 } from './wing-kit.js';
