@@ -45,7 +45,7 @@ function plates() {
           text('0' + (i - 3), 408, 66, 92, 127);
         } else if(i<12) {
           text('07–' + [213, 196, 245, 228][i - 8], 188, 68, 83, 285);
-          text('2,5 т', 414, 68, 55, 103);
+          text(['640 кг','525 кг','790 кг','158 кг'][i-8], 414, 68, 55, 121);
         } else {
           text(['ДРОБЛЕНИЕ  07','КОТЕЛЬНАЯ','ВЫСОКОЕ НАПРЯЖЕНИЕ','ЭСТАКАДА  2'][i-12],256,67,77,453);
         }
@@ -246,19 +246,58 @@ function turnout(b, height) {
 }
 
 function shipping(b, ground) {
-  // Banding sits tight to the crate faces. Keep the snow caps and the stepped cover profile.
-  const band = (x,y,z,w,h) => {
-    for (const s of [-1,1]) {
-      block(b,x+s*w*.319,y+h*.5,z,.054,h+.026,w+.034,'steel',0x424443);
-      block(b,x+s*w*.319,y+h*.744,z+w*.5+.031,.078,.135,.043,'pRust',0xffffff);
-      block(b,x+s*(w*.5+.011),y+h*.604,z,.026,.075,w*.347,'dark',0x383633);
-      block(b,x+s*(w*.5+.021),y+h*.647,z,.045,.032,w*.362,'steel',iron);
+  // Galvanised angles wrap the two faces of each corner. The top lid,
+  // clamps and folded grips stay within six centimetres of the solid.
+  const pin=new THREE.CylinderGeometry(.013,.013,.019,6);
+  const band=(x,y,z,w,h,serial)=>{
+    const edge=w*.5,half=h*.5,top=y+h,finish=serial%2?'pOlive':'pGrey';
+    const width=w*.105;
+    for(const s of [-1,1]){
+      const X=x+s*edge,Z=z+s*edge;
+      const post=x+s*w*.319;
+      // Straps pass over the lid, over the two lip braces and down
+      // behind the runners. The latch catches tuck under a sprung bail.
+      block(b,post,y+half,z,.055,h+.051,w+.081,'steel',0x545455);
+      block(b,post,y+h*.776,z+edge+.059,.088,.147,.046,'pRust',0xffffff);
+      block(b,post,y+h*.775,z+edge+.081,.046,.094,.016,'steel',0x879086);
+      b.cyl(post,y+h*.813,z+edge+.088,.012,.012,.101,'steel',iron,0,0,H,7);
+      block(b,post,y+h*.779,z-edge-.047,.077,.12,.019,'steel',0x676961);
+      block(b,x,y+h*.73,Z+s*.011,w-.064,.082,.025,'wood',0xdbbd9e);
+      block(b,x,y+.092,Z+s*.012,w-.061,.109,.031,'wood',0xdebe9d);
+      block(b,X+s*.011,top-.058,z,.025,.096,w-.055,'wood',0xcda885);
+      block(b,X+s*.011,y+.086,z,.025,.114,w-.05,'wood',0x9b8e7e);
+      // Inset sockets behind the drop handles.
+      block(b,X+s*.012,y+h*.579,z,.028,.123,w*.312,'steel',0x33393c);
+      for(const dir of [-1,1]){
+        const u=z+dir*w*.134;
+        block(b,X+s*.042,y+h*.591,u,.055,.086,.052,'steel',0x838584);
+        block(b,X+s*.061,y+h*.55,u,.021,.136,.019,'steel',0x8e908b);
+      }
+      b.cyl(X+s*.061,y+h*.498,z,.021,.021,w*.291,'steel',0x737b79,H,0,0,8);
+      for(const d of [-1,1]){
+        const u=x+edge*d;
+        block(b,u,y+half,Z,.026,h,.027,'steel',0x4d5355);
+        for(const level of [y+.106,top-.099]){
+          block(b,u-d*(width*.5-.015),level,Z+s*.029,width,.181,.022,finish,0xc6bfb4);
+          block(b,u+d*.019,level,Z-s*(width*.5-.022),.024,.182,width,finish,0xc6bfb4);
+          for(const v of [-.053,.053])
+            b.add(pin,'steel',0xaaa798,mat4(u-d*width*.643,level+v,Z+s*.044,H,0,0));
+          b.add(pin,'steel',0xaaa798,mat4(u+d*.035,level,Z-s*width*.591,0,0,H));
+        }
+      }
+      const labelY=y+h*.536;
+      block(b,x,labelY,Z+s*.009,w*.494,w*.134,.021,'steel',0x383638);
+      plate(b,8+serial%4,x,labelY,Z+s*.026,w*.472,w*.116,s<0?Math.PI:0);
+    }
+    if(w>1){
+      for(const s of [-1,1])
+        block(b,x+s*.615,top+.024,z,.138,.041,1.294,'snow',0xf2f6ff);
     }
   };
-  for (const [x,z] of [[-9,-18],[12,-36],[-2,-88],[11,-110],[15,-112],[4.8,-12.5]]) {
+  for(const [serial,[x,z]] of [[-9,-18],[12,-36],[-2,-88],[11,-110],[15,-112],[4.8,-12.5]].entries()){
     const y=ground(x-.7,z-.7,x+.7,z+.7);
-    band(x,y,z,1.4,1.4);
-    if(x===4.8) band(4.85,y+1.4,-12.55,.9,.8);
+    band(x,y,z,1.4,1.4,serial);
+    if(x===4.8)band(4.85,y+1.4,-12.55,.9,.8,3);
   }
   for (const [x,z,length,rows,along] of [[-4.6,-11.6,2.8,4,false],[11,-31,2.4,3,true],[-7,-93,3,3,false]]) {
     const dx=along ? .3 : length/2, dz=along ? length/2 : .3;
@@ -297,7 +336,21 @@ export function dressDepot(b, g, terrain, ground, height) {
   air(g,vents,false);
   for (const [x,z] of [[.6,-17.5],[-4,-40],[5,-66],[-5,-102],[4,-115],[-20,-55],[22,-70]]) {
     const y = ground(x-1.1,z-.35,x+1.1,z+.35);
-    for (const s of [-1,1]) plate(b,0,x+s*.68,y+.714,z+.362,.625,.184);
+    for(const s of [-1,1]){
+      const X=x+s*.682;
+      // Cast lifting eyes, recessed form ties and enameled reflectors.
+      cable(b,[[X-.097,y+.991,z],[X-.089,y+1.122,z],[X,y+1.158,z],
+        [X+.089,y+1.122,z],[X+.097,y+.991,z]],.017,'steel',0x62523c);
+      for(const face of [-1,1]){
+        const Z=z+face*.356;
+        block(b,X,y+.713,Z,.653,.211,.019,'steel',0x434341);
+        plate(b,0,X,y+.714,Z+face*.016,.625,.184,face<0?Math.PI:0);
+        for(const h of [.292,.71]){
+          b.cyl(x+s*.216,y+h,Z,.033,.033,.019,'concrete',0x81776b,H,0,0,8);
+          b.cyl(x+s*.216,y+h,Z+face*.009,.019,.019,.011,'dark',0x473d38,H,0,0,8);
+        }
+      }
+    }
   }
   return { landing: landingSlab(M.concrete), enamel: plates() };
 }
