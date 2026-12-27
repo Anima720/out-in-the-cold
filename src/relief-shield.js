@@ -4,6 +4,7 @@ import {G,THREE as T,V3,UP,clamp,angDiff,yawOf,fwdYaw,rightYaw} from './core.js'
 import {J} from './humans.js';
 import {armBounds} from './arm-bounds.js';
 import {Panels} from './motor-kit.js';
+import {play} from './audio.js';
 
 const half=.345,height=.665,corner=.083,handleX=-.078,handleY=.048,handleZ=.118;
 const view=.445,vw=.206,vh=.091;
@@ -58,7 +59,7 @@ function model(){
   return group;
 }
 
-export function issueShield(h,weapon){
+export function issueShield(h,weapon,onBreak){
   const fit=armBounds(weapon),pistol=weapon==='pistol';
   h.gunKind=weapon;
   if(pistol)h.sidearm=1;
@@ -94,7 +95,7 @@ export function issueShield(h,weapon){
     h.j[J.W1].copy(rear).addScaledVector(direction,fit.length);
   }
   function rayTest(o,d,max){
-    if(!h.alive||h.hidden||h.removed||h.sit||h.grips||h.noWeapon||h.firstPose)return null;
+    if(h.shield!==shield||!h.alive||h.hidden||h.removed||h.sit||h.grips||h.noWeapon||h.firstPose)return null;
     const facing=d.dot(normal);
     if(facing>=-1e-6)return null;
     delta.subVectors(o,group.position);
@@ -103,7 +104,7 @@ export function issueShield(h,weapon){
     delta.addScaledVector(d,t);
     const x=Math.abs(delta.dot(right)),y=Math.abs(delta.y);
     if(x>half||y>height||x+y>half+height-corner)return null;
-    return {t,mat:'metal',part:'shield',normal:normal.clone(),point:o.clone().addScaledVector(d,t)};
+    return {t,mat:'metal',part:'shield',shield,normal:normal.clone(),point:o.clone().addScaledVector(d,t)};
   }
   // Radial damage is reduced only when the segment from the source to the
   // casualty actually passes through this plate. There is no rear armour.
@@ -112,5 +113,29 @@ export function issueShield(h,weapon){
     const length=direction.length();
     return length>.01&&!!rayTest(from,direction.divideScalar(length),length);
   }
-  h.shield={group,pose,rayTest,covers,right,normal};
+  // Ray queries also run for target selection and crossfire checks. Only
+  // the winning hit of an actual shot, blow or blast spends durability.
+  function hurt(damage){
+    if(h.shield!==shield||!h.alive||h.removed||!Number.isFinite(damage)||damage<=0)return;
+    shield.hp=Math.max(0,shield.hp-damage);
+    if(shield.hp>0)return;
+    group.visible=false;
+    group.removeFromParent();
+    h.shield=null;
+    if(pistol)h.sidearm=2;
+    const pane=group.position.clone().addScaledVector(UP,view);
+    G.fx.debrisBurst?.(group.position,7,{mat:'metal',speed:2.9,min:.063,size:.23,shape:'shard',life:1.77});
+    G.fx.debrisBurst?.(pane,11,{mat:'glass',speed:3.7,min:.018,size:.072,shape:'shard',life:1.21});
+    play('metal',{pos:group.position,vol:.95,ref:6,rate:.69});
+    play('glass',{pos:pane,vol:.8,ref:6,rate:.86});
+    onBreak?.();
+  }
+  function block(from,to,absorbed){
+    if(!covers(from,to))return false;
+    hurt(absorbed);
+    return true;
+  }
+  const maxHp=pistol?150:120;
+  const shield={group,pose,rayTest,covers,right,normal,hp:maxHp,maxHp,hurt,block};
+  h.shield=shield;
 }

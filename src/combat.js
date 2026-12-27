@@ -37,20 +37,26 @@ export function releaseToken(e) { if (e.hasTok) { e.hasTok = false; TOK.n = Math
 const _smz = new THREE.Vector3(), _so = new THREE.Vector3(), _sd = new THREE.Vector3(), _st = new THREE.Vector3(), _se = new THREE.Vector3(), _sq = new THREE.Vector3(), _sm = new THREE.Vector3();
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3(), _e = new THREE.Vector3(), _q = new THREE.Vector3(), _m = new THREE.Vector3();
 
-// A tripod is a solid box, not a Human. Only the first real hit on an
-// enemy round can reach it. Never charge the post merely for being aimed at.
-function strikePost(hit,damage){
-  if(hit?.box?.watchPost&&damage>0)hit.box.watchPost.hurt(damage);
+// Charge only the first solid hit after all nearer obstructions have
+// been resolved. A shotgun's single damage roll is shared by its pellets
+// for the shield. A tripod retains its existing per-pellet damage.
+function strikeDefense(hit,damage,pellets=1){
+  if(!hit||!(damage>0))return;
+  if(hit.shield)hit.shield.hurt(damage/Math.max(1,pellets));
+  else hit.box?.watchPost?.hurt(damage);
+}
+function hasDefenses(){
+  return G.survival?.sentries?.length||G.survival?.squad?.some(m=>m.h.shield);
 }
 function buckshot(muzzle,dir,dist,o){
-  const reach=Math.min(60,dist+6);
+  const reach=Math.min(60,dist+6),trace=hasDefenses();
   for(let k=1;k<o.pellets;k++){
     _sq.copy(dir).add(_se.set(rr(-.06,.06),rr(-.05,.05),rr(-.06,.06))).normalize();
-    const h=G.survival?.sentries?.length ?
+    const h=trace ?
       raycast(muzzle,_sq,reach,o.ignore??o.shooter,{noCorpse:true}):
       rayBoxes(muzzle,_sq,reach,true,false,o.ignore);
     if(!h)continue;
-    strikePost(h,o.dmg||8);
+    strikeDefense(h,o.dmg||8,o.pellets);
     G.fx.impact(_sm.copy(muzzle).addScaledVector(_sq,h.t),h.normal,h.mat);
   }
 }
@@ -89,13 +95,14 @@ export function shootAtPlayer(muzzle, o = {}) {
   const guard=hitP&&G.survival&&rayShields(muzzle,_sd,muzzle.distanceTo(_st));
   if (guard) {
     hitP=false;end=guard.point;
+    strikeDefense(guard,o.dmg||11,o.pellets);
     G.fx.impact(end,guard.normal,guard.mat);
   } else if (hitP) {
     end = _st.clone();
     P.damage(o.dmg || 11, muzzle);
   } else {
     const h = raycast(muzzle, _sd, 300, o.ignore ?? o.shooter ?? null, { noCorpse: true });
-    strikePost(h,o.dmg||11);
+    strikeDefense(h,o.dmg||11,o.pellets);
     end = h ? h.point.clone() : _so.copy(muzzle).addScaledVector(_sd, 300).clone();
     if (h) { G.fx.impact(h.point, h.normal, h.mat); if (h.box && h.mat !== 'soft' && h.point.distanceTo(P.eye) < 12) G.fx.decal(h.point, h.normal, 0.07, h.mat); if (h.point.distanceTo(P.eye) < 6) impactSnd(h.mat, h.point, 0.6, 3); }
     // near miss whiz
@@ -124,8 +131,8 @@ export function shootAt(shooter, muzzle, target, o = {}) {
   const h = raycast(muzzle, _sd, 300, shooter, { factionSkip: o.skip, noCorpse: true });
   const end = h ? h.point.clone() : muzzle.clone().addScaledVector(_sd, 300);
   if(G.survival && shooter?.faction!=='us'){
-    strikePost(h,o.dmg);
-    if(o.pellets>1 && o.dmg>0 && G.survival.sentries?.length)
+    strikeDefense(h,o.dmg,o.pellets);
+    if(o.pellets>1 && o.dmg>0 && hasDefenses())
       buckshot(muzzle,_sd,muzzle.distanceTo(target),{...o,shooter});
   }
   let killed = false;
@@ -443,7 +450,7 @@ export function enemyMelee(e, dt) {
         _d.subVectors(isP ? P.pos : m.tgt.h.pos, h.pos).setY(0.2).normalize();
         if (isP) { P.damage(h.meleeKind === 'knife' ? 50 : 38, h.pos); P.addShake(0.7); AI.stats.melee.enemyHits++; }
         else {
-          const guard=target.shield?.covers(h.j[J.Ne],target.j[J.Ne]);
+          const guard=target.shield?.block(h.j[J.Ne],target.j[J.Ne],28);
           target.hurt(guard?7:35,_d,'torso',J.Ne,{force:4,melee:true});
           m.tgt.meleeCD=0;AI.stats.melee.enemyOnMate=(AI.stats.melee.enemyOnMate||0)+1;
         }

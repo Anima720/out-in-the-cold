@@ -45,7 +45,7 @@ export function gunship(s,v){
     }
     if(v.lock)last=v.t;
     alone=s&&s.sent>=s.plan.units.length&&s.live.size<=1?alone+dt:0;
-    if(v.active&&(v.t>=32||alone>=10.5||v.t-last>17)){
+    if(v.active&&(v.t>=32||alone>=14||v.t-last>17)){
       v.state='withdraw';v.retire('retreat');v.lock=null;
     }
     const a=(v.t-4.7)*.315+phase;

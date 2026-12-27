@@ -64,15 +64,15 @@ function supportText(s,item){
 const roadName={truck:'运兵车',suv:'越野车',btr:'BTR 装甲车',hind:'武装直升机'};
 function briefing(s,wp){
   if(s.plan.final)return '最终波　·　三线合围，备好反装甲火力';
-  if(!s.cleared)return '北窗迎敌，东侧外梯通往楼顶机枪';
+  if(!s.cleared)return '北窗迎敌，东侧外梯通往屋顶阵地';
   const vehicles=s.plan.units.filter(o=>o.vehicle).map(o=>o.role);
   if(!vehicles.length)return '离开火线恢复体力，按 T 指挥友军集火';
   const incoming=vehicles.map(kind=>roadName[kind]).join('、');
   if(vehicles.includes('btr')){
     if(wp.launch!=='rpg'&&!s.claimed.has('rpg'))return '装甲来袭　·　南墙取 RPG 或按 5 空袭';
-    return incoming+'　·　RPG 两发或空袭直击一次';
+    return vehicles.includes('hind')?'RPG 直击　·　BTR 四发，武装直升机两发':'BTR 来袭　·　满血需 RPG 直击四发';
   }
-  if(vehicles.includes('hind'))return '警戒 '+incoming+'　·　楼顶机枪可对空';
+  if(vehicles.includes('hind'))return '武装直升机来袭　·　满血需 RPG 直击两发';
   if(s.cleared===1)return '发现敌方越野车　·　拦截驾驶员可迫使车辆失控';
   if(s.cleared===2)return '运兵车接近　·　可部署沙袋和哨戒机枪';
   return '侦察发现'+incoming+'　·　按 T 标记集火';
@@ -96,7 +96,7 @@ export function watchHUD(s,kit) {
       <div class="watch-squad" hidden>
         <div class="watch-strength"><span>雪隼小队</span><b></b></div>
         <div class="watch-troops">${Array.from({length:SQUAD_LIMIT},(_,i)=>`
-          <div class="watch-soldier" hidden><b>${i+1}</b><span></span><div class="watch-line"><i></i></div><strong></strong></div>
+          <div class="watch-soldier" hidden><b>${i+1}</b><span></span><div class="watch-line"><i></i><i class="watch-plate"></i></div><strong></strong></div>
         `).join('')}</div>
       </div>
       <div class="watch-receipt"></div>
@@ -115,19 +115,26 @@ export function watchHUD(s,kit) {
   const border=el('.watch-border');
   const squad=el('.watch-squad'),strength=el('.watch-strength b');
   const bars=[...root.querySelectorAll('.watch-soldier')].map(row=>({
-    row,hp:row.querySelector('strong'),bar:row.querySelector('i'),duty:row.querySelector('span')
+    row,hp:row.querySelector('strong'),bar:row.querySelector('i'),plate:row.querySelector('.watch-plate'),duty:row.querySelector('span')
   }));
   function squadHealth(){
     squad.hidden=!s.squad.length;
     if(squad.hidden)return;
     set(strength,s.squad.length+' / '+SQUAD_LIMIT);
-    for(const [i,{row,hp,bar,duty}] of bars.entries()){
+    for(const [i,{row,hp,bar,plate,duty}] of bars.entries()){
       const m=s.squad.find(a=>a.squadId===i+1);
       row.hidden=!m;
       if(!m)continue;
       set(hp,String(Math.ceil(m.h.hp)));
-      row.classList.toggle('elite',m.kind==='elite');
-      set(row.firstElementChild,m.kind==='elite'?'盾':String(i+1));
+      const elite=m.kind==='elite',shield=m.h.shield;
+      row.classList.toggle('elite',elite);
+      row.classList.toggle('broken',elite&&!shield);
+      row.classList.toggle('plated',!!shield);
+      row.classList.toggle('fragile',!!shield&&shield.hp<=shield.maxHp*.25);
+      set(row.firstElementChild,elite?(shield?'盾':'破'):String(i+1));
+      meter(plate,shield?Math.max(.01,shield.hp/shield.maxHp):0);
+      const info='雪隼 '+(i+1)+' 号'+(shield?'　盾牌 '+Math.ceil(shield.hp)+' / '+shield.maxHp:elite?'　盾牌已毁':'');
+      if(row.title!==info)row.title=info;
       set(duty,duties[m.duty]||'待命');
       meter(bar,m.h.hp/m.maxHp);
       row.classList.toggle('wounded',!!m.wounded);
@@ -151,7 +158,8 @@ export function watchHUD(s,kit) {
     meter(armorBar,s.armor/s.maxArmor);
     squadHealth();
     const paid=s.receipt;
-    set(receipt,s.time<s.casualty?.until?'雪隼 '+s.casualty.id+' 号阵亡':paid && s.time<paid.until?paid.label+' +'+paid.cash:'');
+    set(receipt,s.time<s.casualty?.until?'雪隼 '+s.casualty.id+' 号阵亡':
+      s.time<s.shieldBreak?.until?'雪隼 '+s.shieldBreak.id+' 号破盾':paid && s.time<paid.until?paid.label+' +'+paid.cash:'');
     for(let i=0;i<quick.length;i++){
       const row=quick[i],item=SHOP[i+4];
       set(row.lastElementChild,supportText(s,item));
@@ -196,7 +204,7 @@ export function watchHUD(s,kit) {
       const id=itemId(button.dataset.watchKey), {ok,reason,count,price}=shopStatus(s,id,kit);
       if(SHOP[id-1].team){
         set(button.querySelector('.watch-cost b'),String(price));
-        set(button.querySelector('em'),(count===1?'补员 1 人':waitingSeats(s,id)?'待命 '+waitingSeats(s,id)+' 人':id===13?'防爆盾 · MP5 / 手枪':'机降、摩托或越野车')+' · 在场 '+s.squad.length+'/6');
+        set(button.querySelector('em'),(count===1?'补员 1 人':waitingSeats(s,id)?'待命 '+waitingSeats(s,id)+' 人':id===13?'MP5 / 手枪，破盾不补':'机降、摩托或越野车')+' · 在场 '+s.squad.length+'/6');
       }
       button.setAttribute('aria-disabled',String(!ok));
       button.classList.toggle('stocked',!!s.stock[id]);

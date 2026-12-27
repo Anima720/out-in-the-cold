@@ -3,7 +3,7 @@ export { GUNS };
 import { installVoices, voiceBank, speak, fieldCall, followVoices } from './voice-mix.js';
 import { prefs } from './preferences.js';
 import { installMix, mixMode } from './fieldmix.js';
-import { watchTrack, startWatchCue } from './watch-score.js';
+import { watchTrack, watchBank } from './watch-score.js';
 import { G, clamp, THREE } from './core.js';
 
 // Synthesized fallback banks are immediately usable while the packaged recordings decode.
@@ -343,6 +343,7 @@ function initMusic() {
 
 // ---------- recorded music cues (sliced from the delivered track); falls back to procedural music
 A.cues = {};
+let watch;
 // each mode lists cues in order of preference; the first one that is loaded plays (Part 5 cues fall back to the train score until delivered)
 const CUEMAP = { intro: ['M_CHASE'], fight: ['M_TRAIN'], turret: ['M_TURRET'], bridge: ['M_BRIDGE'], end: ['M_END'], title: ['M_INTRO'],
   p5calm: ['M5_AWAKE', 'M_INTRO'], p5defend: ['M5_DEFEND', 'M_TRAIN'], p5jugg: ['M5_JUGG', 'M_TURRET'], p5loss: ['M5_LOSS'], p5final: ['M5_FINAL', 'M_BRIDGE'], p6end: ['M6_END', 'M_END'], credits: ['END_CREDITS'], p1dark: ['M5_AWAKE', 'M_INTRO'], p1fight: ['M1_BUILD', 'M5_DEFEND'], p2ride: ['M5_AWAKE', 'M_INTRO'], p2fight: ['M5_JUGG', 'M_TURRET'] };
@@ -425,7 +426,10 @@ export async function loadSFX(map) {
 export async function loadMusic(map) {
   if (!A.on || !map) return 0;
   let n = 0;
+  if(Object.keys(map).some(id=>id.startsWith('WATCH_')))
+    watch=watchBank(A.ctx,A.cues,map,bytes64);
   await Promise.all(Object.entries(map).map(async ([id, b64]) => {
+    if(id.startsWith('WATCH_'))return;
     try {
       A.cues[id] = await A.ctx.decodeAudioData(bytes64(b64)); n++;
     } catch (e) { console.warn('music decode failed', id); }
@@ -498,17 +502,18 @@ export function watchMusic(phase,wave=1){
   if(cue?.id===song.id&&cue.wave===wave)return;
   retireCue(true);
   // A delayed loadMusic() may finish mid-wave. Neither campaign score
-  // (recordings or fallback) should start over the challenge sampler.
+  // (recordings or fallback) should start over the defense score.
   M.mode='off'; A.creditsStart=null;
   for(const node of Object.values(M.layers))node.gain.setTargetAtTime(0,A.ctx.currentTime,.05);
   mixMode(A,'watch');
-  cue=startWatchCue(A.ctx,A.musicCue,song,wave);
+  watch??=watchBank(A.ctx,A.cues,{},bytes64);
+  cue=watch.start(song,wave,A.musicCue);
   A.scoreName=cue.id;
 }
 
 export function musicMode(mode) {
   if (!A.on) return;
-  if(cue?.wave!=null){retireCue(true);A.scoreName=null;}
+  if(cue?.wave!=null){retireCue(true);watch?.clear();A.scoreName=null;}
   mixMode(A,mode);
   if(mode==='credits') A.creditsStart ??= A.ctx.currentTime;
   else A.creditsStart=null;

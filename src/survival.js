@@ -6,7 +6,6 @@ import { W } from './world.js';
 import { P } from './player.js';
 import { S, updateStation, ground5, setUplink } from './station.js';
 import { previous } from './preferences.js';
-import { GUN_PIVOT } from './train.js';
 import { WP, WDEF, giveWeapon } from './weapon.js';
 import { HUD } from './hud.js';
 import { play, musicMode, watchMusic, A } from './audio.js';
@@ -238,8 +237,7 @@ function stationEquipment(s) {
   let prompt=null;
   if(!P.mounted && WP.throwT<0){
     const near=(pos,r)=>P.pos.distanceToSquared(pos)<r*r;
-    if(near(GUN_PIVOT,2.6))prompt='按 <kbd>F</kbd> 操作楼顶重机枪';
-    else if(near(S.ammoPos,1.25)){
+    if(near(S.ammoPos,1.25)){
       const def=WDEF[WP.prim], gun=WP.st[WP.prim];
       if(s.cleared<s.crateAt)prompt='补给箱 · 再守住 '+(s.crateAt-s.cleared)+' 波后补充';
       else if(gun.reserve>=def.reserve)prompt='补给箱 · 主武器备弹已满';

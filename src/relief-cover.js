@@ -27,7 +27,7 @@ function footprint(s,p,d){
   const roof=(p.y??0)>3;
   if(roof){
     if(Math.abs(p.y-4.3)>.36||Math.abs(x)+hx>7.7||Math.abs(z)+hz>4.7||
-       rect(p,1.5,-3.1,2.1+hx,1.5+hz)||rect(p,-3.5,-.5,hx+1.55,hz+1.55))return null;
+       rect(p,-3.5,-.5,hx+1.55,hz+1.55))return null;
   }else{
     // Keep the south doorway, stairs, west passage, supply road, parking
     // bays and rope landing clear even while those vehicles are absent.

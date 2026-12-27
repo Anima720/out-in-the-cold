@@ -4,6 +4,37 @@ from qa_browser import game, frame
 from runtime import SHOTS
 
 
+def check_roof(ev):
+    """Switch both ways, including a handoff from a mounted campaign gun."""
+    ev("""() => {
+      window.goRoof=()=>{
+        __P.pos.set(1.5,4.3,-2.95); __P.vel.set(0,0,0); __P.yaw=0;
+        __sim(.5,.025);
+      };
+      window.emptyRoof=()=>!__G.mg5&&!__P.canMount&&!__P.mounted&&!__WP.hidden&&
+        !__T.dshk.yaw.visible&&!__T.dshk.gloves.visible&&!__p5().S.roofPost.root.visible&&
+        Math.abs(__phys.supportAt(1.5,-3.75,.31,4.3,.4).y-4.3)<.001&&
+        !/DShK|[楼屋]顶重?机枪/.test(document.querySelector('.prompt.on')?.textContent||'')&&
+        !/DShK|[楼屋]顶重?机枪/.test(document.querySelector('.watch-status').textContent);
+      __begin(90); goRoof();
+    }""")
+    assert ev('emptyRoof()')
+    ev("pressWatch('KeyF')")
+    assert ev('emptyRoof()')
+    ev("__begin(5); goRoof()")
+    assert ev("""__G.mg5&&__P.canMount&&__T.dshk.yaw.visible&&__p5().S.roofPost.root.visible&&
+      __T.dshk.yaw.position.equals(__p5().S.mgPivot)&&
+      Math.abs(__phys.supportAt(1.5,-3.75,.31,4.3,.4).y-4.55)<.001&&
+      document.querySelector('.prompt.on')?.textContent.includes('DShK')""")
+    ev("pressWatch('KeyF')")
+    assert ev("""() => {
+      const n=__G.stats.shots;
+      __input.lmb=true; __sim(.19,.02); __input.lmb=false;
+      return __P.mounted&&__T.dshk.gloves.visible&&__G.stats.shots>n&&__WP.heat>0;
+    }""")
+    print('PASS open challenge roof and functioning campaign DShK',flush=True)
+
+
 def main():
     with game(1280, 720, 'q=low&profile=1') as (pg, ev):
         def capture(label):
@@ -238,11 +269,13 @@ def main():
         }""")
         assert all(result),result
         print('PASS 8 / 9 / 0 store, launch refusal, control handoff, continued waves, recall and teardown',flush=True)
-        ev("__begin(90); __sim(.1); __begin(5); __sim(.5)")
+        check_roof(ev)
         frame(pg)
         assert ev("""!__G.survival&&__D.ck===5&&__D.p5.ph==='defend'&&__p5().S.root.visible&&
           !document.querySelector('.watch-status,.watch-radio')&&__G.onPlayerDeath===oldDeath""")
         print('PASS death, retry, best record, title and clean handoff to campaign',flush=True)
+        ev("__begin(90); goRoof()")
+        assert ev('emptyRoof()')
 
         # A real dismount hands the live vehicle ticket to its driver. The
         # vehicle kill path, including mounted troops, is checked below.
@@ -454,16 +487,14 @@ def main():
             __WP.st.pkm.reserve=0; __P.pos.set(-3.9,.15,3.2); pressWatch('KeyF'); pressWatch('KeyF');""")
             assert ev("__WP.prim==='pkm'&&__WP.st.pkm.reserve===100")
             ev("__P.pos.set(1.5,4.3,-2.95); pressWatch('KeyF')")
-            assert ev('__P.mounted')
-            print('PASS rack, limited free ammo and roof gun',flush=True)
-            # Hold the gun across six waves. Loot must retire with bodies even
-            # while the ordinary use / collect controls are disabled.
+            assert ev('emptyRoof()')
+            print('PASS rack, limited free ammo and unobstructed roof',flush=True)
+            # Defend from the bare roof for six waves, then return inside.
             vehicles=[]
             for wave in range(1,13):
                 if wave==7:
-                    assert ev('__P.mounted&&__G.pickups.every(k=>!k.h.removed)')
-                    ev("pressWatch('KeyF'); __P.pos.set(-.38,.15,-3.38); __sim(.1)")
-                    assert not ev('__P.mounted')
+                    assert ev('emptyRoof()&&__G.pickups.every(k=>!k.h.removed)')
+                    ev("__P.pos.set(-.38,.15,-3.38); __sim(.1)")
                 metrics=ev("""() => {
                   const s=__G.survival,plan=s.plan,before=s.money;
                   const expected=plan.units.reduce((sum,u)=>sum+u.bounty,plan.bonus);
@@ -483,12 +514,16 @@ def main():
                         throw Error('untracked '+v.kind+' '+v.id);
                       seen.push(v.kind);
                       const point=v.target.h.pos.clone(),rocket={projectile:{},point};
-                      const hit=round=>v.hurt(9000,null,'body',0,round);
+                      const hit=round=>v.hurt(v.air?1700:1500,null,'body',0,round);
                       hit(rocket);
-                      if(v.kind==='btr'){
+                      if(v.kind==='btr'||v.air){
                         hit(rocket);
-                        if(v.hp!==1500||v.impacts!==1)throw Error('BTR double counted one rocket');
-                        hit({projectile:{},point});
+                        if(v.hp!==(v.air?1100:4500)||(!v.air&&v.impacts!==1))
+                          throw Error(v.kind+' incorrect damage for one rocket: '+v.hp);
+                        for(let left=v.air?1:3;left>0;left--){
+                          hit({projectile:{},point});
+                          if(left>1&&!v.active)throw Error('early BTR kill');
+                        }
                       }
                       if(v.active||v.hp>0||s.live.has(v.id)||s.hostiles.targets.includes(v.target))
                         throw Error('wreck still active '+v.kind+' '+v.id);

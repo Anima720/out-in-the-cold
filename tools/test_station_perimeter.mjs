@@ -9,6 +9,7 @@ import { S, buildStation, stationColliders, ground5, updateStation } from '../sr
 import { moveChar, supportAt, rayBox, rayBoxes, rayGround, findLedge } from '../src/physics.js';
 import { battlefieldDamage } from '../src/watch-damage.js';
 import { excavate } from '../src/relief-earth.js';
+import { canBuildCover } from '../src/relief-cover.js';
 
 const ctx=new Proxy({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)})},
   {get:(o,k)=>o[k]??(()=>({addColorStop(){}}))});
@@ -119,11 +120,22 @@ for(const side of [-1,1]){
   assert.ok(extra.some(b=>rayBox(roof,dir,b,roof.distanceTo(crash))>0),'wreck exposed');
 }
 const group=S.perimeter.root,count=G.boxes.length;
+const post=S.roofPost.root;
+function openRoof(){
+  assert.ok(!post.visible&&Math.abs(supportAt(1.5,-3.75,.31,4.3,.4).y-4.3)<.001);
+  assert.ok(canBuildCover(G.survival,V3(1.5,4.3,-3.75),V3(0,0,-1)),'old gun zone blocks construction');
+  assert.ok(!canBuildCover(G.survival,V3(-3.5,4.3,-.5),V3(0,0,-1)),'dish no longer protected');
+}
 assert.ok(group.visible&&extra.length>=12);
+openRoof();
 enter(false);
 assert.ok(!group.visible&&!G.boxes.some(b=>b.tag==='yard'));
+assert.ok(post.visible&&post.children.length===2,'missing campaign gun base or bags');
+const platform=supportAt(1.5,-3.75,.31,4.3,.4);
+assert.ok(Math.abs(platform.y-4.55)<.001&&platform.box.mat==='concrete');
 enter(true);
 assert.ok(group===S.perimeter.root&&group.visible&&G.boxes.length===count);
+openRoof();
 console.log('PASS wreck occlusion on both flanks, campaign isolation and challenge re-entry');
 
 // Physical damage and cleanup against the same station used above.

@@ -207,10 +207,19 @@ export function buildStation() {
   solid(-1.3, R, 1.3, -0.3, R + 1.1, 1.9, 'steel', 0x5f6668, 'metal');
   B.boxC(-0.8, R + 0.85, 1.91, 0.79, 0.5, 0.02, 'dark', 0x1d2223);
   S.panelPos = new THREE.Vector3(-0.8, R, 2.5);
-  // DShK emplacement on the north edge of the roof
+  // The campaign brings the DShK. Keep its plinth and ring of bags out
+  // of the shared static roof batch so the watch can use the bare deck.
   S.mgPivot = new THREE.Vector3(1.5, R + 0.95, -3.75);
-  solid(1.1, R, -4.15, 1.9, R + 0.25, -3.35, 'concrete', 0x86847c);
-  for (let i = 0; i < 7; i++) { const a = -1.2 + i * 0.4; B.capsule(1.5 + Math.sin(a) * 0.85, R + 0.18, -3.75 - Math.cos(a) * 0.85, 0.16, 0.3, 'cloth', 0xb3a383, 0, a, Math.PI / 2, 1.1, 1); }
+  const post=new Builder();
+  const base=[1.1,R,-4.15,1.9,R+.25,-3.35,'concrete'];
+  S.roofPost={root:new THREE.Group(),base};
+  S.roofPost.root.name='Relay campaign gun platform';
+  root.add(S.roofPost.root);
+  post.box(...base,0x86847c);
+  for(let i=0;i<7;i++){
+    const a=-1.2+i*.4;
+    post.capsule(1.5+Math.sin(a)*.85,R+.18,-3.75-Math.cos(a)*.85,.16,.3,'cloth',0xb3a383,0,a,Math.PI/2,1.1,1);
+  }
   solid(3.5, R, -3.0, 5.0, R + 0.9, -1.8, 'steel', 0x7b7f80, 'metal');
   solid(2.0, R, 2.0, 3.2, R + 0.7, 3.4, 'steel', 0x7b7f80, 'metal');
   for (let i = 0; i < 6; i++) B.boxC(-6.5 + i * 2.4, R + 0.08, -2.3, 0.3, 0.16, 0.3, 'steel', 0x45484a);
@@ -345,6 +354,7 @@ export function buildStation() {
   attachRadio(root,3);
   S.instruments = dressStation(B, root, mats, R);
   finishStation(S,B,ground,R);
+  post.build(mats,S.roofPost.root);
   for(const stack of S.stacks){
     const b=new Builder();
     crateStack(b,stack.x,stack.z);
@@ -432,6 +442,8 @@ export function stationColliders() {
     S.root.add(S.perimeter.root);
   }
   if (S.perimeter) S.perimeter.root.visible=!!G.survival;
+  S.roofPost.root.visible=!G.survival;
+  if(S.roofPost.root.visible)addBox(...S.roofPost.base);
   for (const [x0,y0,z0,x1,y1,z1,mat,tag,hull,stack] of S.cols) {
     const b=addBox(x0,y0,z0,x1,y1,z1,mat,tag);
     if(hull)b.hull=hull;

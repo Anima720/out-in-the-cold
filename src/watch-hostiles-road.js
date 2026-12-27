@@ -117,7 +117,8 @@ export function roadColumn(s,v,unit,fleet){
       const last=s.sent>=s.plan.units.length&&s.live.size<=1;
       alone=last?alone+dt:0;
       unseen=v.lock?0:unseen+dt;
-      if(v.active&&(v.t>34||alone>10||unseen>16)){
+      // Four RPG hits require three 2.8 s reloads plus aim and flight time.
+      if(v.active&&(v.t>34||alone>16||unseen>16)){
         v.retire('retreat');v.state='withdraw';reverse=true;paused=blocked=0;
       }
       if(!v.active&&(v.s<.1||blocked>1.25||v.t>45))return v.dispose();

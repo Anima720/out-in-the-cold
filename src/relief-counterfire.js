@@ -47,7 +47,10 @@ function fireHigh(e,muzzle,escort){
   if(hits){
     escort.hurt(e.w.dmg,ray);
     G.fx.impact(impact,normal.copy(ray).negate(),'metal');
-  }else if(obstacle)G.fx.impact(impact,obstacle.normal,obstacle.mat);
+  }else if(obstacle){
+    obstacle.shield?.hurt(e.w.dmg);
+    G.fx.impact(impact,obstacle.normal,obstacle.mat);
+  }
   G.fx.tracer(muzzle,impact,{start:.8,width:.03,speed:480});
   G.fx.muzzle(muzzle,ray,1.2);
   play(G.weaponDef?.('pkm')?.far??e.w.snd,{pos:muzzle,vol:.76,ref:6,rate:e.w.sr});

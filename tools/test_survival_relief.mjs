@@ -11,6 +11,7 @@ import {addBox,los,raycast,rayGround,supportAt,moveChar} from '../src/physics.js
 import {insideBody} from '../src/mobile-collision.js';
 import {buildCover,canBuildCover} from '../src/relief-cover.js';
 import {deploySentry} from '../src/watch-sentry.js';
+import {engage} from '../src/watch-hostiles-fire.js';
 import {RidgeView} from '../src/atmosphere.js';
 import {PP} from '../src/post.js';
 import {Mate,updateAI} from '../src/ai.js';
@@ -389,6 +390,8 @@ let impacts=[];
 G.fx.impact=(p,n,mat)=>impacts.push(mat);
 for(const m of s.squad){
   const h=m.h,shield=h.shield,plate=shield.group;
+  const full=m.weapon==='mp5'?120:150;
+  assert.equal(shield.hp,full);assert.equal(shield.maxHp,full);
   assert.ok(plate.visible&&plate.parent&&plate.getObjectByName('Ballistic shield glass'));
   const grip=plate.localToWorld(V3(-.078,.048,.118));
   assert.ok(grip.distanceTo(h.j[J.HL])<.01&&h.heldR.distanceTo(h.j[J.HR])<.01);
@@ -401,10 +404,18 @@ for(const m of s.squad){
   assert.equal(shot(front.clone().setY(.21).setX(h.pos.x-.1),V3(0,0,1)).part,'leg');
   assert.equal(shot(chest.clone().add(V3(4,0,0)),V3(-1,0,0)).ent,h);
   const fire=from=>shootAt(null,from,chest,{dmg:15,skip:'ru',spread:0,defendersOnly:true});
+  assert.ok(shield.covers(front,chest));
+  assert.equal(shield.hp,full,'sight and targeting checks consumed durability');
+  const {x,z}=h.pos;
+  addBox(x-.4,0,z-2,x+.4,2,z-1.9);
+  fire(front);G.boxes.pop();
+  assert.equal(shield.hp,full,'a nearer wall took the shot');
   fire(front);assert.equal(h.hp,m.maxHp);assert.equal(impacts.at(-1),'metal');
+  assert.equal(shield.hp,full-15);
   fire(chest.clone().add(V3(0,0,4)));assert.equal(h.hp,m.maxHp-15);
   h.yaw=Math.PI;h.aim.set(0,0,1);h.update(dt);
   fire(front);assert.equal(h.hp,m.maxHp-30,'plate did not turn with the wearer');
+  assert.equal(shield.hp,full-15,'rear hits consumed plate durability');
   h.yaw=0;h.aim.set(0,0,-1);h.update(dt);
 }
 // A successful player hit roll is intercepted if a friendly is actually
@@ -416,17 +427,69 @@ P.damage=()=>wounds++;P.chest.copy(chest).add(V3(0,0,2));P.eye.copy(P.chest);
 Math.random=()=>.5;
 assert.equal(shootAtPlayer(chest.clone().add(V3(0,0,-4)),{pBase:.8}),false);
 assert.equal(wounds,0);assert.equal(impacts.at(-1),'metal');
+assert.equal(gunner.shield.hp,120-15-11,'intercepted player round counted more than once');
 Math.random=saved;P.damage=damage;
 gunner.hp=automatic.maxHp;
 explodeAt(gunner.j[J.P].clone().add(V3(0,0,-3)),1,5,0);
 assert.ok(gunner.alive&&gunner.hp<automatic.maxHp&&gunner.hp>70);
+assert.ok(Math.abs(gunner.shield.hp-1.2)<1e-5,'blast charges only the absorbed part');
 const plate=gunner.shield.group;
 explodeAt(gunner.j[J.P].clone().add(V3(0,0,3)),1,5,0);
 assert.ok(!gunner.alive&&!plate.parent);
 assert.ok(sendTeam(s,1,'bike','elite'));assert.equal(s.squad[0].weapon,'mp5');
+assert.equal(s.squad[0].h.shield.hp,120);
 clearSquad(s);assert.ok(!G.scene.getObjectByName('Watch shield'));
 G.fx.impact=()=>{};
 console.log('PASS elite roles, paid seats, hand contacts, weapon batches, directional fire and blast protection');
+
+// Stack two plates in one line. A single round can spend durability on
+// only one of them, and the shot that breaks it is still stopped.
+{
+  southGate();assert.ok(sendTeam(s,2,'heli','elite'));go(11);
+  const [first,second]=s.squad;
+  for(const [i,{h}] of s.squad.entries()){
+    h.pos.set(0,0,-12+i*3);h.aim.set(0,0,-1);h.vel.setScalar(0);
+    h.yaw=h.crouch=h.crouchT=0;h.aimT=h.aimTarget=1;
+  }
+  updateHumans(dt);
+  const victim=first.h,plate=victim.shield,other=second.h.shield;
+  const neck=victim.j[J.Ne].clone().add(V3(0,-.12,0));
+  const start=neck.clone().add(V3(0,0,-1.35));
+  const shoot=(dmg,pellets)=>shootAt(null,start,neck,{dmg,pellets,spread:0,skip:'ru',defendersOnly:true});
+  shoot(20,5);assert.equal(plate.hp,100,'five real pellets share one shell damage roll');
+  assert.equal(other.hp,150);assert.equal(victim.hp,first.maxHp);
+  const plane={air:true,yaw:Math.PI,rollSeed:()=>0,scan:1,wait:.5,
+    group:{matrixWorld:new THREE.Matrix4().makeTranslation(start.x,start.y+.73,start.z+5.55)},
+    lock:{unit:victim,point:V3(),type:'soldier'}};
+  engage(s,plane,dt);assert.equal(plate.hp,100,'checking a firing lane spent plate HP');
+  plane.wait=0;engage(s,plane,dt);
+  assert.equal(plane.fired,1);assert.equal(plate.hp,92);
+  const attacker=foe(0,-13.01);
+  assert.ok(enemyMelee(attacker,dt));attacker.h.meleeT=MS+.01;enemyMelee(attacker,dt);
+  assert.equal(plate.hp,64);assert.equal(victim.hp,first.maxHp-7);
+  attacker.h.remove();G.enemies.length=0;
+  const debris=[];G.fx.debrisBurst=(_p,_n,o)=>debris.push(o.mat);
+  shoot(70);
+  assert.equal(victim.shield,null);assert.equal(plate.hp,0);assert.ok(!plate.group.parent&&!plate.group.visible);
+  assert.equal(victim.hp,first.maxHp-7);assert.equal(other.hp,150);assert.equal(s.shieldBreak.id,first.squadId);
+  assert.ok(!plate.covers(start,neck));plate.hurt(100);
+  assert.deepEqual(debris,['metal','glass']);delete G.fx.debrisBurst;
+  assert.ok(!first.goal&&!first.route);
+  updateHumans(dt);
+  assert.ok(Math.abs(victim.j[J.W0].distanceTo(victim.j[J.W1])-.5)<1e-6,'unshielded MP5 lost its muzzle');
+  assert.ok(victim.heldL.distanceTo(victim.heldR)<.3);
+  // The support arm can now take this round before the torso.
+  shoot(12);assert.ok(victim.hp<first.maxHp-7,'broken shield blocked the next round');
+  const point=second.h,at=point.j[J.Ne].clone().add(V3(0,-.12,0));
+  shootAt(null,at.clone().add(V3(0,0,-1.5)),at,{dmg:150,spread:0,skip:'ru',defendersOnly:true});
+  assert.equal(point.shield,null);assert.equal(point.sidearm,2);assert.equal(point.hp,second.maxHp);
+  updateHumans(dt);assert.ok(point.heldL.distanceTo(point.heldR)<.1);
+  s.phase='prepare';go(15);
+  assert.equal(victim.hp,first.maxHp,'health recovery should continue');
+  assert.ok(s.squad.every(m=>m.goal&&!m.h.shield&&m.h.alive));
+  assert.ok(!G.scene.getObjectByName('Watch shield'),'regenerated shields during a lull');
+  console.log('PASS finite independent shields, buckshot, aerial gun, melee, permanent loss, two-hand poses and recovery');
+}
 
 southGate();assert.ok(sendTeam(s,2,'heli','elite'));
 const threat=foe(-1,-31);threat.active=threat.h.invuln=true;G.order={visible:true,enemy:threat};

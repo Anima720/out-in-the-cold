@@ -293,7 +293,7 @@ export function initHumans() {
 // W0 to muzzle (W1). Grip positions follow the receiver and attachments
 // in arm-bounds.js, independently of the reach used by the combat rig.
 export const GK = {
-  rifle: {len:.85, up:0}, smg: {len:.63, up:0}, shotgun: {len:.97, up:0},
+  rifle: {len:.85, up:0}, smg: {len:.63, up:0}, mp5: {len:.50, up:0}, shotgun: {len:.97, up:0},
   pkm: {len:1.13, up:0}, rpg: {len:1, up:.07}, dmr: {len:1.17, up:0},
 };
 

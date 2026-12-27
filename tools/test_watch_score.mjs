@@ -1,85 +1,99 @@
-// Exercise the arrangement and the shared score transport without wall-clock
-// sleeps. The browser's AudioContext owns the clock in the game.
+// No wall clock needed. Playback itself is checked by test_watch_music.py.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { A, watchMusic, musicMode, loadMusic, parkScore } from '../src/audio.js';
-import { watchTrack, watchBar } from '../src/watch-score.js';
+import { watchTrack, watchBank } from '../src/watch-score.js';
 import { FINAL_WAVE } from '../src/survival-rules.js';
 
-const tracks=new Set();
-const notes=(song,wave,bar)=>{
-  const events=[];
-  watchBar(song,wave,bar,(name,i,key,dur,vol)=>{
-    assert.ok([i,key,dur,vol].every(Number.isFinite));
-    assert.ok(i>=0&&i<16&&dur>=0&&vol>0&&vol<1);
-    events.push([name,i,key,dur,vol]);
-  });
-  return events;
-};
-for(let wave=1;wave<=FINAL_WAVE;wave++){
-  for(const stage of ['prep','combat']){
-    const song=watchTrack(stage,wave);
-    tracks.add(song.id);
-    assert.equal(song.hooks.length,song.changes.length);
-    for(const pattern of [song.bass,...song.hooks])assert.match(pattern,/^[0-9-][0-9.-]{15}$/);
-    for(let bar=0;bar<32;bar++){
-      const a=notes(song,wave,bar);
-      assert.deepEqual(a,notes(song,wave,bar+32));
-      assert.ok(a.length<64&&a.some(([k])=>k==='bass'));
-    }
-  }
+const ids=new Set(),plan=[];
+for(let n=1;n<=FINAL_WAVE;n++){
+  for(const phase of ['prep','combat'])plan.push(watchTrack(phase,n));
 }
-assert.equal(tracks.size,8);
+plan.push(watchTrack('victory',FINAL_WAVE));
+for(const [i,s] of plan.entries()){
+  assert.equal(s.next,plan[i+1]?.id??null);
+  assert.equal(s.once,i===plan.length-1);
+  assert.ok(Number.isFinite(s.offset)&&s.offset>=0);
+  ids.add(s.id);
+}
+assert.equal(ids.size,9);
 assert.equal(watchTrack('combat',5).id,'WATCH_TITAN');
 assert.equal(watchTrack('combat',FINAL_WAVE).id,'WATCH_ZENITH');
-assert.ok(!tracks.has(watchTrack('victory',FINAL_WAVE).id));
+assert.equal(plan.at(-1).id,'WATCH_DAYBREAK');
+const packed={M_TRAIN:'AA=='};
+for(const [i,id] of [...ids].entries()){
+  const file=readFileSync(new URL('../assets/music/'+id+'.mp3',import.meta.url));
+  assert.ok(file.length>100000&&file.subarray(0,3).toString()==='ID3');
+  packed[id]=Buffer.from([i+1]).toString('base64');
+}
 
-const clocks=new Set(),tails=new Set(),starts=[];
+const clocks=new Set(),tails=new Set(),starts=[],decodes=[];
 globalThis.setInterval=f=>{clocks.add(f);return f;};
 globalThis.setTimeout=f=>{tails.add(f);return f;};
 globalThis.clearInterval=f=>clocks.delete(f);
 globalThis.clearTimeout=f=>tails.delete(f);
-const tick=()=>{for(const f of clocks)f();};
+const drain=async()=>{await new Promise(done=>setImmediate(done));};
 function node(){
   const gain={setTargetAtTime(){},setValueAtTime(){},cancelScheduledValues(){},linearRampToValueAtTime(){}};
-  return {gain,playbackRate:{},pan:{},delayTime:{},frequency:{},connect(){},disconnect(){},
-    start(t){assert.ok(this.buffer);starts.push(t);},stop(){}};
+  return {gain,connect(){},disconnect(){},stop(){this.stopped=true;},
+    start(t,offset){assert.ok(this.buffer);starts.push({t,offset,source:this});}};
 }
-const ctx={
-  state:'suspended',currentTime:0,
-  createBuffer(channels,length){return {getChannelData:()=>new Float32Array(length)};},
-  createBiquadFilter:node,createDelay:node,createStereoPanner:node,createGain:node,createBufferSource:node,
-  async decodeAudioData(){return {duration:12};},
-};
+const ctx={state:'suspended',currentTime:0,createGain:node,createBufferSource:node,
+  async decodeAudioData(data){
+    const k=new Uint8Array(data)[0];decodes.push(k);return {duration:53,k};
+  }};
 Object.assign(A,{on:true,ctx,musicCue:node()});
+const loading=loadMusic(packed);
+assert.deepEqual(decodes,[0],'campaign startup should not decode the watch library');
 watchMusic('prep',1);
-const opening=starts.length;
-assert.ok(opening>0);
 watchMusic('prep',1);
-tick();
-assert.equal(starts.length,opening);
-assert.equal(clocks.size,1);
-musicMode('silence');
-assert.equal(clocks.size,0);
-watchMusic('combat',1);
+await loading;await drain();
+assert.equal(A.scoreName,'WATCH_PULSE','a late campaign decode must not take the opening');
+assert.equal(starts.length,1);
+assert.equal(decodes.length,3);
 ctx.state='running';
-await loadMusic({M_TRAIN:'AA=='});
-assert.equal(A.scoreName,'WATCH_RELAY','late campaign decode must not replace a cue');
-const before=starts.length;
-ctx.currentTime=81;tick();
-assert.ok(starts.length>before&&starts.length<before+100);
-assert.ok(starts.slice(before).every(t=>t>=81),'do not replay stale beats');
+watchMusic('combat',1);
+assert.equal(starts.length,2,'the first wave was prefetched');
+assert.equal(starts.at(-1).source.loop,true);
+assert.equal(starts.at(-1).source.buffer,A.cues.WATCH_RELAY);
 for(let wave=2;wave<=FINAL_WAVE;wave++){
-  watchMusic('prep',wave);watchMusic('combat',wave);
-  assert.equal(clocks.size,1);
+  for(const phase of ['prep','combat']){
+    watchMusic(phase,wave);
+    await drain();
+    const song=watchTrack(phase,wave);
+    assert.equal(A.scoreName,song.id);
+    assert.equal(starts.at(-1).offset,song.offset);
+    assert.equal(starts.at(-1).source.buffer,A.cues[song.id]);
+    assert.ok(starts.at(-1).source.loop);
+    assert.deepEqual(Object.keys(A.cues).filter(k=>ids.has(k)).sort(),[song.id,song.next].sort());
+  }
 }
 watchMusic('victory',FINAL_WAVE);
-for(let n=0;n<200;n++){ctx.currentTime+=.12;tick();}
-assert.equal(clocks.size,0,'victory resolves once');
+assert.equal(starts.at(-1).source.loop,false);
+const count=starts.length;
 watchMusic('victory',FINAL_WAVE);
-assert.equal(clocks.size,0);
+assert.equal(starts.length,count);
 musicMode('fight');
 assert.equal(A.scoreName,'M_TRAIN');
 assert.equal(clocks.size,1);
+assert.deepEqual(Object.keys(A.cues),['M_TRAIN']);
 parkScore();
 assert.equal(clocks.size+tails.size,0);
-console.log('PASS nine challenge cues, 25 waves, 32-bar loops, pause, belated decode, victory and campaign return');
+assert.ok(starts.every(p=>p.source.stopped));
+
+// Suspend one decode across three commands. A stale completion may neither
+// restart the old wave nor keep decoded PCM after the title has returned.
+let release;
+const stale=new Promise(done=>{release=done;});
+const cache={};
+const bank=watchBank({...ctx,decodeAudioData:()=>stale},cache,packed,x=>x);
+const before=starts.length;
+for(const stage of [plan[0],plan[1],plan[49]]){
+  const pending=bank.start(stage,1,node());
+  await drain();
+  pending.unschedule();pending.stop();
+}
+bank.clear();release({duration:40});await drain();
+assert.deepEqual(cache,{});
+assert.equal(starts.length,before);
+console.log('PASS nine orchestral cues, 25 waves, phrase offsets, bounded cache, native loops, victory and stale decode cancellation');

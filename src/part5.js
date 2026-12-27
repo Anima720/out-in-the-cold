@@ -259,14 +259,21 @@ function enterLevel5() {
   if (T.wheels) T.wheels.visible = false;
   buildStation();
   prewarmHelo();
-  if (T.dshk) { T.dshk.unglue(); GUN_PIVOT.copy(S.mgPivot); T.dshk.yaw.position.copy(GUN_PIVOT); T.dshk.yaw.rotation.y = 0; T.dshk.pitch.rotation.x = 0; T.dshk.yaw.visible = true; }
-  G.mg5 = true;
+  G.mg5 = !G.survival && !!T.dshk;
+  if (T.dshk) {
+    const gun=T.dshk;
+    gun.unglue();
+    GUN_PIVOT.copy(G.mg5 ? S.mgPivot : GUN0);
+    gun.yaw.position.copy(GUN_PIVOT);
+    gun.yaw.rotation.y = gun.pitch.rotation.x = 0;
+    gun.yaw.visible = G.mg5;
+  }
   stationColliders();
   W.fogTarget = W.fogDensity = 0.0125;
   if (A.trainLoop) A.trainLoop.setVol(0);
   stationInterior(); indoorScene();
 }
-// The independent defense uses the same powered station, glass and roof gun.
+// The independent defense uses the powered station with an open roof.
 // It never enters a campaign checkpoint or creates the scripted cast.
 export function prepareSurvivalStation() {
   clear5(); enterLevel5();
@@ -274,7 +281,7 @@ export function prepareSurvivalStation() {
   const lastRpg=Q.lastRpg;
   Q.lastRpg=-99; Q.lockT=Q.hold=0;
   resetPlayer(new THREE.Vector3(-.38,.15,-3.38),-.06);
-  P.canMount=true; WP.clay=2;
+  WP.clay=2;
   A.genLoop=loop('train',{pos:S.genPos.clone().setY(1),vol:.2,ref:4,rate:.55});
   return ()=>{ Q.lastRpg=lastRpg; };
 }

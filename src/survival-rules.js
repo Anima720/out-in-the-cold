@@ -159,7 +159,7 @@ export const SHOP = [
   {id:2, name:'战地补给', price:130, text:'回满生命，补至 4 手雷、3 阔剑'},
   {id:3, name:'防弹插板', price:160, text:'补满护甲，可吸收 70% 伤害'},
   {id:4, name:'加固背心', price:440, text:'护甲上限 +40 并补满，限两次'},
-  {id:5, name:'空对地打击', price:340, text:'优先打击 T 标记，直击可摧毁 BTR', cooldown:30},
+  {id:5, name:'空对地打击', price:340, text:'优先轰炸 T 标记，削弱装甲目标', cooldown:30},
   {id:6, name:'普通小队', team:'regular', price:540, text:'机降、摩托或越野车，按 T 集火'},
   {id:7, name:'武装直升机', price:900, text:'自动掩护直至被击落，限一架', cooldown:0},
   {id:8, name:'舰载机轰炸', price:600, text:'俯视选点，20 秒内引导 3 轮轰炸', duration:20, cooldown:45, manual:true},
@@ -167,7 +167,7 @@ export const SHOP = [
   {id:10, name:'空中炮艇', price:1800, text:'操炮 40 秒，自由切换火炮口径', duration:40, cooldown:90, manual:true},
   {id:11, hotkey:'J', name:'野战工事', price:120, text:'按住 J 挖筑雪垒，最多 3 处', deploy:true, limit:3, duration:1.38, cooldown:0},
   {id:12, hotkey:'K', name:'哨戒机枪', price:640, text:'按住 K 架设，自动索敌，限 2 挺', deploy:true, limit:2, duration:1.74, cooldown:0},
-  {id:13, hotkey:'L', name:'特种小队', team:'elite', price:960, text:'防爆盾掩护，MP5 与手枪交叉射击'},
+  {id:13, hotkey:'L', name:'特种小队', team:'elite', price:960, text:'MP5 与手枪，防爆盾破碎后无法恢复'},
   {id:14, hotkey:'U', name:'陆军野战炮', price:420, text:'手动标点，6 发徐进弹幕', barrage:'field', cooldown:32},
   {id:15, hotkey:'O', name:'战列舰炮击', price:850, text:'手动标点，3 发重炮齐射', barrage:'naval', cooldown:55},
 ];

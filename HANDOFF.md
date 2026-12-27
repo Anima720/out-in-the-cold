@@ -2,6 +2,8 @@
 
 发布分支为 `v6-sandman`。[更新说明](docs/LONG_WATCH.md)收录两章战役、雷达站演习和空中支援的实机截图、价格与操作。`npm ci` 后执行 `npm run build`，`dist/index.html` 即离线版，开局 200 军费。
 
+- 挑战模式移除固定屋顶机枪，主线保留。`tools/test_survival.py` 在两个模式间切换并检查枪架与碰撞。`tools/test_watch_hostiles.mjs` 覆盖 BTR 6000、米-24 2800 生命值以及重武器直击。`tools/test_survival_relief.mjs` 检查特种兵的有限盾牌耐久与破盾后行为。
+- `assets/music/WATCH_*.mp3` 收录九段挑战配乐。只缓存当前和下一段解码数据。`python tools/test_watch_music.py` 检查实机播放、波次切换、暂停、音量和切回战役。
 - 最终波为第 25 波，包含 78 名步兵与 6 辆载具或飞机。用 `python tools/test_watch_finale.py --images` 实测标点、炮击、爆炸破坏、胜利结算和切回战役。此用例运行真实调度器，使用无敌和脚本快速击杀敌军。
 - `U` 和字母 `O` 进入战术地图，确认后消耗库存。按住 `Z` 放大三维炮击镜头。主视角、炮击和飞行共用游戏时钟。切关或重新挑战时应复原地表、木箱和碰撞体。
 - `tools/playtest_train.py` 检查断桥、南岸、冰河与雷达站的联程。`tools/test_south_prompts.py` 和 `tools/test_ice_sights.py` 检查任务交互、换道、弹痕和机枪过热。联程测试使用脚本清理步兵。

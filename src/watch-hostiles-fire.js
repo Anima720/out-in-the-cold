@@ -67,10 +67,11 @@ function shootOther(v,lock){
   toward.subVectors(end,muzzle).normalize();
   const wall=hit?null:rayBoxes(muzzle,toward,154,true,false,v);
   const surface=hit?null:rayGround(muzzle,toward,wall?.t??154)||wall;
-  const shield=rayShields(muzzle,toward,hit?muzzle.distanceTo(end):surface?.t??154);
-  if(shield){
-    end.copy(shield.point);
-    G.fx.impact(end,shield.normal,shield.mat);
+  const guard=rayShields(muzzle,toward,hit?muzzle.distanceTo(end):surface?.t??154);
+  if(guard){
+    end.copy(guard.point);
+    guard.shield.hurt(damage);
+    G.fx.impact(end,guard.normal,guard.mat);
   }else if(hit){
     if(human)unit.hurt(damage,toward,'torso',J.P,{bullet:true,force:3});
     else unit.hurt(damage,toward);

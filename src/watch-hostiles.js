@@ -16,9 +16,13 @@ import { engage } from './watch-hostiles-fire.js';
 const specs={
   suv:   {label:'突击越野车',hp:470,armor:.52,aim:1.14,boom:1.34,reach:6.2},
   truck: {label:'运兵卡车',hp:780,armor:.41,aim:1.73,boom:1.71,reach:7.5},
-  btr:   {label:'BTR 装甲车',hp:3000,armor:.052,aim:1.52,boom:2.2,reach:8.3},
-  hind:  {label:'米-24 武装直升机',hp:1450,armor:.54,aim:0,boom:2.55,reach:9},
+  btr:   {label:'BTR 装甲车',hp:6000,armor:.052,aim:1.52,boom:2.2,reach:8.3},
+  hind:  {label:'米-24 武装直升机',hp:2800,armor:.54,aim:0,boom:2.55,reach:9},
 };
+
+// Extra hull damage at contact, in multiples of each store's own power.
+// A carrier bomb and the lighter automated strike share a payload type.
+const penetration={bomb:4,pass:4,rocket:3,shell:3.5,field:1};
 
 function remove(list,item){
   const i=list.indexOf(item);
@@ -96,7 +100,7 @@ export function createHostiles(s){
         if(rocket||(!opts.support&&!opts.splash&&damage>=1500)){
           // The same round may also throw fragments and create a blast.
           // Only the direct surface contact can spend an armour stage.
-          damage=1500;v.impacts++;
+          damage=Math.min(damage,1500);v.impacts++;
         }else if(opts.splash&&!opts.support)damage*=.21;
         else if(opts.heavy&&!opts.support)damage*=.39;
       }
@@ -106,7 +110,7 @@ export function createHostiles(s){
         wreck(opts.support||s.supporting);
         return true;
       }
-      if(armor && ((v.impacts===1&&!v.rig.impact.visible)||(prev>1500&&v.hp<=1500))){
+      if(armor && ((v.impacts===1&&!v.rig.impact.visible)||(prev>k.hp*.5&&v.hp<=k.hp*.5))){
         scar(v.rig,opts.point);
         play('metal',{pos:v.pos,ref:12,vol:.86});
       }
@@ -188,12 +192,13 @@ export function createHostiles(s){
       // closest point of each oriented collision box instead of a centre dot.
       const d=missDistance(v,pos);
       if(d>=radius)continue;
-      // Measure from the hull, including vertical clearance between the
-      // ground burst and the belly. Only a close heavy air hit defeats a
-      // fresh BTR, never gunfire or a distant blast in the same radius.
-      const lethal=support&&v.kind==='btr'&&d<=2 &&
-        (payload==='bomb'||payload==='pass'||payload==='rocket'||payload==='shell');
-      const amount=lethal?v.maxHp:damage*(1-d/radius);
+      // Allow for belly clearance above a ground burst. The penetration
+      // bonus tapers away by 2 m, leaving the normal blast at longer range.
+      let amount=damage*(1-d/radius);
+      if(support&&d<2){
+        const bonus=v.kind==='btr' ? penetration[payload]??0 : v.air&&payload==='shell' ? .5 : 0;
+        amount+=damage*bonus*clamp((2-d)/1.3,0,1);
+      }
       v.hurt(amount,null,'body',0,{point:pos,support,splash:true});
     }
   }

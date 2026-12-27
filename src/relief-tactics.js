@@ -152,13 +152,13 @@ function destination(s,m,mark){
     const lane=s.plan.units[Math.min(s.sent,s.plan.units.length-1)].lane;
     aim.set(lane==='north'?0:lane==='east'?35:-35,1.46,lane==='north'?-37:-14);
   }
-  const choices=[],elite=m.kind==='elite',point=m.weapon==='pistol';
+  const choices=[],guarded=!!h.shield,point=m.weapon==='pistol';
   for(const post of nav.posts){
     if(nav.parent[post.i]===-1)continue;
     if(m.wounded?post.kind!=='shelter':post.kind==='shelter')continue;
     if(s.squad.some(o=>o!==m&&o.goal&&distance(post,o.goal)<1.23))continue;
     let score=nav.cost[post.i]*.21;
-    if(post.kind==='open')score+=elite?-1:6;
+    if(post.kind==='open')score+=guarded?-1:6;
     if(post.kind==='window'&&!m.wounded)score+=h.hp<60?-3:2;
     if(distance(post,G.player.pos)<1.4)score+=36;
     if(!m.wounded&&reserved(s,post))score+=47;
@@ -169,7 +169,7 @@ function destination(s,m,mark){
       const d=distance(post,aim);
       score+=Math.max(0,7-d)*2+Math.max(0,d-31)*.43;
       score+=Math.abs((post.x-aim.x)*.1)+rr(0,.6);
-      if(elite){
+      if(guarded){
         // The point man screens the station, the automatic weapon holds
         // an offset lane behind him. Both can fight away from sandbags.
         score+=Math.abs(d-(point?13:23))*(point?.8:.54);
@@ -191,11 +191,11 @@ function destination(s,m,mark){
     let value=score;
     test.set(post.x,y+1.58,post.z);
     if(!m.wounded&&!los(test,aim))value+=mark?34:14;
-    if(!los(test.setY(y+.88),aim))value-=m.wounded?8:elite?1:5;
+    if(!los(test.setY(y+.88),aim))value-=m.wounded?8:guarded?1:5;
     for(const e of G.enemies){
       if(!e.h.alive||e.h.hidden||e.h.firstPose||distance(e.h.pos,post)>24)continue;
       if(distance(e.h.pos,post)<4)value+=14;
-      if(los(test,e.h.j[J.Ne]))value+=m.wounded?9:elite?.4:1.4;
+      if(los(test,e.h.j[J.Ne]))value+=m.wounded?9:guarded?.4:1.4;
     }
     if(value<best){best=value;goal=post;}
   }

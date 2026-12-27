@@ -78,6 +78,15 @@
 .watch-quick div { padding:.32em .1em; text-align:center; white-space:nowrap; line-height:1.36; }
 .watch-quick { width:calc(var(--watch-width) * 1.26); grid-template-columns:repeat(3,1fr); }
 .watch-soldier.elite>b { color:var(--amber); }
+.watch-soldier .watch-plate { display:none; }
+.watch-soldier.plated .watch-line { position:relative; margin-top:5px; }
+.watch-soldier.plated .watch-line::before,.watch-soldier.plated .watch-plate {
+  display:block; position:absolute; top:-5px; height:3px;
+}
+.watch-soldier.plated .watch-line::before { content:""; width:100%; background:#e0f5ff2b; }
+.watch-soldier.plated .watch-plate { background:#8ed3ff; }
+.watch-soldier.fragile .watch-plate { background:#ff985f; }
+.watch-soldier.fragile>b,.watch-soldier.broken>b { color:#ff985f; }
 .last-wave .watch-wave { border-color:#ff9267; }
 .last-wave .watch-count strong { color:#ffb27d; }
 .watch-quick div:nth-child(n+5) { border-left:1px solid #def4ff26; }

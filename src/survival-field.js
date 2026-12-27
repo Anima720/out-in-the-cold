@@ -155,7 +155,11 @@ export function sendTeam(s,count=2,transport,kind='regular'){
     m.squadId=id;m.kind=kind;h.invuln=false;
     m.weapon=loadout[i];
     m.maxHp=h.hp=m.weapon==='m4'?100:m.weapon==='mp5'?165:185;
-    if(kind==='elite')issueShield(h,m.weapon);
+    if(kind==='elite')issueShield(h,m.weapon,()=>{
+      // Leave the exposed screening position as soon as the plate fails.
+      m.hitUntil=G.t+2.7;m.goal=m.route=null;m.nextChoice=0;
+      s.shieldBreak={id,until:s.time+2.75};
+    });
     h.defender=true;
     prep(h);
     h.onDeath=()=>{

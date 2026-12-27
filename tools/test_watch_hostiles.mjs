@@ -129,7 +129,7 @@ console.log('PASS vehicle ticket, chained blast, blocked road, wreck during unlo
 function direct(v){
   const point=v.target.h.pos;
   const origin=V3(v.air?12:8,v.air?.4:1.53,0).applyMatrix4(v.group.matrixWorld);
-  const rocket=fireRocket(origin,V3().subVectors(point,origin).normalize(),{owner:'player',speed:155});
+  const rocket=fireRocket(origin,V3().subVectors(point,origin).normalize(),{owner:'player',speed:62});
   for(let i=0;i<20&&G.rockets.length;i++){
     step(1/60);updateRockets(1/60);
   }
@@ -139,29 +139,43 @@ function direct(v){
 {
   const v=start('btr','north');step(6);
   assert.ok(v.driver===null&&v.cabDriver?.sit);
-  const r=direct(v);
-  assert.ok(v.hp===1500&&v.impacts===1&&v.rig.impact.visible);
-  v.hurt(1500,null,'body',0,{heavy:true,projectile:r});
-  assert.equal(v.impacts,1);assert.equal(v.hp,1500);
+  assert.equal(v.maxHp,6000);
+  for(let i=1;i<=3;i++){
+    const r=direct(v);
+    assert.ok(v.active&&v.rig.impact.visible);
+    assert.equal(v.hp,6000-1500*i);
+    v.hurt(1500,null,'body',0,{heavy:true,projectile:r});
+    assert.equal(v.impacts,i);assert.equal(v.hp,6000-1500*i);
+    assert.equal(v.target.h.hp,v.hp);assert.equal(s.kills,0);
+    step(3.1); // empty reload plus time to aim at the moving hull
+    assert.ok(v.active,'BTR withdrew during the RPG reload');
+  }
   direct(v);
-  assert.ok(v.dead&&v.impacts===2&&v.hp===0&&!v.cabDriver);
+  assert.ok(v.dead&&v.impacts===4&&v.hp===0&&!v.cabDriver);
   assert.equal(s.kills,1);assert.equal(s.live.size,0);
   step(10.3);assert.ok(v.removed&&v.collider===null);
 }
-// A central hit from an air strike is lethal. A near miss, a strafing
-// round or the escort's light gun still uses normal splash falloff.
-for(const [payload,radius,power] of [
-  ['bomb',7.5,500],['pass',12.5,640],['bomb',21,1250],
-  ['rocket',10.2,453],['shell',17.6,980]
+// Use an actual hull point. Only a heavy bomb or a naval round should
+// defeat an intact BTR with one hit. Reward only the lethal round.
+for(const [kind,payload,radius,power,contact,count] of [
+  ['btr','bomb',7.5,500,2500,3],['btr','pass',12.5,640,3200,2],
+  ['btr','rocket',10.2,453,1812,4],['btr','bomb',21,1250,6250,1],
+  ['btr','shell',17.6,980,4410,2],['btr','shell',14.6,1480,6660,1],
+  ['btr','field',8.2,480,960,7],['hind','rocket',10.2,453,453,7],
+  ['hind','gun',4.8,148,148,19],['hind','shell',17.6,980,1470,2]
 ]){
-  const v=start('btr','east');step(2);
-  const aim=v.pos.clone();
-  aim.y=ground5(aim.x,aim.z);
-  s.hostiles.strike(aim,radius,power,true,payload);
-  assert.ok(v.dead&&v.hp===0&&v.bySupport&&s.live.size===0,payload);
-  const money=s.money;
-  s.hostiles.strike(aim,radius,power,true,payload);
-  assert.deepEqual([s.kills,s.supportKills,money,s.money],[1,1,280,280]);
+  const v=start(kind,'east');step(2);
+  const aim=v.collider.parts[0].center.clone();
+  const strike=()=>s.hostiles.strike(aim,radius,power,true,payload);
+  for(let i=1;i<count;i++){
+    strike();
+    assert.equal(v.hp,v.maxHp-i*contact);
+    assert.ok(v.active&&s.live.size===1&&s.kills===0&&s.money===200);
+  }
+  strike();
+  assert.ok((v.dead||v.crashing)&&v.hp===0&&v.bySupport&&s.live.size===0,payload);
+  strike();
+  assert.deepEqual([s.kills,s.supportKills,s.money],[1,1,280]);
 }
 {
   const v=start('btr');step(4);
@@ -172,7 +186,7 @@ for(const [payload,radius,power] of [
   }
   const prev=v.hp;
   s.hostiles.strike(aim.clone().add(V3(0,0,11)),21,1250,true,'bomb');
-  assert.ok(v.active&&v.hp>0&&v.hp<prev);
+  assert.ok(v.active&&v.hp>prev-1250&&v.hp<prev);
   s.hostiles.strike(aim,7.5,365,false,'bomb');
   assert.ok(v.active&&v.hp>0&&!s.kills);
 }
@@ -182,14 +196,21 @@ for(const [lane,delay] of [['east',.1],['north',2.8],['west',6.8]]){
     strike:(p,r,power,payload)=>s.hostiles.strike(p,r,power,true,payload),random:mulberry32(72)});
   assert.ok(wing.callStrike(v.target.h.pos,v));
   for(let j=0;j<320;j++){step(1/60);wing.update(1/60);}
-  assert.ok(v.dead&&s.kills===1&&s.supportKills===1&&s.money===280,lane+' '+delay);
+  assert.ok(v.active&&v.hp>0&&v.hp<3600,lane+' '+delay+' '+v.hp);
+  assert.deepEqual([s.kills,s.supportKills,s.money],[0,0,200]);
   wing.dispose();
 }
-console.log('PASS air ordnance one-hit kills, single reward, edge splash and moving BTR tracking');
+console.log('PASS weapon-specific contact damage, single reward, edge splash and moving BTR tracking');
 {
   const v=start('hind','east');step(7);
-  const altitude=v.pos.y,heading=v.yaw;
+  assert.equal(v.maxHp,2800);
+  const r=direct(v);
+  v.hurt(1700,null,'body',0,{heavy:true,projectile:r});
+  assert.ok(v.active&&!v.crashing&&v.hp===1100&&s.kills===0);
+  step(4.5); // reload and reacquire the turning gunship
+  assert.ok(v.active,'Mi-24 left before a second shot');
   direct(v);
+  const altitude=v.pos.y,heading=v.yaw;
   assert.ok(v.crashing&&!v.dead&&v.hp===0);
   assert.equal(s.live.size,0);assert.equal(s.kills,1);
   assert.equal(s.hostiles.targets.length,0);
@@ -201,7 +222,7 @@ console.log('PASS air ordnance one-hit kills, single reward, edge splash and mov
   assert.ok(Math.abs(landingLift(v,ground5))<.02,'wreck suspended in air');
   step(11);assert.ok(v.removed&&!v.collider&&!v.group.parent);
 }
-console.log('PASS actual player rockets, two direct BTR hits, duplicate rejection and Mi-24 descent');
+console.log('PASS four real RPG hits on BTR, two on Mi-24, duplicate rejection and descent');
 
 for(const kind of ['btr','hind'])for(const mode of ['air','turret','cover','wall','soldier']){
   const v=start(kind,'north',2);
@@ -231,7 +252,9 @@ for(const kind of ['btr','hind'])for(const mode of ['air','turret','cover','wall
 }
 for(const kind of ['btr','hind']){
   const v=start(kind),cash=s.money;
-  step(11.2);
+  step((v.air?14:16)-.2);
+  assert.ok(v.active&&s.live.size===1);
+  step(.4);
   assert.ok(!v.active&&s.live.size===0&&s.hostiles.targets.length===0);
   assert.equal(s.kills,0);assert.equal(s.money,cash);
   advance(s,1/60,false,noop);
@@ -262,7 +285,11 @@ for(const kind of ['btr','hind']){
   for(let j=0;j<60*24;j++){step(1/60);wing.update(1/60);}
   assert.ok(attacks>0&&v.hp<v.maxHp,'escort failed to fire through target proxy');
   assert.ok(helo.hp>0&&helo.hp<helo.maxHp&&v.fired>0,'enemy failed to engage escort');
-  if(v.air){step(7.5);assert.ok(v.dead&&s.kills===1&&s.supportKills===1);}
+  if(v.air){
+    assert.ok(v.active&&v.hp>0,'escort downed Mi-24 too quickly');
+    for(let j=0;j<60*8&&v.active;j++){step(1/60);wing.update(1/60);}
+    step(7.5);assert.ok(v.dead&&s.kills===1&&s.supportKills===1);
+  }
   wing.dispose();
 }
 console.log('PASS two-way combat between live air support and BTR or Mi-24');
@@ -284,7 +311,7 @@ for(let n=1;n<=25;n++){
   for(let j=0;j<900&&s.cleared<n;j++){
     G.t+=.05;G.frame++;
     s.hostiles.update(.05);updateField(s,.05);
-    for(const v of [...s.hostiles.active])if(v.t>.87)v.hurt(5000,null,'body',0,{support:true});
+    for(const v of [...s.hostiles.active])if(v.t>.87)v.hurt(v.maxHp,null,'body',0,{support:true});
     advance(s,.05,true,deploy);
     assert.ok(s.live.size<=s.plan.cap);
   }
