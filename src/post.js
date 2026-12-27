@@ -21,6 +21,7 @@ import { lightCanopy } from './trees.js';
 import { airShader, RidgeView } from './atmosphere.js';
 import { placeRange } from './alpine.js';
 import { prepareFoliage } from './foliage.js';
+import { relayOnCloth } from './actor-shade.js';
 import { updateActorDetail } from './actor-detail.js';
 import { W } from './world.js';
 import { placeSun, prepareSunCull, illuminateCarried } from './sunlight.js';
@@ -92,6 +93,7 @@ class ScenePass extends Pass {
     this.cover.update(r,W,camera,this.primeGas);
     lightCanopy(W);
     prepareFoliage(camera,W.sun);
+    relayOnCloth(G.lvl===5?G.relayLighting:null);
     updateActorDetail(camera);
     prepareSunCull(W,camera);
     for(const view of this.surfaces)view.update(camera);

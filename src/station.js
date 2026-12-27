@@ -23,6 +23,7 @@ import { perimeterFence, watchPerimeter } from './station-perimeter.js';
 import { stationRock } from './station-rock.js';
 import { nightApron } from './station-night.js';
 import { ridgeColumn } from './ridge-column.js';
+import { castRelayShadows } from './relay-shadows.js';
 import { groundContacts } from './station-shadows.js';
 import { serviceBeacons } from './station-service.js';
 import { bindSections } from './station-sections.js';
@@ -456,6 +457,8 @@ export function stationColliders() {
     S.root.add(S.perimeter.root);
     S.apron=nightApron(S);
   }
+  S.castBodies??=castRelayShadows(S,ground5);
+  S.castBodies(false);
   S.refreshContacts??=groundContacts(S.root,ground5);
   S.column??=ridgeColumn(S.root,ground5);S.column.node.visible=false;
   G.relayColumn=S.column;

@@ -15,6 +15,7 @@ import { PP, initPost, applyPost, resizePost, renderPost } from './post.js';
 import { FX } from './fx.js';
 import { updateNades, NADES } from './grenade.js';
 import { buildDShK, updateTrain, T } from './train.js';
+import { S as station } from './station.js';
 import { initHumans, updateHumans } from './humans.js';
 import { initFX, updateFX } from './fx.js';
 import { prepareAudio, initAudio, resumeAudio, suspendAudio, stopAllLoops, updateListener, loop, A, play, musicMode, watchMusic, parkScore, enterScore, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
@@ -367,6 +368,7 @@ function tick(rdt, render, primeGame=false) {
     }
     T.dshk?.movement?.animate(G.t);
     updateHumans(dt);
+    if(G.lvl===5)station.castBodies?.(G.survival||G.stationBattle);
     if(!finished&&!G.north&&!G.coldRoad?.riding)updatePickups();
     updateSignal(dt,P,WP,WDEF,!G.north && !G.survival && !G.coldRoad && !(G.lvl===5 && D.p5?.ph==='finale'));
     updateFX(dt);

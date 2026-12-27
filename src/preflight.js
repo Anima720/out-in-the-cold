@@ -168,7 +168,10 @@ function launch(r, vm, key) {
         if(G.lvl===3&&!G.sleds.some(v=>v.kind==='btr'))stageCarrier().group.traverse(loadModel);
         loadModel(scene.getObjectByName('Loose weapon contacts'));
         for(const o of [G.fx?.tracerMesh,G.fx?.debrisMesh,G.fx?.decalMesh,G.fx?.snow?.mesh])loadModel(o);
-        if(G.lvl===5)loadModel(scene.getObjectByName('Watch / ground contacts'));
+        if(G.lvl===5){
+          loadModel(scene.getObjectByName('Watch / ground contacts'));
+          loadModel(scene.getObjectByName('Watch / cast silhouettes'));
+        }
         visitLoadouts(loadModel);
         for(const f of Object.values(HR.f))for(const part of f.weapons)loadModel(part);
         if(!G.survival){

@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { G,THREE as T } from '../src/core.js';
+import { J } from '../src/humans.js';
+import { castRelayShadows } from '../src/relay-shadows.js';
+
+const v=(x,y,z)=>new T.Vector3(x,y,z),lamp=v(-5,5,-30);
+const pool=new T.Vector4(-1,-25,3.8,1);
+const grid={pools:{value:[pool]},heads:[[lamp]],power:{value:1}};
+const room={powered:true,lamp:new T.PointLight(),root:new T.Group(),lampGrid:grid};
+room.lamp.position.set(0,3.4,0);
+G.camera=new T.PerspectiveCamera();G.quality='high';
+G.camera.position.set(0,1.7,-19);
+const height=(x,z)=>x>3?-.13:0;
+const h={alive:true,pos:v(-2,0,-26),j:[]};
+for(let j=0;j<=J.TR;j++)h.j.push(v(-2,.87,-26));
+h.j[J.Hc].y=1.76;h.j[J.AL].y=0;
+G.humans=[h];
+const refresh=castRelayShadows(room,height),mesh=room.root.children[0];
+const tex=mesh.material.uniforms.poseSheet.value,image=tex.image.data;
+function check(on){
+  refresh(true);
+  assert.equal(mesh.visible,on);
+  if(on){
+    assert.ok(image.every(Number.isFinite));
+    assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
+    assert.ok(!mesh.material.depthWrite&&mesh.geometry.drawRange.count>0);
+  }else assert.equal(mesh.geometry.drawRange.count,0);
+}
+check(true);
+assert.equal(image[J.AL*4],-2,'grounded ankle stays over its real footprint');
+assert.ok(image[J.Hc*4]>-1&&image[J.Hc*4+1]>-24);
+assert.ok(image[J.Hc*4+3]>image[J.AL*4+3],'larger penumbra at head height');
+const upright=image[J.Hc*4];
+h.j[J.Hc].y=1.06;check(true);
+assert.ok(image[J.Hc*4]<upright);
+h.shield={group:{position:v(-1.81,.92,-25.5),visible:true},hp:1,right:v(1,0,0)};
+check(true);
+assert.equal(mesh.geometry.attributes.address.getY(0),1);
+assert.ok(image[19*4]<image[20*4]&&image[21*4+1]>image[20*4+1]);
+h.shield=null;check(true);assert.equal(mesh.geometry.attributes.address.getY(0),0);
+pool.w=0;check(false);pool.w=1;check(true);
+grid.power.value=0;check(false);grid.power.value=1;
+room.powered=false;check(false);room.powered=true;
+h.sit={};check(false);h.sit=null;
+G.quality='low';check(false);G.quality='medium';check(true);
+const step=v(3,.15,26);
+h.pos.add(step);for(const j of h.j)j.add(step);
+check(true);
+for(let i=0;i<49;i++)assert.ok(Math.abs(mesh.geometry.attributes.position.getY(i)-.153)<1e-5);
+G.humans=Array.from({length:39},()=>h);check(true);
+assert.equal(mesh.geometry.drawRange.count,mesh.geometry.index.count);
+refresh(null);
+assert.ok(!mesh.visible);
+console.log('PASS projected boots, crouch, plate, broken head, power, interior floor, fixed capacity and reset');
