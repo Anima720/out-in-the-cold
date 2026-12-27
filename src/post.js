@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Glow } from './glow.js';
 import { worldFocus } from './focus.js';
+import { exposeProbe } from './scene-probe.js';
 import { setGear } from './optic-contact.js';
 import { HorizonAO } from './horizon.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -77,6 +78,7 @@ class ScenePass extends Pass {
     if (u.dust.value && G.mineLamps) u.mineHeads.value = G.mineLamps.field;
     // Simulation moves the player after updateWorld. Use the camera being
     // drawn for both the light grid and the camera-relative weather.
+    exposeProbe(r,camera,false);
     placeSun(W,camera);
     lightCanopy(W);
     prepareFoliage(camera,W.sun);
@@ -112,6 +114,7 @@ class ScenePass extends Pass {
     if(!G.scene.background?.isColor)r.clear();
     if(thermalActive())renderThermal(r,G.scene,camera,G.survival);
     else r.render(G.scene,camera);
+    if(prime)exposeProbe(r,camera,true);
     if(direct)return;
     this.volume.render(r,W,camera,thermalActive());
     this.ao.render(r,camera,W.sunDir,W.sun.castShadow?Math.min(1,W.sun.intensity*.68):0,

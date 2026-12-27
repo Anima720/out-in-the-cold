@@ -6,6 +6,7 @@ import { primeDetail } from './actor-detail.js';
 import { THREE, G } from './core.js';
 import { PP } from './post.js';
 import { W } from './world.js';
+import { forgetProbe, scheduleProbe } from './scene-probe.js';
 import { primeRigShadow } from './rig-shadow.js';
 import { stageCarrier } from './carrier.js';
 import { sledMesh } from './snowmobile.js';
@@ -354,6 +355,7 @@ export function cancelPreparation(){
 
 export function invalidateStage() {
   cancelPreparation();
+  forgetProbe();
   releaseDepth();
   ready = null;
   if (badge) badge.hidden = true;
@@ -382,6 +384,7 @@ export function stage(vm) {
   if (G.paused) { if (badge) badge.hidden = true; return 1; }
   if (!job || job.key !== section()) {
     cancelPreparation();
+    forgetProbe();
     job = {key:section()};
     banner(true);
     note.textContent = G.wingFilm?'准备海况':'准备场景';
@@ -428,7 +431,10 @@ export function stage(vm) {
     return 1;
   }
   G.survival?.flightRig?.submit(r);
-  if(PP.scene&&!G.wingFilm)PP.scene.primeGas=true;
+  if(PP.scene&&!G.wingFilm){
+    scheduleProbe(r,W.env,vm);
+    PP.scene.primeGas=true;
+  }
   ready = section(); job = null;
   return -1;
 }

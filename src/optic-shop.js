@@ -1,4 +1,5 @@
 import { G, THREE, clamp } from './core.js';
+import { glassLight,glassUniforms } from './scene-probe.js';
 import { IN } from './indoor.js';
 import { mat4 } from './geom.js';
 import { finish as F, H, assembly, turned, band, screw, side, plate, mark, ribs, mergeInto } from './armory.js';
@@ -8,16 +9,21 @@ import { finish as F, H, assembly, turned, band, screw, side, plate, mark, ribs,
 export function coated(g,shape,x,y,z,round){
   const material=new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,
-    uniforms:{roundLens:{value:round?1:0},daylight:{value:1}},
+    uniforms:{...glassUniforms(),roundLens:{value:round?1:0},daylight:{value:1}},
     vertexShader:`varying vec2 v;
       varying vec3 ray;
+      varying vec3 incoming,curvature;
       void main(){
         v=uv*2.-1.;
         ray=normalize((vec4(-modelViewMatrix[3].xyz,0.)*modelViewMatrix).xyz);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        incoming=(modelViewMatrix*vec4(position,1.)).xyz;
+        curvature=normalMatrix*vec3(v*vec2(.114,.094),1.);
+        gl_Position=projectionMatrix*vec4(incoming,1.);
       }`,
     fragmentShader:`varying vec2 v;
       varying vec3 ray;
+      varying vec3 incoming,curvature;
+      ${glassLight}
       uniform float roundLens,daylight;
       float hash(vec2 p){
         vec3 u=fract(p.xyx*vec3(.102,.138,.123));
@@ -39,6 +45,14 @@ export function coated(g,shape,x,y,z,round){
         c+=vec3(.52,.52,.39)*exp(-90.*abs(length(p+vec2(.14,-.21))-.97))*angle;
         float dust=smoothstep(.977,1.,hash(floor(v*73.)))*(.1+.45*border);
         float a=min(.72,.025+.214*border+(.24+.124*daylight)*angle+.145*dust);
+        // The straight optical axis remains neutral. Tilt the housing to
+        // see the scene slide across the meniscus and the dielectric rim.
+        float rim=max(.8*border,angle);
+        vec3 radiance=glazing(incoming,curvature);
+        vec3 flare=vec3(.824,.964,1.036)+vec3(.131,-.055,-.106)*cos(7.*f);
+        c*=1.-.394*reflectSite*rim;
+        c+=radiance*flare*rim*(.893+.578*angle);
+        a=min(.805,a+reflectSite*rim*.132);
         gl_FragColor=vec4(c+vec3(.64,.53,.35)*dust,a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

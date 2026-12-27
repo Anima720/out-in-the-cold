@@ -1,6 +1,7 @@
 // Left wrist instrument. Static dial artwork and machined parts share one
 // draw. Only the three directions of the hands change with simulation time.
 import { G, THREE, V3 } from './core.js';
+import { glassLight, glassUniforms } from './scene-probe.js';
 import { canvasTex, mat4, rbox, colorize } from './geom.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -85,10 +86,11 @@ export function watchMaterial() {
     }
   };
   m.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms,glassUniforms());
     shader.uniforms.hourDir = { value: directions[0] };
     shader.uniforms.minuteDir = { value: directions[1] };
     shader.uniforms.secondDir = { value: directions[2] };
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + dialShader)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + dialShader + glassLight)
       .replace('#include <map_fragment>', `
         bool face = vMapUv.x >= 0.;
         if (face) diffuseColor.rgb = readDial(vMapUv * 2. - 1., texture2D(map, vMapUv).rgb);
@@ -103,11 +105,17 @@ export function watchMaterial() {
         if (face) {
           float glare = dot(totalSpecular, vec3(.22, .7, .08));
           outgoingLight = totalDiffuse + totalEmissiveRadiance + totalSpecular / (1. + 15. * glare);
+          vec2 dial=vMapUv*2.-1.;
+          float edge=smoothstep(.72,1.,length(dial));
+          vec3 cover=normalize(normal+.055*vec3(dial,0.));
+          float glancing=pow(1.-clamp(dot(normalize(vViewPosition),cover),0.,1.),2.);
+          outgoingLight+=glazing(-vViewPosition,cover)*vec3(.792,.938,1.)*(.059+.135*edge+.196*glancing);
+          outgoingLight*=1.-.239*edge;
         }
         #include <opaque_fragment>
       `);
   };
-  m.customProgramCacheKey = () => 'fieldWatchV1';
+  m.customProgramCacheKey = () => 'fieldWatchV2';
   return m;
 }
 
