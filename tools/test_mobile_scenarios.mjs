@@ -18,6 +18,7 @@ const bundle=await build({stdin:{resolveDir:fileURLToPath(new URL('../',import.m
   export { P } from './src/player.js';
   export { HUD } from './src/hud.js';
   export { D } from './src/director.js';
+  export { stageCarrier } from './src/carrier.js';
   export { BTR,surfGround } from './src/cave.js';
   export { StationHind,launchMissile,updateMissiles,Q } from './src/part5.js';
   export { ground5,buildStation,stationColliders } from './src/station.js';
@@ -36,7 +37,7 @@ const bundle=await build({stdin:{resolveDir:fileURLToPath(new URL('../',import.m
 }]});
 globalThis.window={};
 const mod=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
-const {G,THREE,V3:v,TX,M,W,Builder,P,HUD,D,BTR,surfGround,StationHind,launchMissile,
+const {G,THREE,V3:v,stageCarrier,TX,M,W,Builder,P,HUD,D,BTR,surfGround,StationHind,launchMissile,
   updateMissiles,Q,ground5,buildStation,stationColliders,initHumans,clearHumans,updateVehicles,
   fireRocket,clearVehicles,sendHelos,updateHelos,clearHelos,helosBusy,clearAssault,
   raycast,los,addBox,rayBody,travelBlocked,syncBody,insideBody,reseed,mulberry32}=mod;
@@ -68,6 +69,7 @@ function station() {
   W.geo={tree1:new THREE.BoxGeometry(),tree2:new THREE.BoxGeometry(),scrub:new THREE.BoxGeometry()};
   const originals=Object.getOwnPropertyDescriptors(Builder.prototype);
   for (const k of Object.keys(originals)) if (k!=='constructor') Builder.prototype[k]=function(){return this;};
+  Builder.prototype.geometry=()=>new THREE.BoxGeometry(); // standalone rotating fan blades
   Builder.prototype.build=()=>[]; // station iterates the list of material batches
   try { buildStation(); stationColliders(); } finally { Object.defineProperties(Builder.prototype,originals); }
 }
@@ -206,7 +208,12 @@ try {
   console.log('PASS blocked route stops short for emergency unloading');
   clear();
   G.groundFn=surfGround; G.lvl=3;
+  const parked=stageCarrier();
+  assert.equal(parked,stageCarrier());
+  assert.equal(parked.group.parent,null);
   const b=new BTR([[2,-130],[0,-90],[3,-55],[0,-28]]);
+  assert.equal(b.rig,parked);
+  assert.ok(stageCarrier()!==b.rig && stageCarrier().wheels!==b.rig.wheels);
   const driver=b.cabDriver; const start=b.pos.clone();
   advance(34,()=>updateVehicles(dt)); assert.ok(start.distanceTo(b.pos)>1);
   const shoot=()=>{

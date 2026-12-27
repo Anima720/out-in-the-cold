@@ -15,7 +15,7 @@ import { treeMeshes } from './trees.js';
 import { Human, J } from './humans.js';
 import { seated, darken, releaseRig } from './motor-kit.js';
 import { hitMechanism,machineTick,secondaryFire } from './machine-damage.js';
-import { carrier, carrierHit, runCarrier, scar } from './carrier.js';
+import { acquireCarrier, carrierHit, runCarrier, scar } from './carrier.js';
 import { attachBody, detachBody, rayBody, syncBody, bumpPlayer, travelBlocked } from './mobile-collision.js';
 import { roadRig } from './motor-vehicles.js';
 import { Mate, TOK, shootAtPlayer } from './ai.js';
@@ -557,7 +557,7 @@ class BTR {
     this.isSled = true; this.kind = 'btr'; this.path = path.map(([x, z]) => new THREE.Vector3(x, surfGround(x, z), z)); this.i = 1; this.dir = 1;
     this.pos = this.path[0].clone(); this.yaw = Math.PI; this.v = 0; this.dead = false;
     this.hp = 3000; this.impacts = 0; this.smokeT = 0; this.driver = this.gunner = null;
-    this.rig = carrier(); this.group = this.rig.group; this.tur = this.rig.turret;
+    this.rig = acquireCarrier(); this.group = this.rig.group; this.tur = this.rig.turret;
     G.scene.add(this.group);
     // The driver is protected by the hull. Keep him out of the enemy cap
     // and AI target selection, and retire him with his vehicle.

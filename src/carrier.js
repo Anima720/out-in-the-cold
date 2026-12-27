@@ -303,6 +303,17 @@ function build() {
   return group;
 }
 
+// Preparing the complete rig keeps both LODs and the instanced wheel VAOs
+// alive between the cage ride and the first sight of the carrier. Never
+// return a rig that's already been driven, damaged or attached to a scene.
+let reserved;
+export function stageCarrier() { return reserved ??= carrier(); }
+export function acquireCarrier() {
+  const rig=stageCarrier();
+  reserved=null;
+  return rig;
+}
+
 export function carrier() {
   const group=(model??=build()).clone(),find=name=>group.getObjectByName(name);
   return {group,layout,cab,wheel:find('steering'),wheels:fitWheels(group,layout),

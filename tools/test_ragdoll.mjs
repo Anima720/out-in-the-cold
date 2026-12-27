@@ -33,6 +33,7 @@ M.concrete=M.steel=new THREE.MeshStandardMaterial();
 W.mat={snow:M.steel,tree:M.steel,scrub:M.steel};
 W.geo={tree1:new THREE.BoxGeometry(1,1,1),tree2:new THREE.BoxGeometry(1,1,1),scrub:new THREE.BoxGeometry(1,1,1)};
 for(const key of Object.getOwnPropertyNames(Builder.prototype))if(key!=='constructor')Builder.prototype[key]=function(){return this;};
+Builder.prototype.geometry=()=>new THREE.BoxGeometry(); // standalone rotating fan blades
 Builder.prototype.build=()=>[]; // station iterates the list of material batches
 buildStation();stationColliders();
 console.log('Actual station collision boxes:',G.boxes.length);
