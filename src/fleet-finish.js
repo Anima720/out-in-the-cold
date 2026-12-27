@@ -1,8 +1,9 @@
 // A single tile in material space, shared by moving armour and aircraft.
 // R carries salt and oxide coverage, G carries fine pitting and scores,
 // BA the two surface derivatives. Mipmaps keep the fine relief still.
-import { THREE as T, mulberry32,clamp } from './core.js';
+import { G,THREE as T, mulberry32,clamp } from './core.js';
 import { IN } from './indoor.js';
+const roadWinter={get value(){return G.coldRoad?.riding?.612:IN.u.uSnowCov.value;}};
 let grain;
 export function paintWear(){
   if(grain)return grain;
@@ -114,7 +115,7 @@ export function fleetFinish(m,road=false){
   m.onBeforeCompile=function(sh,r){
     prior.call(this,sh,r);
     sh.uniforms.maintenance={value:paintWear()};
-    sh.uniforms.roadSnow=IN.u.uSnowCov;
+    sh.uniforms.roadSnow=roadWinter;
     sh.vertexShader=vary+'attribute vec2 panelMask;\n'+sh.vertexShader.replace('#include <begin_vertex>',
       `#include <begin_vertex>
         fleetP=position; fleetN=normal; fleetFinish=panelMask;

@@ -116,6 +116,8 @@ class ScenePass extends Pass {
     const needDepth=!!(gas || u.dust.value || u.refraction.value || u.aperture.value.z>=.48 || this.ao.enabled || this.volume.enabled);
     const direct=!this.rt.samples && !needDepth;
     this.rt.resolveDepthBuffer=needDepth;
+    const road=G.coldRoad;
+    if(road?.iceMirror)road.iceMirror.capture(r,G.scene,camera,W,q,road.time,G.s,prime);
     r.setRenderTarget(direct?writeBuffer:this.rt);
     if(!G.scene.background?.isColor)r.clear();
     if(thermalActive())renderThermal(r,G.scene,camera,G.survival);

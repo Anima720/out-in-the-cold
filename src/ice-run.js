@@ -48,6 +48,7 @@ export function startIce(r,k){
   const [a,b]=r.crew,truck=r.truck,radio=roadRadio(r,half);
   G.s=ride.start;G.v=G.vTarget=half?22:17;G.vRate=4.8;
   const valley=buildIceValley(r.root),obstacles=stageIceRoad(r.root,G.s),dash=iceDash(r,P,WP);
+  r.iceMirror=valley.mirror;
   const idle=loop('train',{vol:.34,rate:.81}),wind=loop('wind',{vol:.12,rate:1.51});
   let action=PURSUIT.findIndex(e=>e.at>G.s),slow=0,damper=0,notice='',hind=null;
   let spray=0,burst=0,steam=false,brokenTower=false;
@@ -73,6 +74,7 @@ export function startIce(r,k){
   };
   function position(){
     truck.drive(ride.x,G.s,clamp(ride.vx/9,-1,1),r.time);
+    r.iceMirror.ruts.track(ride.x,G.s,truck.group.rotation.y);
     r.moveGun();
   }
   function damage(amt){
@@ -193,8 +195,20 @@ export function startIce(r,k){
     idle.setRate(.51+G.v*.02);idle.setVol(.18+G.v*.007);wind.setVol(G.v*.006);
     spray-=dt;
     if(spray<0&&G.v>2){
-      spray=.051;
-      for(const side of [-1,1])G.fx.smoke(vec(ride.x+side*1.33,.16,2.42),{size:.61,grow:1.08,life:.63,color:0xcbe3ef,alpha:.39,vy:.52,wind:1});
+      spray=.028;
+      const speed=clamp(G.v/21,0,1),yaw=truck.group.rotation.y,skid=Math.abs(ride.vx);
+      for(const side of [-1,1]){
+        const x=ride.x+side*1.087+2.3*Math.sin(yaw);
+        const shear=Math.max(0,-side*ride.vx);
+        G.fx.alpha.spawn(x,.147,2.47,side*(1.01+shear*.215),.814+.082*shear,2.32,{
+          life:.395+skid*.012,size:.266,size1:1.07+shear*.067,c:[.64,.738,.79],alpha:.301*speed,
+          drag:1.07,grav:1.53,wind:1,stretch:.235,rotation:side*2.05
+        });
+        G.fx.alpha.spawn(x+.173*side,.093,2.86,side*.74,.217,.29,{
+          life:.763,size:.74,grow:2.49,c:[.68,.807,.875],alpha:.119*speed,wind:1,
+          fadeIn:.121,rotation:G.s*1.47,rv:.39*side
+        });
+      }
     }
     burst-=dt;
     if(burst<=0){

@@ -3,6 +3,8 @@
 import { THREE as T, G, clamp, smooth, lerp, mulberry32 } from './core.js';
 import { W } from './world.js';
 import { M } from './mats.js';
+import { treadHistory,traceGLSL } from './ice-track.js';
+import { IceReflection,riverOptics,reflectedBank } from './ice-reflection.js';
 import { fieldGradient } from './atmosphere.js';
 import { mat4, canvasTex } from './geom.js';
 import { trackCell, trackForest } from './trees.js';
@@ -111,7 +113,7 @@ function fractureMap(){
   return tex;
 }
 
-function riverMaterial(cracks){
+function riverMaterial(cracks,mirror){
   const mat=new T.MeshStandardMaterial({
     name:'Wind-scoured ice road',map:M.ice.map,normalMap:M.ice.normalMap,
     roughness:.63,metalness:0,envMapIntensity:.63,
@@ -119,15 +121,19 @@ function riverMaterial(cracks){
   mat.normalScale.setScalar(.39);
   mat.onBeforeCompile=sh=>{
     Object.assign(sh.uniforms,{
-      iceBreak:{value:cracks},snowGrain:{value:M.snow.map},
+      ...mirror.u,...mirror.ruts.uniforms,iceBreak:{value:cracks},snowGrain:{value:M.snow.map},
       skyField:W.sky.material.uniforms.lattice,rimFog:{value:W.fogColor},
       zenith:W.sky.material.uniforms.top,
     });
-    sh.vertexShader='attribute vec4 river; attribute float shelter; varying vec4 vRiver; varying vec3 vRun;\n'+sh.vertexShader
+    sh.vertexShader='varying vec3 vIcePoint;attribute vec4 river; attribute float shelter; varying vec4 vRiver; varying vec3 vRun;\n'+sh.vertexShader
       .replace('#include <begin_vertex>',`#include <begin_vertex>
+        vIcePoint=(modelMatrix*vec4(position,1.)).xyz;
         vRun=vec3(position.x,-position.z,shelter);vRiver=river;`);
     sh.fragmentShader=`
       varying vec4 vRiver; varying vec3 vRun;
+      ${riverOptics}
+      uniform sampler2D wheelPath;
+      uniform vec4 wheelSpan;
       uniform sampler2D iceBreak,snowGrain,skyField;
       uniform vec3 rimFog,zenith;
       ${fieldGradient}
@@ -164,12 +170,24 @@ function riverMaterial(cracks){
           (1.-smoothstep(.04,.19,fwidth(p.y))));
         float traffic=clamp(marks*traction+.64*centre+.89*ski,0.,1.)*
           (.93-.42*wind)*(1.-smoothstep(.09,.6,aa))*route;
-        float glaze=clamp(cover*(1.-.55*traffic),0.,1.);
+        ${traceGLSL}
+        float scoured=smoothstep(.31,.73,bank.x*.66+.47*drift.x)*road;
+        float glaze=clamp(cover*(1.-.683*traffic)*(1.-.46*scoured),0.,1.);
+        glaze=mix(glaze,1.,.598*min(rut,1.));
+        glaze*=1.-.473*fresh;
         vec3 core=vec3(.016,.063,.089)+diffuseColor.rgb*vec3(.11,.192,.23);
         core+=vec3(.28,.43,.52)*(vein.g+.24*vein.b);
         core*=1.-.57*vein.r;
+        vec3 eyeUnder=normalize(vViewPosition)*mat3(viewMatrix);
+        vec3 under=refract(-eyeUnder,vec3(0.,1.,0.),.76);
+        vec2 buried=broken+vec2(under.x,-under.z)*vec2(.017,.013)/max(.23,-under.y);
+        vec3 fissure=texture2D(iceBreak,buried).rgb;
+        core*=1.-.31*fissure.r;
+        core+=vec3(.063,.149,.182)*(fissure.g+fissure.b)*(.34+.66*wind);
         vec3 powder=snow*mix(vec3(.69,.78,.89),vec3(1.06),wind);
-        powder*=1.-.29*traffic+.091*plough*route;
+        powder*=1.-.29*traffic+.091*plough*route+.237*rut;
+        core*=1.-.226*treadBlock;
+        core+=vec3(.06,.074,.089)*rut;
         // The vehicle tracks turn onto the landing. A dark lead of open
         // water cuts across the old route beyond its last safe parking area.
         float melt=0.;
@@ -188,6 +206,7 @@ function riverMaterial(cracks){
         roughnessFactor=mix(mix(.241+.17*vein.g,.78,glaze),.36,melt);`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         vec2 tilt=vec2(-drift.y,drift.z)*(.021+glaze*.112);
+        tilt.x+=tireEdge*.254;
         tilt.x+=.063*sign(trench)*sign(path)*plough*route;
         tilt+=melt*vec2(.013*bank.y,.035*bank.z);
         normal=normalize(mix(normal,nonPerturbedNormal,.31+.49*glaze)+
@@ -204,7 +223,8 @@ function riverMaterial(cracks){
         float peak=max(max(iceSun.r,iceSun.g),iceSun.b);
         outgoingLight-=reflectedLight.directDiffuse*vRun.z;
         outgoingLight-=iceSun*(1.-(1.-vRun.z)/(1.+.91*max(0.,peak-.29)));
-        outgoingLight=mix(outgoingLight,sky*vRiver.w,.51*reflection);
+        outgoingLight=mix(outgoingLight,sky*vRiver.w,(.51-.381*mirrorAmount)*reflection);
+        ${reflectedBank}
         #include <opaque_fragment>`);
   };
   mat.customProgramCacheKey=()=>'river-ice';
@@ -290,7 +310,7 @@ function landscape(group,materials){
       }
       g.setDrawRange(a*rowCount,(b-a)*rowCount);
     };
-    return {g,points,normal,uv,data,range};
+    return {mesh:m,g,points,normal,uv,data,range};
   }
   const ice=strip(riverWidth,4,'river',materials.river);
   const bank=strip(banks,2,'shelf',materials.bank);
@@ -381,7 +401,7 @@ function landscape(group,materials){
     const hi=clamp(Math.ceil((b-START)/STEP),lo,count-1);
     ice.range(lo,hi);bank.range(lo,hi);
   }
-  return {height,window};
+  return {height,window,ice:ice.mesh};
 }
 
 function clearing(side,d,u){
@@ -505,9 +525,9 @@ function enamel(){
   },{repeat:false,seed:532});
 }
 
-function finishes(fractures,plates){
+function finishes(fractures,plates,mirror){
   return {
-    river:riverMaterial(fractures),bank:bankMaterial(),
+    river:riverMaterial(fractures,mirror),bank:bankMaterial(),
     haze:new T.MeshBasicMaterial({
       name:'Valley mist',color:W.fogColor,vertexColors:true,transparent:true,
       depthWrite:false,fog:false,side:T.DoubleSide,forceSinglePass:true,
@@ -1077,7 +1097,9 @@ function riverStand(stand){
 export function buildIceValley(root){
   const route=new T.Group();
   route.name='Winter road / frozen river';
-  const cracks=fractureMap(),plates=enamel(),materials=finishes(cracks,plates);
+  const mirror=new IceReflection();
+  mirror.ruts=treadHistory();
+  const cracks=fractureMap(),plates=enamel(),materials=finishes(cracks,plates,mirror);
   const terrain=landscape(route,materials),chunks=new Map(),segments=[];
   const wires=new WireBatch();
   function put(group,d,radius){
@@ -1095,6 +1117,7 @@ export function buildIceValley(root){
   const forest=trackForest(chunks,W.geo,W.mat);
   const mist=valleyMist(materials.haze);
   route.add(forest,mist);
+  mirror.ice=terrain.ice;mirror.mist=mist;
   electricity(terrain,materials,put,wires);
   site('Winch landing',84,26,-H,12,landing);
   site('Western spillway',540,-26,H,35,sluice);
@@ -1146,9 +1169,9 @@ export function buildIceValley(root){
     route.traverse(o=>{if(o.geometry)owned.add(o.geometry);});
     for(const g of owned)g.dispose();
     for(const m of Object.values(materials))m.dispose();
-    cracks.dispose();plates.dispose();
+    mirror.ruts.dispose();mirror.dispose();cracks.dispose();plates.dispose();
     route.clear();chunks.clear();segments.length=0;
   }
   update(G.s||0,0);
-  return {update,dispose};
+  return {update,dispose,mirror};
 }
