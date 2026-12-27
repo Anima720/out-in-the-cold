@@ -5,7 +5,12 @@ import { actorIndices } from './actor-indices.js';
 // joint pose, colours, UVs, material and bounds. Pick level by angular size
 // at the current optical zoom, regardless of dynamic resolution.
 const cache=new WeakMap(),actors=new WeakMap();
-const decode=src=>new Uint16Array(Uint8Array.from(atob(src),c=>c.charCodeAt(0)).buffer);
+function decode(src){
+  if(Uint8Array.fromBase64)return new Uint16Array(Uint8Array.fromBase64(src).buffer);
+  const bin=atob(src),bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return new Uint16Array(bytes.buffer);
+}
 function makeViews(g,data){
   const full=g.index.array,far=decode(data.distant),caster=decode(data.shadow);
   const packed=new Uint16Array(full.length+far.length+caster.length);
@@ -61,11 +66,17 @@ export function updateActorDetail(camera){
         layer.geometry=d<cutoff*cutoff?near:mid;
       }else layer.geometry=base;
     }
+    // Full geometry needs no reduced index arrays. Only restore actors
+    // that actually used one before a quality change or a camera cut.
+    if(full){
+      const views=actors.get(av);
+      if(views&&(av.mesh.geometry===views.distant||av.mesh.geometry===views.near))av.mesh.geometry=av.model.g;
+      continue;
+    }
     if(!actors.has(av))actors.set(av,prepare(av));
     const views=actors.get(av);
     if(!views)continue;
     const mesh=av.mesh;
-    if(full){mesh.geometry=av.model.g;continue;}
     const threshold=mesh.geometry===views.distant?12:15;
     mesh.geometry=mesh.position.distanceToSquared(camera.position)*zoom*zoom>threshold*threshold
       ?views.distant:views.near;

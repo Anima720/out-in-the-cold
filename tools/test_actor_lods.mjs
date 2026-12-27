@@ -40,6 +40,11 @@ for(const [name,lod] of Object.entries(actorIndices)){
     assert.deepEqual(g.index.array.subarray(start,start+count),ix);
     assert.equal(g.attributes.position,geo.attributes.position);
   };
+  const shadowHook=distant.onBeforeShadow;
+  G.quality='high';updateActorDetail(camera);
+  assert.equal(distant.geometry,geo);
+  assert.equal(distant.onBeforeShadow,shadowHook,'full resolution never prepares reduced indices');
+  G.quality='medium';
   updateActorDetail(camera);verify(near,full);verify(distant,far);
   assert.equal(crew.av.mesh.geometry,geo);
   for(const mesh of [near,distant]){
