@@ -10,8 +10,9 @@ import { speechPose } from './articulation.js';
 // share the textures. The base character and its layered kit each cost one draw.
 import { G, THREE, clamp, smooth, yawOf, angDiff, fwdYaw, rightYaw, UP } from './core.js';
 import { indoor } from './indoor.js';
+import { dressDetail } from './soldier-trim.js';
 import { soldierKit } from './soldier-kit.js';
-import { watchUniform } from './soldier-uniform.js';
+import { uniformSurface } from './soldier-uniform.js';
 import { rescueGear } from './rescue-gear.js';
 import { workLayer, workerMaterial, workerExpression } from './worker-face.js';
 import { kitMaterial } from './kit.js';
@@ -156,7 +157,7 @@ function material(model, fac, watch) {
   float isC = smoothstep(0.6, 0.85, cm), isL = smoothstep(0.25, 0.4, cm) * (1.0 - isC);
   diffuseColor.rgb = mix(diffuseColor.rgb, camo, isC * uTint.a) * mix(1.0, uLeather, isL) * mix(uTint.rgb, vec3(1.0), smoothstep(0.35, 0.7, mk.b)); }
 #endif`);
-    if (watch) watchUniform(sh, model.name, fac);
+    uniformSurface(sh,model.name,fac,watch);
     localLight(sh);
   };
   m.customProgramCacheKey = () => watch ? 'avatar-watch' : 'avatar1';
@@ -218,6 +219,10 @@ export function makeAvatar(variant, fac, name) {
   av.crew = lk.crew; av.operator = lk.operator; av.detail = detail;
   av.rescuer = lk.rescuer;
   prepareSoldierFace(av);
+  if(!lk.crew&&fac!=='kr'){
+    dressDetail(av,lk.pal||fac,watch?'watch':lk.acc);
+    if(G.quality==='high')mesh.children[0].geometry=av.clothing.near;
+  }
   AV.live.add(av);
   return av;
 }

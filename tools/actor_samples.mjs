@@ -2,6 +2,7 @@
 // renderer or texture decode is needed for the local visibility pass.
 import { readFileSync } from 'node:fs';
 import { AV,initAvatars } from '../src/avatars.js';
+import { fineKit } from '../src/soldier-trim.js';
 import { soldierKit } from '../src/soldier-kit.js';
 import { workLayer } from '../src/worker-face.js';
 import { rescueGear } from '../src/rescue-gear.js';
@@ -31,6 +32,7 @@ export function actorSamples(){
     for(const [side,style] of sets){
       const g=soldierKit(m,side,style);
       record(m,g,m.g);
+      record(m,fineKit(m,side,style),[m.g,g]);
     }
   }
   for(const [name,operator,rescuer] of [['mm01',false,true],['mm03',false,false],['mm04',true,false]]){

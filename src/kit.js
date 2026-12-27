@@ -4,13 +4,14 @@
 import { THREE, V3, smooth, clamp } from './core.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Builder, canvasTex, colorize, mat4, rbox, triUV } from './geom.js';
+import { coatedLens } from './coated-lens.js';
 import { fitVisibility,localLight } from './actor-shade.js';
 import { fabricMaps } from './fabric.js';
 import { indoor } from './indoor.js';
 
 const hard = { head: 5, chest: 3, belt: 0, lu: 7, ru: 11, lf: 8, rf: 12,
   lh: 9, rh: 13, lt: 14, rt: 17, lk: 15, rk: 18, la: 16, ra: 19 };
-const finishes = { cloth: 0, rubber: 1, tape: 2, lamp: 3, steel: 4, hair: 5, badge: 6 };
+const finishes = { cloth: 0, rubber: 1, tape: 2, lamp: 3, steel: 4, hair: 5, badge: 6, optic: 7 };
 
 // The general-purpose prop builder expands every face for flat projections.
 // A jacket contains many smooth rings. Keep their shared vertices through to
@@ -188,12 +189,14 @@ export function kitMaterial(fade = false, watch = false) {
       diffuseColor.rgb *= mix(vec3(1.),weave,vFinish<.5?.83:.22);
       float weather = texture2D(map, vMapUv*.15).r;
       diffuseColor.rgb *= .56 + .51 * weather;
-      if(vFinish>5.5) diffuseColor.rgb *= texture2D(uPatch,vBadge).rgb;
+      if(vFinish>5.5&&vFinish<6.5) diffuseColor.rgb *= texture2D(uPatch,vBadge).rgb;
+      float onLens=step(6.5,vFinish);
     `).replace('#include <metalnessmap_fragment>', `
       #include <metalnessmap_fragment>
       if (vFinish>.5 && vFinish<1.5) roughnessFactor=.59;
       if (vFinish>3.5 && vFinish<4.5) { roughnessFactor=.4; metalnessFactor=.39; }
       if (vFinish>4.5 && vFinish<5.5) roughnessFactor=.61;
+      if (onLens>.5){roughnessFactor=.123;metalnessFactor=.39;diffuseColor.rgb*=.33;}
     `).replace('#include <normal_fragment_maps>', `
       vec3 cleanNormal = normal;
       #include <normal_fragment_maps>
@@ -209,6 +212,7 @@ export function kitMaterial(fade = false, watch = false) {
       float fill = vFinish>1.5 && vFinish<2.5 ? .23 : vFinish>2.5 && vFinish<3.5 ? .51 : .039;
       totalEmissiveRadiance += diffuseColor.rgb * fill;
     `);
+    coatedLens(sh,'onLens');
     localLight(sh);
   };
   m.customProgramCacheKey = () => key;

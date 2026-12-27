@@ -92,7 +92,7 @@ export function fieldHelmet(b,c,head) {
   if (heavy) {
     // The original lifted goggle frame has an open cutout. Fit one curved
     // smoked lens behind the frame and arch it at the nose bridge.
-    rings(b,'head:steel',16,[0,.23,.62,1],0x365568,(t,a)=>{
+    rings(b,'head:optic',16,[0,.23,.62,1],0x365568,(t,a)=>{
       const u=a/PI-1;
       const bottom=1.738+.028*Math.max(0,1-abs(u)*3.2);
       return [u*.079,bottom*(1-t)+(1.801-.011*u*u)*t,.158-.056*u*u-.007*t,.43+.67*t,t*.06];

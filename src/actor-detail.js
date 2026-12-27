@@ -53,6 +53,14 @@ export function updateActorDetail(camera){
   for(const h of G.humans){
     const av=h.av;
     if(!av?.mesh.visible)continue;
+    if(av.clothing){
+      const {near,mid,base}=av.clothing,layer=av.mesh.children[0];
+      if(G.quality==='high'){
+        const cutoff=layer.geometry===near?12.7:10;
+        const d=av.mesh.position.distanceToSquared(camera.position)*zoom*zoom;
+        layer.geometry=d<cutoff*cutoff?near:mid;
+      }else layer.geometry=base;
+    }
     if(!actors.has(av))actors.set(av,prepare(av));
     const views=actors.get(av);
     if(!views)continue;

@@ -74,7 +74,7 @@ function build(geos){
 }
 
 function bake(g,body){
-  const cast=build(body?[g,body]:[g]);
+  const cast=build(body?[g].concat(body):[g]);
   const {position:pos,normal:n}=g.attributes,count=pos.count;
   const data=new Float32Array(count);
   const samples=80;

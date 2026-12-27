@@ -9,7 +9,7 @@ import { FieldBuilder, fieldColours, fieldHelmet, fieldWrap, shoulder } from './
 const { sin, cos, abs, PI } = Math;
 const soft = (v, p = .49) => Math.sign(v) * Math.pow(abs(v), p);
 const black = 0x242a2c, steel = 0x656c6a, rubber = 0x34383a;
-const colors = {
+export const colors = {
   ru: { shell: 0x747f84, seam: 0x414f55, edge: 0xadb4b0, patch: 0x657179, wrap: 0x3f4a50 },
   us: { shell: 0x797052, seam: 0x424333, edge: 0xada07b, patch: 0x5d5a40, wrap: 0x71654e },
   gr: { shell: 0x565f42, seam: 0x31382c, edge: 0x878966, patch: 0x484f38, wrap: 0x8a7a59 },

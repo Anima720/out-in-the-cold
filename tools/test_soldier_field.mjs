@@ -92,6 +92,37 @@ G.camera.fov=19;G.camera.updateProjectionMatrix();
 updateActorDetail(G.camera);
 assert.equal(body.geometry.drawRange.count,enemies[0].model.g.index.count);
 
+// High detail is one skinned draw with two index ranges. Cross thresholds
+// in both directions to catch shared geometry leaks and visible LOD chatter.
+G.quality='high';
+G.humans=[...enemies,...squad,hero,campaign].map(av=>({av}));
+function range(z,fov,tier){
+  G.camera.position.z=z;G.camera.fov=fov;G.camera.updateProjectionMatrix();
+  updateActorDetail(G.camera);
+  for(const {av} of G.humans){
+    const {near,mid,base}=av.clothing;
+    assert.ok(equipment(av).geometry===av.clothing[tier],'wrong equipment tier '+tier);
+    assert.ok(near.index===mid.index&&mid.attributes.position===near.attributes.position);
+    assert.equal(mid.drawRange.count,base.index.count);
+    assert.ok(near.index.count>base.index.count&&near.index.count<41000);
+    assert.equal(av.mesh.children.length,1);
+  }
+}
+range(19,72,'mid');range(11,72,'mid');range(9,72,'near');range(11,72,'near');
+range(14,72,'mid');range(34,19,'near');
+for(const {av} of G.humans){
+  const {near,base}=av.clothing;
+  assert.ok(near.index.array.every(i=>i<near.attributes.position.count));
+  const {skinIndex,skinWeight,localLight}=near.attributes;
+  for(let i=base.attributes.position.count;i<skinIndex.count;i++){
+    const a=skinWeight.array.subarray(i*4,i*4+4);
+    assert.equal(a[0]+a[1]+a[2]+a[3],255);
+    assert.ok(skinIndex.getX(i)<av.bones.length);
+    assert.ok(localLight.getX(i)>.22);
+  }
+}
+G.quality='medium';range(2,72,'base');
+console.log('PASS close equipment, shared index buffers, range hysteresis, scope and quality switch');
 G.survival=null;
 const other=makeAvatar('mm03','ru');
 assert.equal(other.mesh.material,regular.mesh.material);
