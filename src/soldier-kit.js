@@ -4,6 +4,7 @@
 import { THREE, V3 } from './core.js';
 import { mat4 } from './geom.js';
 import { KitBuilder, rings, cord, badge, sew } from './kit.js';
+import { FieldBuilder, fieldColours, fieldHelmet, fieldWrap, shoulder } from './soldier-field.js';
 
 const { sin, cos, abs, PI } = Math;
 const soft = (v, p = .49) => Math.sign(v) * Math.pow(abs(v), p);
@@ -37,6 +38,7 @@ function faceCover(b, c, cover, style) {
     const f = cos(a), x = sin(a), top = i / (rows.length - 1);
     const rise = cover ? Math.max(0, f) ** 10 * (top ** 3) : 0;
     const folds = (.009 * sin(a + 1.7 * top) + .005 * sin(3*a + .75 * i)) * (1 - .79 * top);
+    if (c.stripe) d += .018 * (1-top) * Math.max(0,f);
     return [x * (w + .002 * sin(a*5 + top*2)), y + folds + rise*.008 - (cover ? .018*(1-f)*top : .008*f),
       z + f*d + rise*.014, ao * (.95 + .045*cos(6*a + i))];
   };
@@ -81,15 +83,27 @@ function pouch(b, key, c, x, y, z, w, h, d, yaw, lid = true) {
   const rows = [[-.5,.13,.57],[-.475,.85,.73],[-.39,1,.95],[.05,1,.85],[.35,.93,.67],[.44,.84,.7],[.46,.2,.5]];
   rings(b, key, 12, rows, c.shell, ([v,r,ao], a) => {
     const t = .5*w*soft(sin(a),.38)*r, u = .5*d*soft(cos(a),.4)*r;
+    if(c.stripe) {
+      const crease = .003*cos(4*a+v*7)*r;
+      return [x+t*co+(u+crease)*si, y+h*v+.003*sin(3*a+v), z-t*si+(u+crease)*co,
+        ao*(.89+.11*cos(4*a+v*7)),h*v];
+    }
     return [x + t*co + u*si, y + h*v + .002*sin(3*a), z - t*si + u*co, ao];
   });
   const add = (q,v,u,ww,hh,dd,k,color,r=.002) => b.boxC(x+q*co+u*si,y+v,z-q*si+u*co,ww,hh,dd,key+k,color,0,yaw,0,r);
   if (lid) {
     add(0,h*.31,d*.29,w*1.01,h*.38,d*.62,'',c.patch,.008);
-    add(0,h*.16,d*.61,w*.91,.006,.004,'',c.edge);
+    add(0,h*.16,d*.61,w*.91,.006,.004,'',c.stripe?c.seam:c.edge);
     add(0,.002,d*.57,.022,h*.42,.008,'',c.seam);
     add(0,-.012,d*.65,.026,.016,.01,':rubber',rubber);
     add(0,-.01,d*.74,.011,.006,.003,':steel',steel);
+    if(c.stripe) {
+      // Box stitching on the folded lid, plus a pull loop below the buckle.
+      for (const s of [-1,1]) add(s*.407*w,h*.34,d*.607,.0025,h*.239,.002,'',c.edge);
+      add(0,h*.226,d*.607,w*.816,.0025,.002,'',c.edge);
+      add(0,-h*.195,d*.548,.018,h*.16,.006,'',c.seam,0);
+      add(0,-h*.249,d*.601,.019,.008,.004,'',c.patch,0);
+    }
   } else {
     add(0,h*.12,d*.47,w*1.025,.029,.011,'',c.patch);
     add(0,h*.39,d*.1,w*.86,h*.22,d*.87,':rubber',rubber);
@@ -98,7 +112,7 @@ function pouch(b, key, c, x, y, z, w, h, d, yaw, lid = true) {
 }
 
 function vest(b, c, slim, heavy, snow) {
-  const front = slim ? .17 : heavy ? .195 : .205;
+  const front = slim ? .17 : c.stripe ? .213 : heavy ? .195 : .205;
   const rows = [[1.039,.118,.014,.64],[1.06,.15,.02,.82],[1.153,.158,.015,.83],
     [1.259,.165,.009,1],[1.332,.131,.019,1],[1.363,.103,.043,.81],[1.374,.096,.06,.62]];
   // The chest plate is shaped like the sternum and wraps onto the ribs.
@@ -115,11 +129,25 @@ function vest(b, c, slim, heavy, snow) {
   }
   const lane = slim ? .085 : .091;
   for (let i=-1;i<=1;i++) {
-    pouch(b,'coat',c,lane*i,1.163+.008*cos(4*i+1),front-.017*abs(i),lane-.003,.176,.065,.36*i,snow || i!==-1);
+    pouch(b,'coat',c,lane*i,1.163+.008*cos(4*i+1),front-.017*abs(i),lane-.003,.176,.065,.36*i,
+      c.stripe ? i!==(heavy?1:-1) : snow || i!==-1);
   }
   // Stitched bib, squad patch and side-release buckle.
   b.boxC(0,1.309,front-.007,.144,.058,.022,'coat',c.seam,-.2,0,0,.005);
   badge(b,'coat',snow?3:2,0,1.309,front+.007,.132);
+  if(c.stripe) {
+    // Horizontal webbing behind the magazines and a secured lower belt.
+    for(const [y,z] of [[1.06,front],[1.263,front+.002]]) {
+      rings(b,'coat',16,[[-.011,-.004,.64],[-.009,.003,.86],[.008,.003,1],[.011,-.004,.56]],c.shell,([dy,dz,ao],a)=>{
+        const u=a/PI-1;
+        return [u*.136,y+dy-.007*u*u,z+dz-.037*u*u,ao*(.86+.13*cos(7*a)),dy];
+      });
+    }
+    for(const s of [-1,1]) {
+      b.boxC(s*.112,1.308,front-.023,.04,.031,.028,'coat',c.patch,-.18,s*.44);
+      b.boxC(s*.118,1.308,front-.009,.025,.011,.005,'coat:tape',c.stripe,0,s*.44);
+    }
+  }
   b.boxC(0,1.035,front-.02,.066,.039,.026,'coat:steel',steel);
   b.boxC(0,1.035,front-.005,.05,.024,.006,'coat:rubber',rubber);
   for(const s of [-1,1]) {
@@ -138,10 +166,17 @@ function vest(b, c, slim, heavy, snow) {
 }
 
 function fieldPack(b, c, slim, heavy, short) {
-  const z = slim ? -.153 : -.192;
+  const z = slim ? -.153 : c.stripe && heavy ? -.158 : -.192;
   // Ripstop back panel and compression straps. Keep the old radio aerial if
   // the base model has one. The pouch position leaves the stock shoulder free.
   b.boxC(0,1.276,z,.239,.327,.091,'chest',c.patch,-.13,0,0,.022);
+  if(c.stripe) {
+    // Carry the lower compression belt into the back plate. The heavy's
+    // base suit is shallower and needs a deeper padded backing.
+    b.boxC(0,1.23,z+.05,.228,.278,.081,'chest',c.seam,-.13,0,0,.013);
+    for (const s of [-1,1])
+      b.boxC(s*.096,1.161,z-.046,.036,.037,.112,'chest',c.seam,0,-s*.21,0,.005);
+  }
   pouch(b,'chest',c,.006,1.279,z-.046,.218,.237,.093,PI);
   for(const s of [-1,1]) {
     b.boxC(s*.072,1.277,z-.103,.025,.223,.01,'chest',c.seam,0,0,s*.039);
@@ -172,6 +207,7 @@ function protection(b, c, s, model, heavy) {
   });
   for (const offset of [-.034, .033])
     b.boxC(x,.48+offset,.135,.073,.009,.006,key+':rubber',rubber,0,0,s*offset*1.6);
+  if(c.stripe) return shoulder(b,c,s,model,heavy);
   const A=model.jb[s>0?3:4], E=model.jb[s>0?5:6];
   const dir=V3().subVectors(E,A).normalize(), f=V3(0,0,1).projectOnPlane(dir).normalize(), side=V3().crossVectors(dir,f);
   const rim = heavy ? .109 : .092;
@@ -195,10 +231,13 @@ const cache = new Map();
 export function soldierKit(model, palette, style) {
   const id = model.name + ':' + palette + ':' + (style || '');
   if (cache.has(id)) return cache.get(id);
-  const b = new KitBuilder(), c = colors[palette] || colors.us;
+  const field = style === 'watch', b = field ? new FieldBuilder() : new KitBuilder();
+  const c = (field && fieldColours[palette]) || colors[palette] || colors.us;
   const slim = palette === 'yu' || palette === 'pr', heavy = palette === 'jg', snow = palette === 'ru';
-  headgear(b,style);
-  if (!heavy) faceCover(b,c,snow,style);
+  if (field) fieldHelmet(b,c,model.name);
+  else headgear(b,style);
+  if (field && snow) fieldWrap(b,c);
+  else if (!heavy) faceCover(b,c,snow,style);
   vest(b,c,slim,heavy,snow || heavy);
   fieldPack(b,c,slim,heavy,model.name==='mm01');
   for(const s of [-1,1]) protection(b,c,s,model,heavy);

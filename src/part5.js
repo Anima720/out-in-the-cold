@@ -237,6 +237,9 @@ function toPost(m, instant) {
 // ---------- level control ----------
 export function clear5() {
   HUD.clearScene();
+  // Some reservations belong to a previous route grid, or to an open
+  // approach point rather than the shared campaign cover table.
+  if(G.survival)for(const e of G.enemies)e.freeSpot?.();
   clearHumans(); clearVehicles(); clearFX(); clearNades();
   for (const r of Q.missiles) G.scene.remove(r.mesh);
   Q.missiles.length = 0; Q.wreck?.body?.remove(); Q.wreck = null;

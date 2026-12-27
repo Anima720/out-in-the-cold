@@ -79,7 +79,11 @@ def main():
         assert ev('!__G.paused&&s.stock[14]')
         ev("startDrill()")
         frame(pg)
-        ev("""s.stock[14]=s.stock[15]=true;tap('Enter');__sim(2,.05);
+        # Reserve the last dispatch until both salvos land. A new formation
+        # can otherwise be wiped out by the first shell and end the wave,
+        # which intentionally cancels outstanding support at intermission.
+        ev("""s.plan.units.at(-2).gap=20;
+          s.stock[14]=s.stock[15]=true;tap('Enter');__sim(2,.05);
           window.calls=[];window.original=s.strike;
           s.strike=(p,r,d,k)=>{calls.push([p.x,p.z,k]);original(p,r,d,k);};
           tap('KeyU')""")

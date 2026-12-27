@@ -1,6 +1,7 @@
 import { THREE as T, mulberry32 } from './core.js';
 import { Builder,mat4 } from './geom.js';
 import { block,beam,sign } from './industry.js';
+import { snowLip } from './station-yard.js';
 
 const steel=0x626a6d,iron=0x373f45;
 
@@ -56,12 +57,45 @@ export function perimeterFence(b,cols,gaps){
   }
 }
 
+// Jersey blocks by the two side approaches and the north service lane.
+// The same dimensions drive the snow shadows and the cover reservations.
+export const fieldworks=[
+  [-20,-16.8,.86,2.68],[20,-8.65,.86,2.68],
+  [-7.1,-21.2,2.68,.86],[6.7,-19.6,2.68,.86]
+];
+function blastBlocks(b,cols){
+  for(const [x,z,w,d] of fieldworks){
+    const across=w>d,a=across?0:Math.PI/2;
+    const local=(u,y,v,l,h,t,key,c,tilt=0)=>
+      b.boxC(x+(across?u:v),y,z+(across?v:-u),l,h,t,key,c,0,a,tilt,h>1?.033:0);
+    cols.push([x-w/2,0,z-d/2,x+w/2,1.32,z+d/2,'concrete','fieldwork']);
+    // Sink the bevel into the snow. Collision starts at walkable grade.
+    local(0,.622,0,2.68,1.344,.86,'concrete',0x958e82);
+    snowLip(b,x,1.282,z,2.68,.86,a);
+    for(const k of [-1,1]){
+      local(k*.93,1.342,0,.198,.028,.028,'steel',iron);
+      for(const i of [-1,1])local(k*.93+i*.087,1.319,0,.028,.054,.028,'steel',iron);
+      local(0,.196,k*.432,2.59,.058,.018,'steel',0x49423c);
+      for(const sign of [-1,1]){
+        const u=sign*.99;
+        if(sign===k*Math.sign(x)){
+          local(u,.864,k*.432,.561,.419,.016,'steel',0x37332c);
+          for(let j=-1;j<=1;j++)local(u+j*.159,.864,k*.443,.076,.363,.01,'hazard',0xffc45e,-.39*k);
+        }
+        local(u,1.147,k*.442,.317,.048,.025,'hazard',0xe4dfc7);
+        for(const p of [-1,1])local(u+p*.19,.223,k*.452,.032,.046,.027,'steel',iron);
+      }
+    }
+  }
+}
+
 // Additional outbuildings belong to the night defense only. Batch the
 // static shell by material, leave vehicle routes and the south depot clear.
 export function watchPerimeter(mats,ground){
   const b=new Builder(),root=new T.Group(),cols=[];
   root.name='Watch • maintenance yards';
   const rng=mulberry32(8914);
+  blastBlocks(b,cols);
   function solid(x,z,w,d,base,top,key='concrete',mat='concrete'){
     block(b,x,(base+top)/2,z,w,top-base,d,key,0xffffff);
     cols.push([x-w/2,base,z-d/2,x+w/2,top,z+d/2,mat,'yard']);

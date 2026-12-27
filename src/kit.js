@@ -155,8 +155,9 @@ export function badge(b, key, row, x, y, z, width, yaw = 0) {
 
 let patches;
 const shared = {};
-export function kitMaterial(fade = false) {
-  if (shared[fade]) return shared[fade];
+export function kitMaterial(fade = false, watch = false) {
+  const key = (fade ? 'winter-kit-lod' : 'winter-kit') + (watch ? '-watch' : '');
+  if (shared[key]) return shared[key];
   const tex = fabricMaps(), map = tex.map.clone(), normalMap = tex.normalMap.clone(), patch = patches ||= insignia();
   map.repeat.set(3.4, 3.4); normalMap.repeat.set(4.6, 4.6); map.needsUpdate = normalMap.needsUpdate = true;
   const m = new THREE.MeshStandardMaterial({ name: 'winter clothing', map, normalMap,
@@ -167,11 +168,18 @@ export function kitMaterial(fade = false) {
     sh.vertexShader = 'attribute float finish; varying float vFinish; varying vec2 vBadge;\n' + sh.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nvFinish=finish;vBadge=uv;');
     sh.fragmentShader = 'varying float vFinish; varying vec2 vBadge; uniform sampler2D uPatch;\n' + sh.fragmentShader;
+    if (fade && watch) {
+      // Keep the same projected range as the CPU's distance cull. Magnified
+      // optics can still resolve a helmet and webbing beyond 30 metres.
+      sh.vertexShader = 'varying float vKitRange;\n' + sh.vertexShader.replace('#include <project_vertex>',
+        '#include <project_vertex>\nvKitRange = length(mvPosition.xyz) * 1.37638192 / projectionMatrix[1][1];');
+      sh.fragmentShader = 'varying float vKitRange;\n' + sh.fragmentShader;
+    }
     // Only anonymous soldiers shed accessories. Keep the underlying skinned
     // body, weapon and shadow unchanged. Blend out over twelve metres.
     if (fade) sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', `
       #include <clipping_planes_fragment>
-      float detailDrop = smoothstep(17.,29.,length(vViewPosition));
+      float detailDrop = smoothstep(17.,29.,${watch ? 'vKitRange' : 'length(vViewPosition)'});
       if (detailDrop > 0. && fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715)))) < detailDrop) discard;
     `);
     sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
@@ -189,12 +197,18 @@ export function kitMaterial(fade = false) {
       vec3 cleanNormal = normal;
       #include <normal_fragment_maps>
       normal = normalize(mix(cleanNormal,normal,vFinish<.5 ? 1. : .14));
+      ${watch ? `
+        float sky = (cleanNormal*mat3(viewMatrix)).y;
+        float frost = smoothstep(.51,.88,sky)*smoothstep(.71,1.,mix(weather,weave.r,.74));
+        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.61,.69,.74),frost*(vFinish<.5 ? .088 : .022));
+        roughnessFactor = clamp(roughnessFactor+(weather-.84)*.28,.25,.95);
+      ` : ''}
     `).replace('#include <emissivemap_fragment>', `
       #include <emissivemap_fragment>
       float fill = vFinish>1.5 && vFinish<2.5 ? .23 : vFinish>2.5 && vFinish<3.5 ? .51 : .039;
       totalEmissiveRadiance += diffuseColor.rgb * fill;
     `);
   };
-  m.customProgramCacheKey = () => fade ? 'winter-kit-lod' : 'winter-kit';
-  return (shared[fade] = indoor(m));
+  m.customProgramCacheKey = () => key;
+  return (shared[key] = indoor(m));
 }

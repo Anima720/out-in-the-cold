@@ -2,6 +2,7 @@
 
 发布分支为 `v6-sandman`。[更新说明](docs/LONG_WATCH.md)收录两章战役、雷达站演习和空中支援的实机截图、价格与操作。`npm ci` 后执行 `npm run build`，`dist/index.html` 即离线版，开局 200 军费。
 
+- 「雪线交火」的步兵站位、实际枪线与交替掩护见 `src/watch-cover.js`、`watch-route.js`、`watch-section.js`。受击和迈步恢复见 `watch-reaction.js`、`watch-stumble.js`。`node tools/test_watch_cover.mjs` 检验真实站区碰撞与战术。`python tools/test_watch_reaction.py --images` 在可复现实机站位中检查受击、探身、足底和跑动失衡。
 - 挑战模式移除固定屋顶机枪，主线保留。`tools/test_survival.py` 在两个模式间切换并检查枪架与碰撞。`tools/test_watch_hostiles.mjs` 覆盖 BTR 6000、米-24 2800 生命值以及重武器直击。`tools/test_survival_relief.mjs` 检查特种兵的有限盾牌耐久与破盾后行为。
 - `assets/music/WATCH_*.mp3` 收录九段挑战配乐。只缓存当前和下一段解码数据。`python tools/test_watch_music.py` 检查实机播放、波次切换、暂停、音量和切回战役。
 - 最终波为第 25 波，包含 78 名步兵与 6 辆载具或飞机。用 `python tools/test_watch_finale.py --images` 实测标点、炮击、爆炸破坏、胜利结算和切回战役。此用例运行真实调度器，使用无敌和脚本快速击杀敌军。

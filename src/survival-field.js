@@ -11,12 +11,9 @@ import { defenderAI, findDefender } from './relief-tactics.js';
 import { counterFire } from './relief-counterfire.js';
 import { clearCovers } from './relief-cover.js';
 import { issueShield } from './relief-shield.js';
+import { incomingShot } from './watch-cover.js';
+import { sectionDuty } from './watch-section.js';
 
-const approach=[[-1,-19],[2,-23],[-2,-25],[4,-12],[-3,-10],[1,-10],[-4,-21],[7,-19]];
-function enterYard(e,idx){
-  const [x,z]=approach[idx%approach.length];
-  e.takeSpot({x,z,tier:2});
-}
 function deployment(u,n){
   // The first section runs down the open snow road. Successive sections
   // spread across the ridge and the two breaks flanking the receiver.
@@ -36,7 +33,11 @@ function deployment(u,n){
 export function deployEnemy(s,u,id) {
   const [x,z]=deployment(u,s.wave);
   const heavy=u.role==='jugg', longRange=u.role==='svd'||u.role==='rpg';
-  const e=new Raider(x,z,{wk:u.role,jugg:heavy,rpg:u.role==='rpg',maxTier:longRange?1:2});
+  s.nearShot??=incomingShot;
+  const watch={id,unseen:0,attempts:0,check:8,findDefender,counterFire,tactics:!heavy,...sectionDuty(s,u),
+    assault:!longRange&&(u.role==='smg'||u.role==='saiga'||u.slot===0)};
+  const e=new Raider(x,z,{wk:u.role,jugg:heavy,rpg:u.role==='rpg',maxTier:longRange?1:2,watch});
+  watch.anchor=e.h.pos.clone();
   const pressure=s.plan.tempo;
   e.h.hp=heavy ? Math.min(1400,520+110*pressure) : e.h.hp*(1+Math.min(.55,.075*pressure));
   if(!heavy){
@@ -48,9 +49,7 @@ export function deployEnemy(s,u,id) {
       hold:gun.hold*clamp(.72-.09*pressure,.32,.72),
       pause:gun.pause*clamp(1-.12*pressure,.47,1)
     };
-    if (!longRange && (u.role==='smg'||u.role==='saiga'||u.slot===0)) enterYard(e,id);
   }
-  e.watch={id,unseen:0,attempts:0,check:8,anchor:e.h.pos.clone(),findDefender,counterFire};
   const {onDeath,onHurt}=e.h;
   // A squad bullet can down a soldier whose bleed-out finishes after the
   // squad has left. A later player finishing shot takes precedence.
@@ -106,7 +105,7 @@ function recover(s,e,dt) {
     // Approach a different, fixed entry even if there is no player contact.
     // Never warp a live actor to the player's position or grant wall vision.
     clearContact(e);
-    enterYard(e,w.id+3*w.attempts);
+    w.avoid=e.spot;w.assault=true;e.pickNext();
   }
 }
 

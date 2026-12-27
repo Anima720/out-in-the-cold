@@ -113,7 +113,13 @@ HUD.setPrompt = (html) => {
 };
 // true while an interaction prompt is (or was within the last few frames) on screen: F means "interact", not melee
 HUD.promptActive = () => !!HUD._p || (HUD._pT !== undefined && G.t - HUD._pT < 0.15) || !!G.otherPrompt;
-HUD.hitmarker = (kill) => { HUD.hitT = kill ? 0.32 : 0.16; HUD.hitm.classList.toggle('kill', !!kill); };
+HUD.hitmarker = (kill,part) => {
+  HUD.hitT = HUD.hitSpan = kill ? .32 : .16;
+  HUD.hitm.classList.toggle('kill', !!kill);
+  HUD.hitPulse=!!part;
+  HUD.hitm.classList.toggle('precision',part==='head');
+  HUD.hitm.style.transform='';
+};
 HUD.damage = (ang, amt) => {
   const el = $('div', 'dmgarc', HUD.dmg);
   el.style.transform = `rotate(${(-ang * 180) / Math.PI}deg)`;
@@ -252,6 +258,12 @@ export function updateHUD(dt) {
   HUD.cross.style.opacity = !HUD.charge.hidden || WP.checkT>=0 ? '0' : P.mounted ? 0.9 : String(clamp(1 - WP.adsT * 1.6 - WP.sprintT, 0, 1));
   HUD.hitT -= dt;
   HUD.hitm.style.opacity = HUD.hitT > 0 ? '1' : '0';
+  if(HUD.hitPulse){
+    // Snap the four strokes inward with each impact, even during a burst.
+    const t=HUD.hitSpan-HUD.hitT;
+    HUD.hitm.style.transform='scale('+(.95+.57*Math.exp(-38*t))+')';
+    if(HUD.hitT<=0){HUD.hitPulse=false;HUD.hitm.style.transform='';}
+  }
   // health feedback
   const hk = clamp(1 - P.health / 100, 0, 1);
   HUD.vign.style.opacity = String(Math.pow(hk, 0.8) * 0.95);

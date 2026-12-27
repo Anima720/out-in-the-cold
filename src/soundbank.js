@@ -168,6 +168,22 @@ function buildBuffers() {
   B.magin = mk(0.25, (d, n) => tone(d, n, [[900, 0.7, 0.03], [2100, 0.4, 0.02]], 1, 0.006));
   B.bolt = mk(0.4, (d, n) => { tone(d, n, [[700, 0.6, 0.02], [1900, 0.3, 0.015]], 1, 0.005); const o = Math.floor(0.16 * SR); for (let i = o; i < n; i++) { const t = i / SR - 0.16; d[i] += (Math.sin(TAU * 1100 * t) * 0.6 * Math.exp(-t / 0.025) + rnd() * Math.exp(-t / 0.005)); } });
   B.dry = mk(0.1, (d, n) => tone(d, n, [[2400, 0.5, 0.01]], 0.6, 0.003));
+  // Body impact, equipment rattle and helmet strike. The short noise
+  // transient cuts through a rifle report. The low resonance dies first.
+  for(const [id,freq,metal] of [['webbing',157,0],['plateHit',206,.28],['helmetHit',275,.54]]){
+    B[id]=mk(.176,(d,n)=>{
+      const click= Math.floor(.013*SR);
+      for(let i=0;i<n;i++){
+        const t=i/SR;
+        const phase=TAU*(freq*.61*t+freq*.016*(1-Math.exp(-t/.012)));
+        d[i]=.67*Math.sin(phase)*Math.exp(-t/.027)+.31*rnd()*Math.exp(-t/.004);
+      }
+      grain(d,0,n,1700,1.5,1.18,.009);
+      grain(d,click,n,3850,2.7,.73,.013);
+      grain(d,Math.floor(.031*SR),n,720,2.5,.72,.021);
+      if(metal)strike(d,click,n,id==='helmetHit'?1140:765,.013,metal,2);
+    });
+  }
   B.hit = mk(0.06, (d, n) => tone(d, n, [[2600, 0.8, 0.012], [5200, 0.3, 0.008]]));
   B.kill = mk(0.12, (d, n) => tone(d, n, [[1700, 0.8, 0.02], [3400, 0.4, 0.015]], 0.3, 0.01));
   B.radio = mk(0.12, (d, n) => { let lp = 0, prev = 0; const a = lpA(3200); for (let i = 0; i < n; i++) { const t = i / SR, x = rnd(); lp += a * (x - lp); const hp = lp - prev; prev = lp; d[i] = hp * Math.min(1, t / 0.004) * Math.exp(-t / 0.035); } }, 1, 0.5);

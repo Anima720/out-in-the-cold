@@ -15,6 +15,7 @@ import { machineGun } from './model-pkm.js';
 import { workshop } from './model-kit.js';
 import { airDefenceTube, grenadeTube, rocketBody } from './model-launcher.js';
 import { armoryMaterials } from './armory.js';
+import { sampleWorkLight } from './station-night.js';
 import { driveHands, rigArm } from './hand-motion.js';
 import { input, key } from './input.js';
 import { beginCast, clearCast, stepCast } from './throw-clock.js';
@@ -461,6 +462,10 @@ export function busy() { return !!WP.sw || WP.throwT >= 0 || WP.reloadT >= 0 || 
 
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _mz = new THREE.Vector3();
 
+function hitMaterial(hit) {
+  if(hit.part==='head')return 'helmetHit';
+  return hit.ent.faction==='jg'||hit.part==='torso'?'plateHit':'webbing';
+}
 function hitResult(hit, dir, dmg, force, heavy = false) {
   if (!hit) return 0;
   const e = hit.ent;
@@ -468,10 +473,11 @@ function hitResult(hit, dir, dmg, force, heavy = false) {
     G.stats.hits++;
     if (!heavy && e.armor && !e.faction) dmg *= e.armor;                 // vehicles: rifle rounds do a fraction; the DShK does full damage
     if (e.isHelo && !heavy) { e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point }); G.fx.impact(hit.point, hit.normal, 'metal'); return 0; } // armour: sparks + hint, no hit marker
-    const killed = e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point, heavy, zone: hit.zone });
-    if(!e.inTransport)G.fx.impact(hit.point, hit.normal, e.faction ? 'flesh' : hit.zone==='glass' ? 'glass' : 'metal');
+    const killed = e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point, heavy, zone: hit.zone, bullet: true });
+    const soldier=G.survival && (e.faction==='ru'||e.faction==='jg');
+    if(!e.inTransport)G.fx.impact(hit.point,hit.normal,soldier?hitMaterial(hit):e.faction?'flesh':hit.zone==='glass'?'glass':'metal');
     if (e.faction === 'us') return 0;
-    if (e.faction || e.isSled || e.isHind || (e.isHelo && heavy)) play(killed ? 'kill' : 'hit', { vol: 0.45, rev: 0, noSlow: true });
+    if (!soldier && (e.faction || e.isSled || e.isHind || (e.isHelo && heavy))) play(killed ? 'kill' : 'hit', { vol: 0.45, rev: 0, noSlow: true });
     return killed ? 2 : 1;
   }
   if (hit.box?.roadTarget && G.coldRoad) {
@@ -522,16 +528,25 @@ export function fireWeapon(player) {
   const spread = lerp(D.spreadHip, D.spreadAds, W.adsT) + W.bloom * lerp(0.03, 0.006, W.adsT) + (player.moving ? lerp(0.02, 0.006, W.adsT) : 0);
   _r.set(1, 0, 0).applyQuaternion(cam.quaternion); _u.set(0, 1, 0).applyQuaternion(cam.quaternion);
   const base = _o.copy(_d);
-  let hit = null, best = 0;
+  let hit = null, best = 0, body = null;
   for (let k = 0; k < (D.pellets || 1); k++) {
     _d.copy(base);
     const a = Math.random() * 6.28, m = Math.sqrt(Math.random()) * spread;
     _d.addScaledVector(_r, Math.cos(a) * m).addScaledVector(_u, Math.sin(a) * m).normalize();
     const h = raycast(cam.position, _d, D.pellets ? 120 : 500, null, { factionSkip: 'us', noCorpse: true });
+    if (!k) G.survival?.nearShot?.(cam.position,_d,h?.t??(D.pellets?120:500));
     const res = hitResult(h, _d, D.dmg, D.force);
+    if (G.survival && res && (h.ent.faction==='ru'||h.ent.faction==='jg') &&
+        (!body||res>best||res===best&&h.part==='head')) body=h;
     best = Math.max(best, res); if (!hit) hit = h;
   }
-  if (best && G.hud) G.hud.hitmarker(best === 2);
+  // One audible response per trigger pull, even with nine pellets.
+  if(body){
+    const delay=clamp(.021+body.t/780,.021,.092);
+    if(!body.ent.inTransport)play(hitMaterial(body),{pos:body.point,ref:11,roll:.46,vol:.92,delay,rev:.11,prio:true});
+    play(best===2?'kill':'hit',{vol:best===2?.38:.29,delay,rev:0,noSlow:true,prio:true});
+  }
+  if (best && G.hud) G.hud.hitmarker(best === 2,body?.part);
   muzzleWorld(_mz);
   const end = hit ? hit.point : _o.copy(cam.position).addScaledVector(_d, 300);
   if (D.tracer && W.shotN % D.tracer === 0) G.fx.tracer(_mz, end, { start: 2.5, width: 0.022 });
@@ -637,6 +652,47 @@ function advanceThrow(w,p,dt){
   return arm.lower;
 }
 
+// The arms have a separate camera. Reuse its rim light as the nearest
+// work lamp so the handguard responds to movement through the light pools
+// without adding a light or compiling another material variant.
+const workPoint=new THREE.Vector3(), workRay=new THREE.Vector3();
+const rimCold=new THREE.Color(0xb0d9ff),rimWarm=new THREE.Color(0xffbc79);
+const baseRim=new THREE.Vector3(2,2.15,-3.9),blueKey=new THREE.Color(0xc6dfff);
+let lastFinish=null;
+function fieldLight(W,dt,ind) {
+  if(!G.survival){
+    if(lastFinish){
+      for(const [mat,rough,normal] of lastFinish){
+        mat.roughness=rough;
+        mat.normalScale.copy(normal);
+      }
+      W.rim.position.copy(baseRim);
+      lastFinish=null;W.workGlow=0;
+    }
+    return;
+  }
+  if(!lastFinish){
+    lastFinish=[VM.anodized,VM.chrome,VM.grip].map(m=>[m,m.roughness,m.normalScale.clone()]);
+    VM.anodized.normalScale.multiplyScalar(1.56);VM.anodized.roughness=.671;
+    VM.chrome.normalScale.multiplyScalar(1.21);VM.chrome.roughness=.49;
+    VM.grip.normalScale.multiplyScalar(1.23);
+  }
+  const camera=G.camera;
+  workPoint.set(.095,-.185,-.37).applyQuaternion(camera.quaternion).add(camera.position);
+  const light=sampleWorkLight(workPoint.x,workPoint.y,workPoint.z,workRay);
+  W.workGlow=damp(W.workGlow??light,light,12,dt);
+  const glow=W.workGlow;
+  workRay.applyQuaternion(_viewQ).multiplyScalar(5);
+  W.rim.position.copy(baseRim).lerp(workRay,smooth(light*2.35));
+  W.rim.color.copy(rimCold).lerp(rimWarm,smooth(glow*2.1));
+  W.rim.intensity=1.65+glow*3.2;
+  W.hemi.intensity*=.86;
+  W.fill.intensity*=.72;
+  W.sun.color.copy(blueKey);
+  W.sun.intensity=1.36*(1-.76*ind);
+  W.scene.environmentIntensity*=.85;
+}
+
 export function updateViewmodel(dt, p) {
   const W = WP, cam = WP.cam; let mdl = W.m;
   cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
@@ -657,6 +713,7 @@ export function updateViewmodel(dt, p) {
     W.scene.environmentIntensity = Math.max(.58,(G.scene.environmentIntensity ?? 1) * lerp(1,.65,ind));
     W.fill.intensity=.68+(1-Math.min(1,sk))*.21+ind*.04;
   }
+  fieldLight(W,dt,IN.cam||0);
   if((G.survival?.building||W.fieldTool?.visible)&&engineerHands(W,VM,G.survival?.building))return;
   if(G.north){W.attm.scope.visible=false;updateWork(W,p,VM,dt);return;}
   // Cant the complete gun/optic around the eye's view axis, not the weapon's grip origin.

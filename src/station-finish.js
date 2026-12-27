@@ -192,6 +192,83 @@ function hardware(s,wear){
   mat.customProgramCacheKey=()=> 'relaySteel1';
 }
 
+// Foot traffic reaches the aerial from the east stair. Wind leaves the
+// clear patches on the parapet side and piles snow along the cable race.
+function roofSlush(){
+  const brush=snowBrush([-8.25,-5.25,16.5,10.5],512,320),r=mulberry32(2931);
+  const {paint}=brush;
+  for(const [x,z,hx,hz] of [[-3.5,-.5,.79,.79],[-.8,1.6,.54,.32],[4.25,-2.4,.8,.64],
+      [2.6,2.7,.67,.74],[-6.2,2.6,.13,.13],[5.6,3.6,.13,.13],[-2.2,-3.9,.13,.13]]){
+    paint(0,x,z,hx,hz,.66,.87);
+    paint(0,x-.2,z+.42,hx,hz,.64,.55);
+  }
+  paint(0,1,-2.3,7,.092,.13,.73);
+  for(const side of [-1,1]){
+    paint(0,side*8.05,0,.25,4.91,.61,.77);
+    paint(0,0,side*5.02,8.16,.14,.49,.78);
+  }
+  const track=knots=>{
+    let side=1;
+    for(let i=1;i<knots.length;i++){
+      const [x,z]=knots[i-1],dx=knots[i][0]-x,dz=knots[i][1]-z;
+      const length=Math.hypot(dx,dz),a=Math.atan2(dx,dz);
+      paint(1,x+.5*dx,z+.5*dz,.16,length*.49,.41,.42,a);
+      for(let t=.1;t<length;t+=.43+.24*r()){
+        const off=(side*=-1)*(.091+.08*r()),q=a+.167*side;
+        const px=x+(t*dx+off*dz)/length,pz=z+(t*dz-off*dx)/length;
+        paint(2,px+.056*Math.sin(q),pz+.056*Math.cos(q),.093,.128,.05,.66+.31*r(),q,true);
+        paint(2,px-.089*Math.sin(q),pz-.089*Math.cos(q),.084,.073,.05,.68+.31*r(),q,true);
+        paint(3,px+.103,pz,.103,.196,.06,.47,q,true);
+      }
+    }
+  };
+  track([[8.19,-3.76],[5.1,-3.83],[1.23,-3.49],[-1.21,-3.48],[-3.79,-2.13]]);
+  track([[1.26,-3.49],[.26,-1.84],[-.9,-.33],[-1.92,1.54],[-1.5,2.47],[.57,2.39]]);
+  return brush.finish().map;
+}
+
+function woven(mats,wear){
+  const marker=mats.hazard=new THREE.MeshStandardMaterial({
+    vertexColors:true,roughness:.59,metalness:.083,emissive:0x3f240a,emissiveIntensity:.18
+  });
+  marker.name='Relay / worn reflective tape';
+  marker.onBeforeCompile=sh=>{
+    sh.uniforms.winterWear={value:wear};
+    sh.vertexShader='varying vec2 vTape;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nvTape=vec2(position.x+position.z,position.y);');
+    sh.fragmentShader='uniform sampler2D winterWear;varying vec2 vTape;\n'+sh.fragmentShader
+      .replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec3 fray=texture2D(winterWear,vTape*1.7).rgb;
+        float rub=smoothstep(.018,.35,fray.b+fray.g+fray.r);
+        diffuseColor.rgb*=1.-.907*rub;
+        totalEmissiveRadiance*=1.-rub;
+      `);
+  };
+  marker.customProgramCacheKey=()=> 'relay-reflectors';
+  const mat=mats.sacking;
+  mat.onBeforeCompile=sh=>{
+    sh.uniforms.wovenIce={value:mats.snow?.map};
+    sh.vertexShader='varying vec4 vBag;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nvBag=vec4(position,normal.y);');
+    sh.fragmentShader='varying vec4 vBag;uniform sampler2D wovenIce;\n'+sh.fragmentShader
+      .replace('#include <lights_physical_fragment>',`
+        vec3 fleck=texture2D(wovenIce,vBag.xz*.64+vBag.y*.16).rgb;
+        float ridges=texture2D(roughnessMap,vRoughnessMapUv*.583).g;
+        float exposed=smoothstep(.814,.975,vBag.y)*smoothstep(.29,.901,vBag.w);
+        float frost=.19*sin(vBag.x*15.67+vBag.z*7.11)+.126*sin(vBag.z*36.89-vBag.x*9.);
+        float ice=smoothstep(.238,.884,exposed*(.62+frost+.37*fleck.g)+.14*ridges);
+        float grime=smoothstep(.0,.6,vBag.y)+.137*sin(3.17*vBag.x);
+        diffuseColor.rgb*=mix(vec3(.72,.59,.45),vec3(1.52,1.41,1.26),grime);
+        diffuseColor.rgb=mix(diffuseColor.rgb,(.52*fleck+vec3(.175,.204,.24))*(.76+.35*ridges),ice);
+        normal=normalize(mix(normal,nonPerturbedNormal,ice*.817));
+        roughnessFactor=mix(roughnessFactor,.793,ice);
+        #include <lights_physical_fragment>
+      `);
+  };
+  mat.customProgramCacheKey=()=> 'relay-woven';
+}
+
 // One small light mask for the operations room. The original scanned concrete,
 // directional shadows and indoor daylight falloff remain active. No new lights.
 function operations(s,power,wear){
@@ -216,7 +293,7 @@ function operations(s,power,wear){
     paint(3,x,z,.37,.28,.49,.42-t*.29);
     paint(3,x+(i%2?.13:-.13),z+.07*r(),.068,.17,.074,.81-.56*t,i*.032);
   }
-  const {map,rect}=brush.finish();
+  const {map,rect}=brush.finish(),roof=roofSlush();
   const mat=s.mats.concrete=s.mats.concrete.clone();
   // A global material may have gone through indoorScene already. On the
   // local clone the callback needs attaching once, after this surface pass.
@@ -226,14 +303,16 @@ function operations(s,power,wear){
     sh.uniforms.relayMask={value:map};
     sh.uniforms.relayRect={value:rect};
     sh.uniforms.relayPower=power;
+    sh.uniforms.roofSlush={value:roof};
+    sh.uniforms.watchNight=s.nightActive;
     sh.uniforms.winterWear={value:wear};
     sh.vertexShader='varying vec4 vBlock;\n'+sh.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\nvBlock=vec4(position,normal.y);');
     sh.fragmentShader=`
       varying vec4 vBlock;
-      uniform sampler2D relayMask,winterWear;
+      uniform sampler2D relayMask,winterWear,roofSlush;
       uniform vec4 relayRect;
-      uniform float relayPower;
+      uniform float relayPower,watchNight;
       `+sh.fragmentShader
       .replace('#include <map_fragment>',`
         #include <map_fragment>
@@ -265,13 +344,45 @@ function operations(s,power,wear){
         roughnessFactor=clamp(roughnessFactor-.14*enamel-.43*baseSlab*site.a
           -.33*damp+.16*pitted,.36,1.);
       `)
+      .replace('#include <lights_physical_fragment>',`
+        if(watchNight>.5){
+          if(abs(vBlock.y-4.3)<.006 && vBlock.w>.9){
+            vec4 marks=texture2D(roofSlush,(vBlock.xz-relayRect.xy)*relayRect.zw);
+            vec3 crystals=texture2D(normalMap,vNormalMapUv*1.8).xyz;
+            float crust=clamp(marks.g*(.71+crystals.r)+marks.b*.72,0.,1.);
+            diffuseColor.rgb*=1.-.69*marks.r-.37*crust+.122*marks.a;
+            diffuseColor.rgb*=.738+.428*crystals.r+.086*(grain.b-age.r);
+            normal=normalize(normal+mat3(viewMatrix)*vec3(crystals.x-.5,0.,crystals.y-.5)*.32);
+            roughnessFactor=mix(roughnessFactor,.406,crust);
+          }else if(vertical>.74){
+            // Cast panels have slightly recessed anchors, a capillary
+            // band at the snow line and deposits below the coping.
+            vec2 panel=vec2(vBlock.x+vBlock.z,vBlock.y);
+            vec2 tie=(fract(panel*vec2(.714,.943)+vec2(.17,.21))-.5)*vec2(1.4,1.06);
+            float edge=.025+min(.02,fwidth(panel.y));
+            float pin=(1.-smoothstep(.011,edge,length(tie)))*nearBlock;
+            float tide=(1.-smoothstep(.056,.58,vBlock.y+.14*age.b-.07*grain.r))*(1.-hall);
+            float leach=smoothstep(.048,.37,age.g+.11*age.b);
+            float aggregate=texture2D(roughnessMap,vRoughnessMapUv*4.76).g-.6;
+            diffuseColor.rgb*=1.-.58*pin-.41*tide;
+            diffuseColor.rgb*=1.+.51*aggregate*nearBlock;
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.142,.069,.029),leach*.48);
+            roughnessFactor=mix(roughnessFactor,.438,clamp(tide+.76*leach,0.,1.));
+          }
+        }
+        #include <lights_physical_fragment>
+      `)
       .replace('#include <aomap_fragment>',`
         #include <aomap_fragment>
         vec3 relayGlow=site.g*vec3(.31,.198,.092)+site.b*vec3(.043,.219,.203);
+        float reach=smoothstep(.83,3.83,-vBlock.z);
+        float bandX=abs(mod(vBlock.x-.38*(vBlock.z+4.83)+2.3,4.6)-2.3);
+        float windowK=(1.-smoothstep(.43,1.55,bandX))*reach*baseSlab*hall;
+        relayGlow+=vec3(.039,.081,.152)*windowK*watchNight;
         reflectedLight.indirectDiffuse+=relayGlow*relayPower*diffuseColor.rgb;
       `);
   };
-  mat.customProgramCacheKey=()=> 'relayConcrete2';
+  mat.customProgramCacheKey=()=> 'relayConcrete3';
 }
 
 function portal(b){
@@ -398,10 +509,12 @@ function auxiliaries(b){
 
 export function finishStation(s,b,ground,roof){
   const power=s.stationSpill={value:0};
+  s.nightActive={value:0};
   apron(s,ground,power,b);
   const wear=winterWear();
   operations(s,power,wear);
   hardware(s,wear);
+  woven(s.mats,wear);
   frostGlass(s.panes);
   portal(b);
   for(const side of sides)for(const x of [-4.6,0,4.6])

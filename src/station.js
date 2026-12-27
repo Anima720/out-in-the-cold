@@ -14,9 +14,11 @@ import { setIndoor, IN } from './indoor.js';
 import { stationRack, updateRack } from './station-armory.js';
 import { dressStation } from './relay.js';
 import { stationFence, finishStation } from './station-finish.js';
-import { stairRail, radarTruss, crateStack } from './station-yard.js';
+import { stairRail, radarTruss, crateStack, firingLine } from './station-yard.js';
 import { perimeterFence, watchPerimeter } from './station-perimeter.js';
 import { stationRock } from './station-rock.js';
+import { nightApron } from './station-night.js';
+import { groundContacts } from './station-shadows.js';
 
 export const S = { built: false, cols: [], cover: [], root: null, lights: [], powered: false };
 // Fence geometry and pedestrian gateways share one definition. Wide gates expose several lanes.
@@ -242,7 +244,7 @@ export function buildStation() {
   // --- sandbag line north of the building (mates' fighting position)
   for (const [x0, x1] of [[-6.2, -1.8], [1.8, 6.2]]) {
     solid(x0, 0, -7.6, x1, 1.0, -6.9, 'cloth', 0xb8a98a, 'soft', false);
-    for (let r = 0; r < 3; r++) for (let x = x0 + 0.35; x < x1; x += 0.68) B.capsule(x + (r % 2) * 0.3, 0.2 + r * 0.31, -7.25, 0.17, 0.32, 'cloth', 0xb3a383, 0, 0, Math.PI / 2, 1.1, 1.0);
+    firingLine(B,mats,x0,x1);
   }
   S.truckSeat = new THREE.Vector3(4.2, 0.42, -6.2);
   solid(3.8, 0, -6.6, 4.6, 0.42, -5.8, 'crate', 0xffffff, 'wood');                  // ammo crate (Truck sits here later)
@@ -279,7 +281,8 @@ export function buildStation() {
   jeep(-11, -15, 0.5);
   const barrier = (cx, cz, ry = 0) => {
     const w = ry ? 0.6 : 2.0, d = ry ? 2.0 : 0.6;
-    solid(cx - w / 2, 0, cz - d / 2, cx + w / 2, 0.95, cz + d / 2, 'concrete', 0xa5a399);
+    solid(cx - w / 2, 0, cz - d / 2, cx + w / 2, 0.95, cz + d / 2, 'concrete', 0xa5a399,'concrete',false);
+    B.boxC(cx,.45,cz,w,1,d,'concrete',0xa5a399);
     coverFor(cx, cz, 0.6, 2);
   };
   barrier(3, -15); barrier(-3.5, -17); barrier(11, -21); barrier(-17, -8, 1); barrier(17, -4, 1); barrier(-7, -26); barrier(7.5, -27);
@@ -440,8 +443,13 @@ export function stationColliders() {
   if (G.survival && !S.perimeter) {
     S.perimeter=watchPerimeter(S.mats,ground5);
     S.root.add(S.perimeter.root);
+    S.apron=nightApron(S);
+    S.refreshContacts=groundContacts(S.perimeter.root,ground5);
   }
   if (S.perimeter) S.perimeter.root.visible=!!G.survival;
+  S.refreshContacts?.(null);
+  if (S.apron) S.ground.material=G.survival?S.apron.snow:S.apron.day;
+  S.nightActive.value=G.survival?1:0;
   S.roofPost.root.visible=!G.survival;
   if(S.roofPost.root.visible)addBox(...S.roofPost.base);
   for (const [x0,y0,z0,x1,y1,z1,mat,tag,hull,stack] of S.cols) {
@@ -519,6 +527,7 @@ export function stationInterior(){
 export function setPower(on) {
   S.powered = on;
   S.stationSpill.value=on?1:0;
+  if(S.apron)S.apron.group.visible=!!on;
   S.mats.light.emissiveIntensity = on ? 5 : 0;
   S.mats.screen.emissiveIntensity = on ? 2.2 : 0;
   S.lamp.intensity = on ? 10.5 : 0;
@@ -528,6 +537,7 @@ export function setPower(on) {
 export function updateStation(dt) {
   S.forest?.userData.refresh(G.camera.position.x,G.camera.position.z);
   if (!S.built) return;
+  if(G.survival)S.refreshContacts?.(G.survival);
   updateRack(S.rack);
   if (S.powered) S.radar.rotation.y += dt * 1.1;
   S.instruments(dt, S.powered, S.uplink, S.dish);

@@ -10,6 +10,10 @@ import { moveChar, supportAt, rayBox, rayBoxes, rayGround, findLedge } from '../
 import { battlefieldDamage } from '../src/watch-damage.js';
 import { excavate } from '../src/relief-earth.js';
 import { canBuildCover } from '../src/relief-cover.js';
+import { sampleWorkLight } from '../src/station-night.js';
+import { lamps } from '../src/station-yard.js';
+import { fieldworks } from '../src/station-perimeter.js';
+import { J } from '../src/humans.js';
 
 const ctx=new Proxy({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)})},
   {get:(o,k)=>o[k]??(()=>({addColorStop(){}}))});
@@ -120,6 +124,34 @@ for(const side of [-1,1]){
   assert.ok(extra.some(b=>rayBox(roof,dir,b,roof.distanceTo(crash))>0),'wreck exposed');
 }
 const group=S.perimeter.root,count=G.boxes.length;
+assert.equal(S.ground.material,S.apron.snow);
+assert.equal(S.nightActive.value,1);
+const lighting=V3();
+assert.ok(sampleWorkLight(0,1.43,5.98,lighting)>.5&&lighting.y>.8);
+assert.equal(sampleWorkLight(0,5.8,5,lighting),0);
+for(const [x,z,h,tx,tz] of lamps){
+  const k=1.48/h;
+  assert.ok(sampleWorkLight(tx+(x-tx)*k,1.48,tz+(z-tz)*k,lighting)>.75);
+  assert.ok(lighting.y>0&&Math.abs(lighting.length()-1)<1e-5);
+}
+const work=G.boxes.filter(b=>b.tag==='fieldwork');
+assert.equal(work.length,fieldworks.length);
+for(const [x,z,w,d] of fieldworks){
+  const b=work.find(b=>Math.abs(b.min.x-x+w/2)<.001&&Math.abs(b.min.z-z+d/2)<.001);
+  assert.ok(b&&Math.abs(b.max.y-1.32)<.001);
+  assert.ok(Math.abs(supportAt(x,z,.15,1.32,.08).y-b.max.y)<.001);
+}
+const contact=group.getObjectByName('Watch / ground contacts');
+const walker={alive:true,pos:V3(5,0,-12),j:[]};
+walker.j[J.AL]=V3(5.13,.09,-12);walker.j[J.TL]=V3(5.14,.03,-12.2);
+walker.j[J.AR]=V3(4.87,.09,-12);walker.j[J.TR]=V3(4.86,.03,-12.2);
+G.humans.push(walker);updateStation(0);
+assert.ok(contact.visible&&contact.geometry.drawRange.count===72);
+walker.j[J.AR].y=walker.j[J.TR].y=.64;updateStation(0);
+assert.equal(contact.geometry.drawRange.count,48,'lifted foot still shaded');
+G.humans.pop();updateStation(0);
+assert.ok(!contact.visible);
+console.log('PASS directed work lamps, night-only concrete stops and planted boot occlusion');
 const post=S.roofPost.root;
 function openRoof(){
   assert.ok(!post.visible&&Math.abs(supportAt(1.5,-3.75,.31,4.3,.4).y-4.3)<.001);
@@ -130,11 +162,13 @@ assert.ok(group.visible&&extra.length>=12);
 openRoof();
 enter(false);
 assert.ok(!group.visible&&!G.boxes.some(b=>b.tag==='yard'));
+assert.ok(!G.boxes.some(b=>b.tag==='fieldwork')&&S.nightActive.value===0&&S.ground.material===S.apron.day);
 assert.ok(post.visible&&post.children.length===2,'missing campaign gun base or bags');
 const platform=supportAt(1.5,-3.75,.31,4.3,.4);
 assert.ok(Math.abs(platform.y-4.55)<.001&&platform.box.mat==='concrete');
 enter(true);
 assert.ok(group===S.perimeter.root&&group.visible&&G.boxes.length===count);
+assert.ok(S.nightActive.value===1&&S.ground.material===S.apron.snow);
 openRoof();
 console.log('PASS wreck occlusion on both flanks, campaign isolation and challenge re-entry');
 

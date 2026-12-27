@@ -199,10 +199,11 @@ def main():
           const s=__G.survival;
           s.stock[6]=s.stock[7]=true;
           pressWatch('Digit6'); pressWatch('Digit7');
-          const occupied=__p5().S.cover.some(c=>c.used);
+          const posts=__G.enemies.map(e=>e.spot).filter(Boolean);
+          const occupied=posts.some(c=>c.post&&c.used)&&!!s.approaches;
           const active=__G.mates.length===2&&s.wing.heloActive;
           __G.leavePart5();
-          return [occupied,active,!__G.survival,!__G.mates.length,!__G.enemies.length,!s.live.size,
+          return [occupied,posts.every(c=>!c.used),!s.approaches,active,!__G.survival,!__G.mates.length,!__G.enemies.length,!s.live.size,
             __p5().S.cover.every(c=>!c.used),!__G.scene.getObjectByName('radar • air support'),
             __G.onPlayerDeath===oldDeath,__G.stats===oldStats,localStorage.getItem('tiema_ck')==='6'];
         }""")

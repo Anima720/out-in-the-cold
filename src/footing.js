@@ -119,6 +119,19 @@ export function plantFeet(st, model, h, dt, drop, forward, ik) {
       place(f, st, h, terrain, blend, h.onGround ? G.v * dt : 0, dt);
       sink = Math.max(sink, t.distanceTo(P[f.T]) - f.thigh - f.shin + .003);
     } else f.locked = false;
+    const trip=h.stumble;
+    if(trip){
+      // The sound leg reaches forward to arrest the fall. The trailing
+      // boot clears the snow on the shorter, delayed recovery stride.
+      const lead=(i?1:-1)===trip.side;
+      const arc=lead?trip.lift:trip.step;
+      const fore=arc*(lead?.145:.082)*trip.depth;
+      const wide=(i?1:-1)*arc*(lead?.077:.046);
+      t.x+=trip.x*fore-trip.z*wide;
+      t.z+=trip.z*fore+trip.x*wide;
+      t.y+=arc*(lead?.117:.068)*trip.depth;
+      if(arc>.15)f.locked=false;
+    }
   }
   // Ease the pelvis down when the downhill ankle otherwise cannot reach.
   const prev = st.sink || 0;

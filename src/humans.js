@@ -1,4 +1,5 @@
 import { G, THREE, clamp, damp, lerp, smooth, fwdYaw, rightYaw, yawOf, angDiff, UP } from './core.js';
+import { takeImpact, advancePose, shiftWeight, lowerBody, fallImpulse } from './watch-reaction.js';
 import { triUV, mat4, rbox } from './geom.js';
 import { TX } from './mats.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -412,7 +413,9 @@ export class Human {
     this.aimT = damp(this.aimT, this.aimTarget, 7, dt);
     this.flinch = damp(this.flinch, 0, 6, dt);
     this.recoil = damp(this.recoil, 0, 18, dt);
+    if (G.survival || this.peekLean || this.duck || this.reaction) advancePose(this,dt);
     const c = this.sit ? 0 : this.crouch;
+    const kick = this.reaction;
     // smoothed locomotion speed: avoids legs snapping between idle and gait when velocity flickers
     this.spd = this.firstPose ? speed : damp(this.spd ?? 0, speed, 9, dt);
     const sp = this.spd;
@@ -426,11 +429,17 @@ export class Human {
     // pelvis
     if (this.sit) j[J.P].copy(this.sit.seat);
     else j[J.P].set(root.x, root.y + lerp(0.98, 0.56, c) - Math.abs(Math.sin(this.phase * Math.PI * 2)) * 0.045 * walkW, root.z);
+    if (!this.sit && (kick || this.peekLean || this.duck)) {
+      shiftWeight(this,j[J.P],right,fwd);
+      j[J.P].y -= lowerBody(this);
+    }
     if (mk > 0) j[J.P].addScaledVector(fwd, mk * lerp(-0.04, 0.16, ms)).addScaledVector(UP, -mk * (0.07 + 0.4 * ms * Math.max(0, -_a.y)));
     const aimPitch = Math.asin(clamp(_a.y, -1, 1));
     let pitch = this.sit ? 0.28 : 0.05 + c * 0.2 + run * 0.22 * (1 - this.aimT) - aimPitch * 0.25 * this.aimT - this.flinch * 0.5 + mk * lerp(-0.08, 0.26, ms);
+    pitch += .14*(this.duck||0)-(kick?.pitch||0);
     _tu.copy(UP).multiplyScalar(Math.cos(pitch)).addScaledVector(tf, Math.sin(pitch));
     if (this.flinch) _tu.addScaledVector(tr, this.flinchSide * this.flinch * 0.3).normalize();
+    if (kick || this.peekLean) _tu.addScaledVector(right, .414*(this.peekLean||0)+(kick?.roll||0)).normalize();
     j[J.Ne].copy(j[J.P]).addScaledVector(_tu, 0.52);
     _hb.copy(_tu).multiplyScalar(0.9).addScaledVector(_a, 0.12).addScaledVector(tr, 0.05 * this.aimT).normalize();
     j[J.Hc].copy(j[J.Ne]).addScaledVector(_hb, 0.17);
@@ -443,6 +452,7 @@ export class Human {
     _s0.copy(j[J.SR]).addScaledVector(tf, lerp(.128, .04, at)).addScaledVector(_tu, lerp(-.104, -.03, at) + gk.up * at).addScaledVector(tr, lerp(0, -.06, at));
     _dir.copy(tf).multiplyScalar(.63).addScaledVector(UP, -.427).addScaledVector(tr, -.644).normalize();
     _dir.lerp(_a, at).normalize();
+    if (kick && !mk) _dir.addScaledVector(UP,kick.lift).addScaledVector(tr,kick.swing).normalize();
     _s0.addScaledVector(_dir, -0.06 * this.recoil);
     if (mk > 0) { // melee: blend the gun from the carry pose into the wind-up / strike pose
       const ne = j[J.Ne];
@@ -458,6 +468,7 @@ export class Human {
     j[J.W0].copy(_s0); j[J.W1].copy(_s0).addScaledVector(_dir, gk.len);
     _wu.copy(UP).addScaledVector(_dir, -_dir.y);
     if (_wu.lengthSq() < 1e-4) _wu.copy(tf).negate(); _wu.normalize();
+    if (this.peekLean) _wu.applyAxisAngle(_dir,.18*this.peekLean);
     this.weaponUp.copy(_wu);
     if (this.grips) {
       _g1.copy(this.grips.R); _g2.copy(this.grips.L);
@@ -609,7 +620,10 @@ export class Human {
     const bf = this.bodyFwd;
     if (this.av) {
       this.av.mesh.visible = true;
-      if (this.av.detail) this.av.detail.visible = !G.camera || G.camera.position.distanceToSquared(j[J.P]) < 31 * 31;
+      if (this.av.detail) {
+        const zoom=G.survival && G.camera?.isPerspectiveCamera ? G.camera.projectionMatrix.elements[5]/1.37638192 : 1;
+        this.av.detail.visible = !G.camera || G.camera.position.distanceToSquared(j[J.P]) < (31*zoom)**2;
+      }
       if (!this.av.posed) this.av.set(j, this.headFwd);
       poseFace(this.av,this);
       this.av.posed = false;
@@ -682,7 +696,12 @@ export class Human {
     if (this.invuln) { this.flinch = 1; this.flinchSide = Math.random() < 0.5 ? -1 : 1; this.react(dmg, dir, part, joint); return false; }
     const mult = part === 'head' ? 4 : part === 'torso' ? 1 : part === 'arm' ? 0.7 : part === 'leg' ? 0.75 : 1;
     this.hp -= dmg * mult;
-    this.flinch = 1; this.flinchSide = Math.random() < 0.5 ? -1 : 1;
+    const infantry=G.survival && (this.faction==='ru'||this.faction==='jg') &&
+      !this.downed && !this.sit && !this.inTransport && !this.grips;
+    if (infantry) {
+      this.flinch=0;
+      takeImpact(this,J,dmg*mult,dir,part,joint,opts.point,opts.bullet);
+    } else { this.flinch = 1; this.flinchSide = Math.random() < 0.5 ? -1 : 1; }
     this.react(dmg * mult, dir, part, joint);
     if (this.onHurt) this.onHurt(dmg, dir, part, opts);
     if (this.hp <= 0) {
@@ -697,7 +716,7 @@ export class Human {
           }
         }
       }
-      this.die(dir, joint ?? J.P, opts.force || 5, part); return true;
+      this.die(dir, joint ?? J.P, opts.force || 5, part, infantry && opts.bullet); return true;
     }
     return false;
   }
@@ -705,6 +724,7 @@ export class Human {
   // ---- downed ("last stand"): falls on his back away from the shot, propped on the left elbow, pistol in the right hand.
   // The primary drops beside him (dropM). AI drives h.aim / aimTarget / recoil, h.down.cw (crawl) and h.down.die (>= 0: dying).
   goDown(dir) {
+    this.stumble=null;
     this.downed = true; this.hp = 14; this.meleeT = -1; this.sidearm = 1; this.aimT = 0; this.aimTarget = 0; this.crouchT = 0; this.vel.set(0, 0, 0); this.grips = null;
     if (dir && Math.abs(dir.x) + Math.abs(dir.z) > 1e-3) _f.set(-dir.x, 0, -dir.z).normalize(); else _f.copy(this.bodyFwd).setY(0).normalize();
     const yaw = this.downYaw ?? yawOf(_f);
@@ -769,12 +789,13 @@ export class Human {
     if (dk >= 1) this.die(null, J.Hc, 0, 'torso');
   }
 
-  die(dir, joint = J.P, force = 5, part = 'torso') {
+  die(dir, joint = J.P, force = 5, part = 'torso', bullet = false) {
     if (!this.alive) return;
     this.shield?.group.removeFromParent();
+    this.stumble=null;
     this.alive = false; this.deadT = 0;
     beginLoose(this, !!this.sidearm, segMatrix(this.j[J.W0], this.j[J.W1], this.weaponUp), dir, force);
-    this.rag = new Ragdoll(this, dir, joint, force);
+    this.rag = new Ragdoll(this, dir, joint, force, bullet ? part : null);
     if (this.onDeath) this.onDeath(part);
     if (G.onCorpse) G.onCorpse(this);
     G.stats.kills += this.faction !== 'us' ? 1 : 0;
@@ -795,19 +816,23 @@ export class Human {
 
 // ---------- verlet ragdoll ----------
 export class Ragdoll {
-  constructor(h, dir, joint, force) {
+  constructor(h, dir, joint, force, struckPart = null) {
     this.h = h; const j = h.j, lj = h.lj;
     const dtl = Math.max(1 / 120, h.lastDt || 1 / 60);
     this.pos = j; // share joint vectors
     this.prev = j.map((p, i) => {
       const v = new THREE.Vector3().subVectors(p, lj[i]).multiplyScalar(1 / dtl);
-      if (v.length() > 30) v.setLength(30);
+      if (struckPart) {
+        // Discard the extreme wrist and head speeds of an interrupted turn.
+        v.sub(h.vel).clampLength(0,3.6).add(h.vel);
+      } else if (v.length() > 30) v.setLength(30);
       return new THREE.Vector3().copy(p).addScaledVector(v, -1 / 60);
     });
     this.cons = BONES.map(([a, b]) => [a, b, j[a].distanceTo(j[b])]);
     this.acc = 0; this.sleep = 0; this.slow = false; this.asleep = false;
     this.ref = j.map((p) => p.clone()); this.win = 0; this.touch = false; // rest detection window (see sub)
-    if (dir) this.impulse(joint, dir, force);
+    if (dir && struckPart) fallImpulse(this,J,dir,joint,force,struckPart);
+    else if (dir) this.impulse(joint, dir, force);
   }
   impulse(joint, dir, force) {
     this.asleep = false; this.sleep = 0; this.slow = false; this.win = 0; this.touch = false;

@@ -43,6 +43,8 @@ html,body { margin:0; height:100%; background:var(--ink); overflow:hidden; color
 .hitm i:nth-child(1) { transform:translate(-8px,-14px) rotate(-45deg); } .hitm i:nth-child(2) { transform:translate(7px,-14px) rotate(45deg); }
 .hitm i:nth-child(3) { transform:translate(-8px,4px) rotate(45deg); } .hitm i:nth-child(4) { transform:translate(7px,4px) rotate(-45deg); }
 .hitm.kill i { background:#ff5a40; height:13px; }
+.hitm.precision i { background:#ffe5a4; box-shadow:0 0 2px #4c1709,0 0 5px #ffb34b88; }
+.hitm.kill.precision i { background:linear-gradient(#fff1b8,#ff7035); }
 .dmgind { left:50%; top:50%; width:0; height:0; }
 .dmgarc { position:absolute; left:-90px; top:-90px; width:180px; height:180px; }
 .dmgarc::before { content:''; position:absolute; left:50%; top:-14px; width:70px; height:22px; margin-left:-35px; border-radius:50% 50% 0 0; background:radial-gradient(ellipse at 50% 100%, rgba(255,40,20,.9), rgba(255,40,20,0) 70%); }

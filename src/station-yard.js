@@ -3,11 +3,12 @@
 // so it follows the snow even when a player digs a fighting position.
 import { THREE as T, mulberry32 } from './core.js';
 import { beam, block, cable, sign } from './industry.js';
+import { mat4 } from './geom.js';
 
 const steel=0x465458, dark=0x212b30, yellow=0xc18335;
 const gateZ=-30.08;
 // Base, fixture height, footprint centre and beam radius. No posts in gaps.
-const lamps=[
+export const lamps=[
   [-5.196,gateZ,5.1,-1.5,-25,3.77],
   [ 5.196,gateZ,5.1, 1,-33.2,3.63],
   [-15,-30,4.5,-17.7,-23.6,3.55],
@@ -17,6 +18,55 @@ const lamps=[
   [-6,26,4.15,-1.4,22.6,3.3],
   [ 6,26,4.15, 2.3,28.3,3.15],
 ];
+
+// Compression straightens the contact faces. A gathered end and a
+// sewn hem remain visible above and below the dark edge of each course.
+export function firingLine(b,mats,x0,x1){
+  if(!mats.sacking){
+    mats.sacking=(mats.burlap||mats.tarp||mats.concrete).clone();
+    delete mats.sacking.userData.indoor;
+    mats.sacking.userData.snowCov=false;
+    mats.sacking.vertexColors=true;
+    mats.sacking.name='Relay / oilcloth and twine';
+  }
+  const rng=mulberry32(x0>0?275:1834),light=new T.Color();
+  const half=12,shape=v=>Math.sign(v)*Math.abs(v)**.49;
+  const cloth=new T.SphereGeometry(1,half,6),p=cloth.attributes.position;
+  const rgb=new T.BufferAttribute(new Float32Array(p.count*3),3);
+  cloth.setAttribute('color',rgb);
+  const seed=Array.from({length:p.count},(_,i)=>[shape(p.getX(i)),shape(p.getY(i)),shape(p.getZ(i))]);
+  const hems=Array.from({length:half},()=>new T.Vector3());
+  for(let row=0;row<3;row++){
+    const spans=row===1?[.4,.71,.76,.693,.82,.64,.377]:[.723,.79,.69,.727,.755,.715];
+    let edge=x0;
+    for(let i=0;i<spans.length;i++){
+      const width=i===spans.length-1?x1-edge:spans[i];
+      const phase=rng()*6.28;
+      light.set([0xe2d5ad,0xd9d1b9,0xe6dec6,0xbdb99e][rng()*4|0]);
+      for(let i=0;i<p.count;i++){
+        const [x,y,z]=seed[i],end=x**8;
+        const wrinkle=.046*Math.sin(x*16+y*2+phase)+.026*Math.sin(22*x-5*z);
+        const gather=1-end*.261+wrinkle;
+        const v=y*gather+.089*Math.sin(x*4+phase)+.071*end;
+        p.setXYZ(i,x+.023*y*z,v,z*(gather+.047*Math.sin(y*10-3*x+phase)));
+        const ao=(.95-.35*Math.abs(y)**3-.24*end)*(1+2.86*wrinkle);
+        rgb.setXYZ(i,light.r*ao,light.g*ao,light.b*ao);
+      }
+      cloth.computeVertexNormals();
+      const m=mat4(edge+width/2,.144+row*.322+.025*rng(),-7.25+.069*(rng()-.5),
+        .077*(rng()-.5),.149*(rng()-.5),.074*(rng()-.5),width*.55,.197,.344);
+      b.add(cloth,'sacking','keep',m,1.89);
+      for(let j=0;j<half;j++){
+        const v=hems[j].fromBufferAttribute(p,(half+1)*3+j).applyMatrix4(m);
+        v.y+=.008*Math.cos(3*j+phase);
+      }
+      const tape=new T.TubeGeometry(new T.CatmullRomCurve3(hems,true),16,.0087,3,true);
+      b.add(tape,'sacking',0xb6a388,null,2.5);
+      edge+=width;
+    }
+  }
+}
+
 function lightVolume(root,power,heads){
   const pos=[],angle=[],fade=[],indices=[],dots=[];
   const ax=new T.Vector3(),ay=new T.Vector3(),up=new T.Vector3(0,1,0);
@@ -184,23 +234,47 @@ export function radarTruss(b,cols,x,z,h){
   }
   block(b,x,h,z,1.784,.154,1.784,'pGrey');
 }
+// Wind shaves the windward edge and leaves small overhangs on the lee
+// face. Both sides of the slab remain legible without another decal.
+export function snowLip(b,x,y,z,width,depth,a){
+  const g=new T.BoxGeometry(width+.041,.09,depth+.047,14,1,2);
+  const p=g.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const u=p.getX(i),v=p.getZ(i);
+    const phase=x*3.14+z*.73+u*10.1;
+    const ice=Math.sin(phase*.59)+.52*Math.sin(2.123*phase+.93*v);
+    const top=.065+.032*ice+.013*Math.cos(phase*.73+5.33*v);
+    const bottom=-.026-.069*Math.pow(Math.max(0,Math.sin(phase+3*v)),7);
+    p.setXYZ(i,u,p.getY(i)>0?top:bottom,v*(1+.044*ice+.019*Math.sin(phase*2.71)));
+  }
+  g.computeVertexNormals();
+  b.add(g,'snow',0xffffff,mat4(x,y,z,0,a));
+}
+
 function equipment(b){
-  const rng=mulberry32(1103);
   // Layered snow lips and worn identification bands on the concrete stops.
   for(const [x,z,west] of [[3,-15],[-3.5,-17],[11,-21],[-17,-8,1],[17,-4,1],[-7,-26],[7.5,-27]]){
     const a=west?Math.PI*.5:0;
-    function trim(u,v,y,w,h,d,key,c){
-      block(b,x+u*Math.cos(a)+v*Math.sin(a),y,z-u*Math.sin(a)+v*Math.cos(a),w,h,d,key,c,a);
+    function trim(u,v,y,w,h,d,key,c,tilt=0){
+      b.boxC(x+u*Math.cos(a)+v*Math.sin(a),y,z-u*Math.sin(a)+v*Math.cos(a),w,h,d,key,c,0,a,tilt,0);
     }
-    trim(0,0,.967,2.01,.041,.614,'snow',0xf0f4ff);
-    for(let i=0;i<6;i++)trim(i*.322-.81,rng()*.026,.99,.337,.015+rng()*.039,.61,'snow',0xe5effb);
+    snowLip(b,x,.94,z,2,.6,a);
     for(const side of [-1,1]){
       for(const face of [-1,1]){
-        trim(side*.76,face*.306,.702,.237,.18,.017,'paint',0x5c5540);
-        trim(side*.76,face*.318,.702,.178,.103,.011,'paint',0xb89554);
+        if(side!==face*Math.sign(x)){
+          trim(side*.805,face*.308,.714,.176,.114,.022,'steel',0x414035);
+          trim(side*.805,face*.324,.714,.141,.061,.012,'hazard',0xe47d50);
+          continue;
+        }
+        trim(side*.759,face*.307,.669,.324,.213,.02,'steel',0x383839);
+        for(const k of [-1,1]){
+          trim(side*.759+k*.064,face*.32,.667,.054,.189,.01,'hazard',0xffc255,-.47*face);
+          trim(side*(.88+k*.022),face*.304,.28,.022,.064,.016,'steel',0x454134);
+        }
+        trim(side*.762,face*.303,.511,.329,.032,.012,'hazard',0xe4dfc7);
       }
-      trim(side*.68,0,1.03,.174,.031,.031,'steel',dark);
-      for(const k of [-1,1])trim(side*.68+.068*k,0,1.004,.029,.08,.031,'steel',dark);
+      trim(side*.68,0,1.067,.174,.031,.031,'steel',dark);
+      for(const k of [-1,1])trim(side*.68+.068*k,0,1.004,.029,.131,.031,'steel',dark);
     }
   }
 }
@@ -210,8 +284,9 @@ function equipment(b){
 export function crateStack(b,x,z){
   for(const i of [0,1]){
     const w=i?.8:1.2,y=i?1.6:.6,cx=x+.1*i;
-    b.boxC(cx,y,z,w,w,w,'crate',0xffffff);
-    block(b,cx,y+w*.5+.028,z,w+.05,.078,w+.03,'snow',0xf9fbff);
+    const buried=i?0:.05;
+    b.boxC(cx,y-buried*.5,z,w,w+buried,w,'crate',0xffffff);
+    snowLip(b,cx,y+w*.5-.004,z,w,w,0);
     for(const f of [-1,1])for(const j of [-1,1]){
       block(b,cx,y+j*(w*.5-.08),z+f*(w*.5+.019),w,.078,.051,'wood',0xa28b63);
       block(b,cx+f*(w*.5+.019),y+j*(w*.5-.08),z,.048,.078,w,'wood',0x917e5b);

@@ -9,8 +9,12 @@ import { available, blockedAgain, claimedByOther, chooseCover, escapePoint, frie
 import { P } from './player.js';
 import { play } from './audio.js';
 import { S, ground5 } from './station.js';
+import { choosePost, clearBarrel, fold, underFire, workPost } from './watch-cover.js';
+import { stumbleStep } from './watch-stumble.js';
+import { closeQuarters,coverMove } from './watch-section.js';
 
 const _o = new THREE.Vector3(), _t = new THREE.Vector3(), _e = new THREE.Vector3(), _d = new THREE.Vector3();
+const postStates=new Set(['advance','cover','peek','aim','fire']);
 const faceYaw = (h, y, dt, r = 4) => { h.yaw += clamp(angDiff(h.yaw, y), -r * dt, r * dt); };
 const faceTarget = (h, dir, dt) => { h.aim.copy(dir).normalize(); faceYaw(h, yawOf(h.aim), dt, 5); };
 export const INSIDE = (x, z) => Math.abs(x) < 29.8 && z > -29.8 && z < 25.8;
@@ -56,8 +60,10 @@ export function prep(h, r = 0.3) { h.r = r; h.h = 1.75; h.grounded = true; }
 // at a camping player, melee anyone in arm's reach. Loadout (combat.js WPN) shapes all of it.
 export class Raider {
   constructor(x, z, o = {}) {
+    if(o.watch)this.watch=o.watch;
     this.jugg = !!o.jugg;
     const h = this.h = new Human(this.jugg ? 'jg' : 'ru');
+    h.watchRunner=!!o.watch?.tactics&&!this.jugg;
     h.hp = this.jugg ? 1500 : 100;
     prep(h, this.jugg ? 0.4 : 0.3);
     h.pos.set(x, (G.groundFn || ground5)(x, z) + 0.05, z);
@@ -77,6 +83,11 @@ export class Raider {
     };
     h.onHurt = (dmg, dir) => {
       if (this.jugg || this.downed) return;
+      if(this.watch?.tactics){
+        underFire(this,true);
+        if(h.hp>0&&G.bark&&Math.random()<.5)G.bark('RU_05',h.pos,true);
+        return;
+      }
       if (this.state === 'aim' || this.state === 'fire' || this.state === 'supp') { this.state = 'cover'; this.t = rr(0.5, 1.0); releaseToken(this); }
       if (h.hp > 0 && G.bark && Math.random() < 0.5) G.bark('RU_05', h.pos, true);
       this.hurtMove = true;
@@ -86,18 +97,20 @@ export class Raider {
     if (!this.jugg) this.pickNext(); else this.state = 'pause';
   }
   freeSpot() {
+    if(this.watch?.tactics)fold(this);
     if (this.spot?.used === this) this.spot.used = null;
     this.spot = null;
   }
-  takeSpot(c) {
+  takeSpot(c,path) {
     if (claimedByOther(this, c)) return false;
     this.freeSpot(); this.spot = c; c.used = this; this.tier = c.tier;
-    this.path = this.noRoute ? [{ x: c.x, z: c.z }] : route(this.h.pos, c);
+    this.path = path || (this.noRoute ? [{ x: c.x, z: c.z }] : route(this.h.pos, c));
     this.chk = 1; this.lastD = Infinity; this.detour = this.stkN = 0; this.stkT = 2;
     this.state = 'advance'; releaseToken(this); return true;
   }
   // Advance by tier. Without a sighting, choose by walking distance and spacing alone.
   pickNext(same) {
+    if(this.watch?.tactics)return choosePost(this);
     const p = this.h.pos, target = knownContact(this);
     const opts = [], CL = this.cover || S.cover;
     for (let t = same ? this.tier : Math.min(this.maxTier, this.tier + 1); t >= Math.max(0, this.tier) && !opts.length; t--) {
@@ -213,6 +226,7 @@ export class Raider {
   update(dt) {
     const h = this.h; if (!h.alive) return;
     if (this.downed) return downedUpdate(this, dt);
+    if(h.stumble&&this.watch?.tactics)return stumbleStep(this,dt);
     const eye = _o.copy(h.j[J.Hc]);
     this.t -= dt;
     const force = this.t <= 0 && (this.state === 'fire' || this.state === 'peek' || this.state === 'cover');
@@ -221,12 +235,19 @@ export class Raider {
     const dist = target ? toP.length() : Infinity;
     // A short anti-equipment burst suspends the current route. It neither
     // supplies a player sighting to the squad nor consumes a player token.
-    if(this.watch?.counterFire?.(this,eye,dt,dist))return;
+    if(this.watch&&!(G.t<this.watch.pinnedUntil)&&!this.dodge&&this.watch.counterFire?.(this,eye,dt,dist)){
+      if(this.watch.tactics)fold(this);
+      return;
+    }
     if (this.jugg) return this.juggUpdate(dt, dist, toP, target);
-    if (enemyMelee(this, dt)) { moveChar(h, dt, false); return; }
+    if ((!this.watch?.tactics||closeQuarters(this,dt))&&enemyMelee(this, dt)) {
+      if(this.watch?.tactics){fold(this);releaseToken(this);}
+      moveChar(h, dt, false); return;
+    }
     const nd = nearbyGrenade(this);
     if (nd) {
       if (this.dodge !== nd) {
+        if(this.watch?.tactics)this.watch.avoid=this.spot;
         releaseToken(this); this.freeSpot(); this.path.length = 0;
         this.state = 'cover'; this.lob = null; this.flank = this.retreat = false;
         this.detour = 0; this.lastD = Infinity; this.chk = 1;
@@ -238,6 +259,7 @@ export class Raider {
       if (h.vel.x || h.vel.z) faceTarget(h, _d.set(h.vel.x, 0, h.vel.z), dt);
       return;
     }
+    if(this.watch?.tactics&&(this.dodge||G.t>=this.watch.retryAt))this.pickNext();
     this.dodge = null;
     if (!this.seen && (this.state === 'fire' || this.state === 'aim' || this.state === 'rush')) {
       releaseToken(this); this.state = 'cover'; this.t = 0.35; h.vel.x = h.vel.z = 0;
@@ -249,6 +271,7 @@ export class Raider {
       h.vel.x = this.hitDir.x * 1.3; h.vel.z = this.hitDir.z * 1.3; moveChar(h, dt, false);
       return;
     }
+    if(this.watch?.tactics&&this.spot?.post&&postStates.has(this.state))return workPost(this,dt,target,dist);
     const w = this.w;
     switch (this.state) {
       case 'advance': {
@@ -346,7 +369,7 @@ export class Raider {
   }
   juggUpdate(dt, dist, toP, target) {
     const h = this.h;
-    if (enemyMelee(this, dt)) { moveChar(h, dt, false); return; }
+    if ((!this.watch||closeQuarters(this,dt))&&enemyMelee(this,dt)) { moveChar(h,dt,false); return; }
     h.crouchT = 0; h.aimTarget = 1;
     h.aim.copy(toP).normalize();
     h.yaw += clamp(angDiff(h.yaw, yawOf(h.aim)), -2.2 * dt, 2.2 * dt);
@@ -359,7 +382,13 @@ export class Raider {
       this.path = route(h.pos, tgt);
     }
     const wp = this.path[0];
-    if (dist > 3.5 && wp && h.meleeT < 0) { if (walk(this, h, wp.x, wp.z, 1.7, dt)) this.path.shift(); }
+    // A heavy keeps pressing down his lane until he can brace the gun.
+    // Use separate halt and restart distances to avoid shuffling in place.
+    if(this.watch){
+      const w=this.watch;
+      w.planted=this.seen&&dist<(w.planted?11:9.5)&&!(G.t<w.shiftUntil&&dist>8);
+    }
+    if (dist > 3.5 && !this.watch?.planted && wp && h.meleeT < 0) { if (walk(this, h, wp.x, wp.z, 1.7, dt)) this.path.shift(); }
     else { h.vel.x = h.vel.z = 0; moveChar(h, dt, false); }
     if (!target && (h.vel.x || h.vel.z)) faceTarget(h, _d.set(h.vel.x, 0, h.vel.z), dt);
     this.stepT = (this.stepT ?? 0) - dt * Math.hypot(h.vel.x, h.vel.z);
@@ -368,8 +397,14 @@ export class Raider {
       if (!this.seen) { this.state = 'pause'; this.t = 0.55; return; }
       if (this.t <= 0) {
         this.t = 0.085; this.burst--;
+        if(this.watch&&(!target||!clearBarrel(h,target.point))){
+          this.watch.shiftUntil=G.t+.9;this.state='pause';this.t=.42;return;
+        }
         const fired = shootAtPlayer(_e.copy(h.j[J.W1]), { shooter: h, dmg: 7, acc: 0.55, snd: G.weaponDef?.('pkm')?.far ?? 'ak_far', vol: 1.0, tracer: 0.7, flash: 1.6, rate: 0.84 });
-        if (fired !== null) h.recoil = 1;
+        if (fired !== null) {
+          h.recoil = 1;
+          if(this.watch?.planted)coverMove(this,target);
+        }
         if (this.burst <= 0 || fired === null) { this.state = 'pause'; this.t = rr(0.8, 1.4); }
       }
     } else if (this.t <= 0) {

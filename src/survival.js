@@ -52,14 +52,14 @@ function evening(){
 function lightStation(s) {
   const sky=W.sky.material.uniforms;
   s.night=.78;
-  W.fogColor.set(0x425d74);
+  W.fogColor.set(0x385570);
   G.scene.fog.color.copy(W.fogColor); G.scene.background.copy(W.fogColor);
-  W.fogTarget=W.fogDensity=G.scene.fog.density=.0128;
-  sky.top.value.set(0x0b1e34); sky.bot.value.set(0x50667c); sky.uNight.value=s.night;
-  W.sunDir.set(.38,.46,-.78).normalize(); sky.sunDir.value.copy(W.sunDir);
-  W.sun.color.set(0xa3d1ff); W.sun.intensity=.84;
-  W.hemi.color.set(0xadd3ff); W.hemi.groundColor.set(0x59749a); W.hemi.intensity=.57;
-  G.renderer.toneMappingExposure=1.05; G.scene.environmentIntensity=.39;
+  W.fogTarget=W.fogDensity=G.scene.fog.density=.0123;
+  sky.top.value.set(0x081c36); sky.bot.value.set(0x465e78); sky.uNight.value=s.night;
+  W.sunDir.set(.395,.524,-.78).normalize(); sky.sunDir.value.copy(W.sunDir);
+  W.sun.color.set(0xa6cfff); W.sun.intensity=1.04;
+  W.hemi.color.set(0x93beec); W.hemi.groundColor.set(0x6e89ad); W.hemi.intensity=.51;
+  G.renderer.toneMappingExposure=1.08; G.scene.environmentIntensity=.34;
   W.snowWind.set(2.55,-1.92,.34);
 }
 
@@ -131,6 +131,7 @@ function detachRun(){
   s.ui.dispose(); s.wing.dispose();
   if(HUD.menu.classList.contains('watch-overlay'))HUD.hideMenu();
   s.live.clear();
+  s.approaches=null;
   for(const c of S.cover)c.used=null;
   for(const pane of S.panes)pane.mesh.visible=true;
   setUplink('off');

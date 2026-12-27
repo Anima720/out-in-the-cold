@@ -10,10 +10,12 @@ import { speechPose } from './articulation.js';
 import { G, THREE, clamp, smooth, yawOf, angDiff, fwdYaw, rightYaw, UP } from './core.js';
 import { indoor } from './indoor.js';
 import { soldierKit } from './soldier-kit.js';
+import { watchUniform } from './soldier-uniform.js';
 import { rescueGear } from './rescue-gear.js';
 import { workLayer, workerMaterial, workerExpression } from './worker-face.js';
 import { kitMaterial } from './kit.js';
 import { plantFeet } from './footing.js';
+import { shiftWeight, lowerBody } from './watch-reaction.js';
 
 export const AV = { ready: false, models: {}, mats: {}, live: new Set() };
 const NAMES = ['mm01', 'mm03', 'mm04', 'jugg', 'kras', 'price', 'yuri'], RU = ['mm01', 'mm03', 'mm04'];
@@ -128,8 +130,8 @@ function buildModel(name, src) {
   return model;
 }
 
-function material(model, fac) {
-  const key = model.name + fac; if (AV.mats[key]) return AV.mats[key];
+function material(model, fac, watch) {
+  const key = model.name + fac + (watch ? ':watch' : ''); if (AV.mats[key]) return AV.mats[key];
   const p = PAL[fac] || PAL.ru, t = model.tex;
   const m = new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, roughnessMap: t.mask, roughness: 1, metalness: 0, envMapIntensity: 0.8 });
   const C = p.c || PAL.us.c, tint = p.tint || [1, 1, 1];
@@ -152,8 +154,9 @@ function material(model, fac) {
   float isC = smoothstep(0.6, 0.85, cm), isL = smoothstep(0.25, 0.4, cm) * (1.0 - isC);
   diffuseColor.rgb = mix(diffuseColor.rgb, camo, isC * uTint.a) * mix(1.0, uLeather, isL) * mix(uTint.rgb, vec3(1.0), smoothstep(0.35, 0.7, mk.b)); }
 #endif`);
+    if (watch) watchUniform(sh, model.name, fac);
   };
-  m.customProgramCacheKey = () => 'avatar1';
+  m.customProgramCacheKey = () => watch ? 'avatar-watch' : 'avatar1';
   indoor(m);
   return (AV.mats[key] = m);
 }
@@ -180,6 +183,11 @@ function squashBrim(model, [y0, z0]) { // fold a cap's brim back onto the forehe
 // variant: index into the models (or a name); fac: 'ru' | 'us'
 export function makeAvatar(variant, fac, name) {
   if (!AV.ready) return null;
+  // The defenders arrive in pairs. Keep each slot's face and optics across
+  // deployments, without changing the campaign's named squad or its crew.
+  const slot = G.survival && fac === 'us' && /^雪隼\d+号$/.test(name) ? Number(name.slice(2,-1)) : 0;
+  const watch = !!G.survival && (!!slot || (!name && (fac === 'ru' || fac === 'jg')));
+  if (slot && AV.models[RU[slot % RU.length]]) variant = slot;
   const model = AV.models[typeof variant === 'string' ? variant : RU[variant % RU.length]];
   if (!model) return null;
   const lk = LOOK[name] || {};
@@ -188,15 +196,15 @@ export function makeAvatar(variant, fac, name) {
   const sk = new THREE.Skeleton(bones, model.inv);
   const mesh = lk.crew
     ? new THREE.SkinnedMesh(workLayer(model, lk.operator), AV.mats[name] ||= workerMaterial(model, lk.operator, lk.rescuer))
-    : new THREE.SkinnedMesh(model.g, material(model, lk.pal || fac));
+    : new THREE.SkinnedMesh(model.g, material(model, lk.pal || fac, watch));
   mesh.bind(sk, new THREE.Matrix4());
   mesh.castShadow = true; mesh.receiveShadow = true;
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1.3);
   const limited = !lk.crew && !name && fac !== 'kr';
   let detail;
   if (fac !== 'kr') {
-    const g = lk.crew ? rescueGear(model, lk.operator, lk.rescuer) : soldierKit(model, lk.pal || fac, lk.acc);
-    const am = new THREE.SkinnedMesh(g, kitMaterial(limited));
+    const g = lk.crew ? rescueGear(model, lk.operator, lk.rescuer) : soldierKit(model, lk.pal || fac, watch ? 'watch' : lk.acc);
+    const am = new THREE.SkinnedMesh(g, kitMaterial(limited, watch));
     am.bind(sk, new THREE.Matrix4()); am.castShadow = !limited; am.receiveShadow = true;
     am.boundingSphere = mesh.boundingSphere; am.frustumCulled = true;
     mesh.add(am);
@@ -351,6 +359,7 @@ function footrests(st, m, seat) {
   }
 }
 
+const legBasis=new THREE.Quaternion();
 function solve(av, h, dt, st) {
   const m = av.model, j = h.j, P = st.P, Qw = st.Q, A = st.acc;
   // ---- what he is doing
@@ -384,8 +393,10 @@ function solve(av, h, dt, st) {
   _qy.setFromAxisAngle(UP, th);
   if (seat) _qy.premultiply(_q.setFromUnitVectors(UP, seat.up));
   st.crouchMv += ((sit ? 0 : c * mw) - st.crouchMv) * (1 - Math.exp(-8 * dt));
-  hitReact(st, h, dt, sit);
-  const drop = 0.34 * st.crouchMv + 0.3 * Math.max(0, st.knee);
+  const recoil=h.reaction, lean=h.peekLean||0, duck=h.duck||0;
+  if(recoil)st.hitSeq=h.hitSeq;
+  else hitReact(st, h, dt, sit);
+  const drop = 0.34 * st.crouchMv + 0.3 * Math.max(0, st.knee) + lowerBody(h);
   // torso offsets (world-space, applied at each spine bone): twist toward the chest's yaw, lean with aim / crouch / hits
   const cab = seat?.cabPose;
   const twist = cab ? cab.twist : clamp(angDiff(st.legYaw, chestYaw), -1.0, 1.0);
@@ -404,11 +415,22 @@ function solve(av, h, dt, st) {
       Qw[i].copy(_qy).multiply(m.bq[i]).multiply(_q);
       P[i].copy(m.bp[i]).add(st.root).applyQuaternion(_qy).add(h.pos).add(st.push); P[i].y -= drop;
     } else {
-      P[i].copy(m.bp[i]).applyQuaternion(Qw[p]).add(P[p]);
-      Qw[i].copy(Qw[p]).multiply(m.bq[i]).multiply(_q);
+      // This rig parents both hips to its first spine joint. Take the
+      // pre-bend rotation for them so the rifle lean cannot sweep the feet.
+      const parentBasis=(lean||duck||recoil)&&(i===B.LT||i===B.RT)?legBasis:Qw[p];
+      P[i].copy(m.bp[i]).applyQuaternion(parentBasis).add(P[p]);
+      Qw[i].copy(parentBasis).multiply(m.bq[i]).multiply(_q);
       if (i === B.S || i === B.S1 || i === B.S2) {
         const k = i === B.S ? 0.3 : 0.35;
         Qw[i].premultiply(_q2.setFromAxisAngle(UP, twist * k)).premultiply(_q2.setFromAxisAngle(_cr, -st.lean * k));
+        if (lean || duck || recoil) {
+          if(i===B.S)legBasis.copy(Qw[i]);
+          // Distribute the bend from the hips up. The neck counters some
+          // of the roll so the aiming eye stays level with the rifle.
+          Qw[i].premultiply(_q2.setFromAxisAngle(_cf,(.556*lean+(recoil?.roll||0))*k));
+          Qw[i].premultiply(_q2.setFromAxisAngle(_cr,((recoil?.pitch||0)-.14*duck)*k));
+          if(recoil)Qw[i].premultiply(_q2.setFromAxisAngle(UP,recoil.turn*k));
+        }
         if (cab) Qw[i].premultiply(_q2.setFromAxisAngle(_cf, cab.roll * k));
         if (tired) Qw[i].premultiply(_q2.setFromAxisAngle(_cf, tired * k * (.052 + .032 * Math.cos(st.ti * 3.7))));
         if (h.flinch) Qw[i].premultiply(_q2.setFromAxisAngle(_cf, (h.flinchSide || 1) * h.flinch * 0.1 * k));
@@ -417,8 +439,16 @@ function solve(av, h, dt, st) {
         const hf = h.headFwd, k = i === B.N ? 0.4 : 0.6;
         const hy = clamp(angDiff(cy, yawOf(hf)), -1.1, 1.1), hp = clamp(Math.asin(clamp(hf.y, -1, 1)) + st.lean * 0.8 - .14 * tired, -0.8, 0.7);
         Qw[i].premultiply(_q2.setFromAxisAngle(UP, hy * k)).premultiply(_q2.setFromAxisAngle(_cr, hp * k));
+        if(lean)Qw[i].premultiply(_q2.setFromAxisAngle(_cf,-.28*lean*k));
+        if(recoil||duck)Qw[i].premultiply(_q2.setFromAxisAngle(_cr,((recoil?.neck||0)+.08*duck)*k));
       }
     }
+  }
+  if (!sit && (lean || recoil)) {
+    // Apply the translation only above the knees. Leg IK then refits
+    // both legs onto the original foot targets, even for a deep lean.
+    rightYaw(h.yaw,_right); fwdYaw(h.yaw,_axis);
+    for(let i=0;i<NB;i++)if(i<=B.LT || i===B.RT)shiftWeight(h,P[i],_right,_axis);
   }
   // seated: the pelvis joint goes onto the seat
   if (sit) { _v3.copy(m.off.P).applyQuaternion(Qw[B.P]).add(P[B.P]); _v3.subVectors(h.sit.seat, _v3); for (let i = 0; i < NB; i++) P[i].add(_v3); }

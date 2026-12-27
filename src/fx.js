@@ -400,7 +400,26 @@ function fan(n,angle,r,axial) {
   return speed.copy(n).multiplyScalar(axial).addScaledVector(along,r*Math.cos(angle)).addScaledVector(across,r*Math.sin(angle));
 }
 
+// Short, directional fibres and powdered frost on winter equipment.
+// No decals on the floor and no extra particle pools or draw calls.
+function kitStrike(p,n,kind) {
+  along.crossVectors(n,Math.abs(n.y)>.88?AX:UP).normalize();
+  across.crossVectors(n,along);
+  const armored=kind==='plateHit'||kind==='helmetHit';
+  const k=detail(p),count=Math.max(3,Math.round(k*(armored?8:6)));
+  for(let i=0;i<count;i++){
+    const v=fan(n,rr(0,6.28),rr(.8,3.4),rr(.44,2.27));
+    if(armored&&i<2)FX.streaks.spark(p,v.x*1.45,v.y+1,v.z*1.45,rr(.048,.092),.006,.66);
+    FX.alpha.spawn(p.x,p.y,p.z,v.x,v.y+.42,v.z,{
+      life:rr(.074,.18),size:rr(.023,.055),grow:rr(1.7,3.6),
+      c:i%3===0?gravel:snow,alpha:rr(.36,.75),grav:6,drag:5
+    });
+  }
+  FX.alpha.spawn(p.x,p.y,p.z,n.x,.32,n.z,{life:.14,size:.14,grow:1.25,c:concrete,alpha:.4,grav:0,drag:4});
+}
+
 FX.impact = (p,n,mat) => {
+  if(mat==='webbing'||mat==='plateHit'||mat==='helmetHit')return kitStrike(p,n,mat);
   if(mat==='flesh') {
     for (let i = 0; i < 4; i++) FX.alpha.spawn(p.x, p.y, p.z, n.x * 1.5 + rr(-1, 1), rr(-0.5, 1.2), n.z * 1.5 + rr(-1, 1), { life: rr(0.25, 0.5), size: 0.08, grow: 3.5, c: [0.45, 0.06, 0.04], alpha: 0.75, grav: 3, drag: 3 });
     return;
