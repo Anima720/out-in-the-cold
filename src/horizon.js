@@ -2,6 +2,7 @@
 // inside the (potentially larger) MSAA target. The weapon, air and soft
 // particles are drawn afterwards and never participate in the depth search.
 import * as THREE from 'three';
+import { IncidentLights } from './incident.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
 const vertexShader = 'varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
@@ -31,7 +32,8 @@ const search = `
   uniform mat4 projectionInv;
   uniform vec2 scenePixels;
   uniform bool fine;
-  uniform vec4 sunRay;
+  uniform vec4 sunRay,lamps[4],rangeInv;
+  uniform int activeLamps;
   varying vec2 vUv;
   // Fetch signed offsets in view space. Use exact texel centres for both
   // the visibility test and the tangent plane, including at odd resolutions.
@@ -54,19 +56,18 @@ const search = `
     float peak=max(col.r,max(col.g,col.b));
     return col*(weight/(1.+peak*1.38));
   }
-  // Very short contact rays fill the gap left by the sun's depth bias.
-  // Sample along the projected 3D ray. Reject a depth discontinuity that
-  // would require a blocker thicker than the ray's travel.
-  float sunContact(ivec2 p,vec3 n,vec3 ray,float depth,vec2 pitch,float jitter){
-    float facing=dot(n,sunRay.xyz);
-    if(sunRay.w<.01 || facing<.045 || depth>31.)return 0.;
-    vec2 slope=(sunRay.xy+ray.xy*sunRay.z)/pitch;
-    float bias=max(.006,pitch.y*depth*.83);
+  // Project a short ray toward a real emitter. Reject a silhouette that
+  // would require a blocker thicker than the ray's travel. Never let a
+  // surface behind a bulb shadow an object in front of it.
+  float shortRay(ivec2 p,vec3 ray,float depth,vec2 pitch,float jitter,vec3 dir,float reach){
+    vec2 slope=(dir.xy+ray.xy*dir.z)/pitch;
+    float bias=max(.0045,pitch.y*depth*.83);
     float shadow=0.;
     for(int i=0;i<6;i++){
       float u=(float(i)+.61+.39*jitter)/6.;
-      float dist=bias*2.+.81*u*u;
-      float expected=depth-sunRay.z*dist;
+      float dist=bias*2.+reach*u*u;
+      if(dist>=reach)break;
+      float expected=depth-dir.z*dist;
       if(expected<.06)break;
       ivec2 q=p+ivec2(round(slope*(dist/expected)));
       if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,ivec2(scenePixels))))break;
@@ -74,7 +75,37 @@ const search = `
       float hit=smoothstep(bias,bias*2.7,gap)*(1.-smoothstep(.066+dist*.135,.16+dist*.18,gap));
       shadow=max(shadow,hit*(1.-u*u*.74));
     }
-    return shadow*smoothstep(.045,.3,facing)*(1.-smoothstep(19.,31.,depth))*sunRay.w;
+    return shadow;
+  }
+  float contactShade(ivec2 p,vec3 n,vec3 ray,float depth,vec2 pitch,float jitter){
+    if(depth>31.)return 0.;
+    float facing=dot(n,sunRay.xyz);
+    float direct=0.;
+    if(sunRay.w>=.01&&facing>.045){
+      direct=shortRay(p,ray,depth,pitch,jitter,sunRay.xyz,.81)
+        *smoothstep(.045,.3,facing)*(1.-smoothstep(19.,31.,depth))*sunRay.w;
+    }
+    if(activeLamps<1||depth>22.)return .38*direct;
+    // Integrate overlapping lights rather than switching a single key
+    // between adjacent work lamps. An unobstructed fill softens a shadow.
+    float blocked=0.,total=0.;
+    for(int i=0;i<4;i++){
+      if(i>=activeLamps)break;
+      vec3 off=lamps[i].xyz-depth*ray;
+      float d2=dot(off,off),x=d2*rangeInv[i];
+      if(x>=1.||d2<.0025)continue;
+      vec3 dir=off*inversesqrt(d2);
+      float energy=max(0.,dot(n,dir))*lamps[i].w/(.18+d2);
+      float att=1.-x*x;
+      energy*=att*att;
+      if(energy<=.038)continue;
+      total+=energy;
+      blocked+=energy*smoothstep(.038,.19,energy)*
+        shortRay(p,ray,depth,pitch,fract(jitter+.375),dir,min(.89,sqrt(d2)*.93));
+    }
+    float v=1.-smoothstep(14.,22.,depth);
+    float key=.4+sunRay.w*1.25;
+    return (.38*direct*key+.61*blocked*v)/(key+total*v);
   }
   void main(){
     returnedLight=vec4(0.);
@@ -135,8 +166,8 @@ const search = `
     float trust=(1.-smoothstep(5.,14.,jump/pixel))*(1.-smoothstep(28.,68.,depth));
     if(fine) returnedLight=vec4(sqrt(indirect*(.125*trust)),1.);
     float ao=dot(sum,vec2(.71,.97));
-    float sun=fine?sunContact(p,n,ray,depth,pitch,phi):0.;
-    gl_FragColor=vec4(min(.79,ao+sun*.38*(1.-ao))*trust,depth,n.xy);
+    float contact=fine?contactShade(p,n,ray,depth,pitch,phi):0.;
+    gl_FragColor=vec4(min(.81,ao+contact*(1.-ao))*trust,depth,n.xy);
   }`;
 
 const filter = `
@@ -208,7 +239,9 @@ export class HorizonAO {
     this.format=rg?THREE.RGFormat:THREE.RGBAFormat;
     this.raw=layer(THREE.RGBAFormat,true);
     this.filtered=layer(this.format,true);
+    this.incident=new IncidentLights();
     this.gtaoMaterial=screen('Contact horizons',{
+      ...this.incident.uniforms,
       zBuf:air.zBuf,lit:air.t||air.source,projectionInv:air.projectionInv,scenePixels:air.scenePixels,
       fine:{value:true},sunRay:{value:new THREE.Vector4()},
     },search);
@@ -227,6 +260,7 @@ export class HorizonAO {
   }
   quality(name,enabled) {
     this.enabled=enabled;
+    this.incident.reset();
     // A low-quality direct draw skips the AO pass entirely. Drop any
     // references to the former targets here, even on that path.
     this.air.shade.value=this.air.bounce.value=false;
@@ -243,14 +277,15 @@ export class HorizonAO {
     this.factor=name==='high'?2:3;
     if(this.width)this.setSize(this.width,this.height);
   }
-  render(r,camera,sunDir,power,amount){
+  render(r,camera,sunDir,power,amount,scene,section){
     const active=this.enabled && amount>0;
     this.air.shade.value=active;
     this.air.bounce.value=active&&this.gtaoMaterial.uniforms.fine.value;
     this.air.reflected.value=this.air.bounce.value?this.filtered.textures[1]:null;
     this.air.occlusion.value=amount;
     this.air.contact.value=active?this.filtered.texture:null;
-    if(!active)return;
+    if(!active){this.incident.reset();return;}
+    this.incident.sample(this.air.bounce.value?scene:null,camera,section,this.air.worldScale?.value);
     this.sun.copy(sunDir).transformDirection(camera.matrixWorldInverse);
     this.gtaoMaterial.uniforms.sunRay.value.set(this.sun.x,this.sun.y,this.sun.z,power);
     this.quad.material=this.gtaoMaterial;
@@ -259,6 +294,7 @@ export class HorizonAO {
     r.setRenderTarget(this.filtered); this.quad.render(r);
   }
   dispose(){
+    this.incident.reset();
     this.raw.dispose();this.filtered.dispose();
     this.gtaoMaterial.dispose();this.pdMaterial.dispose();this.quad.dispose();
   }

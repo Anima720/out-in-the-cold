@@ -25,6 +25,17 @@ def check():
         ev('__sim(7.2,.03);place(.2,-12,-.28,.24)')
         take('on')
         assert ev("__profile.PP.scene.resolve.uniforms.mineHeads.value===grid.field&&grid.field[7]===1")
+        # Project the light's current socket into the same camera space
+        # as the half-resolution contact rays, before and after the hit.
+        ev("""window.lampTracked=()=>{
+          const h=__profile.PP.gtao.incident;
+          const p=grid.lights.find(l=>l.position.z===-16)?.position.clone();
+          if(!p)return false;
+          p.applyMatrix4(__G.camera.matrixWorldInverse);
+          return h.slots.slice(0,h.uniforms.activeLamps.value)
+           .some(a=>Math.hypot(a.x-p.x,a.y-p.y,a.z-p.z)<.001&&a.w>0);
+        }; void 0""")
+        assert ev("lampTracked()")
         before=ev("__WP.sun.intensity")
         ev("__input.rmb=true;__sim(.55);aimBulb(1)")
         take('aim')
@@ -33,6 +44,7 @@ def check():
         take('hit')
         ev("__sim(1);place(.2,-12,-.28,.24)")
         take('off')
+        assert not ev("lampTracked()")
         after=ev("__WP.sun.intensity")
         print("arm key intensity",before,after,flush=True)
         assert before>after+.34 and ev("grid.lights.every(l=>l.position.z!==-16||!l.intensity)")

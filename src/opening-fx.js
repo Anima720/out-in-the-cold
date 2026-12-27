@@ -189,7 +189,7 @@ export function lens(renderer){
       if(relief.width!==size.x||relief.height!==size.y)relief.setSize(size.x,size.y);
       u.pixel.value.set(1/size.x,1/size.y);
     },
-    finish(t,fade,view,bird){
+    finish(t,fade,view,bird,set){
       const p=view.projectionMatrixInverse.elements;
       u.depthFit.value.set(2*p[11],p[15]-p[11]);
       openingFocus(u,view,t,size.y,bird);
@@ -198,7 +198,7 @@ export function lens(renderer){
       const scale=u.worldScale.value=t<6.6?.425:1;
       const inv=u.projectionInv.value.copy(view.projectionMatrixInverse).elements;
       inv[11]/=scale;inv[15]/=scale;
-      relief.render(renderer,view,key,t<9.24?1:0,prefs.occlusion*.009);
+      relief.render(renderer,view,key,t<9.24?1:0,prefs.occlusion*.009,set);
       u.time.value=t;u.fade.value=fade;
       renderer.setRenderTarget(null);renderer.clear();renderer.render(scene,camera);
     },

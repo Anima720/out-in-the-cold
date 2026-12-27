@@ -182,7 +182,7 @@ export function mineOpening(renderer){
       cameraMove(camera,t,post.size.x/post.size.y);
       renderer.setRenderTarget(target);renderer.clear();
       renderSunScene(renderer,scene,camera,inside?null:yard.sun);
-      post.finish(t,smooth(t/.88)*(1-smooth((t-13.45)/.36)),camera,yard.bird);
+      post.finish(t,smooth(t/.88)*(1-smooth((t-13.45)/.36)),camera,yard.bird,scene);
     },
     stop(){
       radio.stop();sound.stop();releaseSets();

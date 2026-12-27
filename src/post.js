@@ -117,8 +117,9 @@ class ScenePass extends Pass {
     if(prime)exposeProbe(r,camera,true);
     if(direct)return;
     this.volume.render(r,W,camera,thermalActive(),prime&&G.lvl===3);
+    if(prime)this.ao.incident.reset();
     this.ao.render(r,camera,W.sunDir,W.sun.castShadow?Math.min(1,W.sun.intensity*.68):0,
-      thermalActive()?0:prefs.occlusion/100);
+      thermalActive()?0:prefs.occlusion/100,G.scene,G.lvl);
     r.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.fsq.render(r);
     if(gas) {
       fx.alpha.mesh.material.uniforms.sceneDepth.value=this.rt.depthTexture;
