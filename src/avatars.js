@@ -1,3 +1,4 @@
+import { fitVisibility,localLight } from './actor-shade.js';
 import { prepareSoldierFace, poseSoldierFace } from './soldier-face.js';
 import { speechPose } from './articulation.js';
 // Skinned soldier avatars (Microsoft Rocketbox library, MIT; built by tools/make_avatars.py) driven by the procedural
@@ -125,6 +126,7 @@ function buildModel(name, src) {
   const Q = [], L = [];
   DRV.forEach((dv, i) => { segOf(dv, j, _seg); const F = frame(_seg[0], _seg[1], R[dv[2]], new THREE.Matrix4()); Q.push(F.invert().multiply(bind[i])); L.push(_seg[0].distanceTo(_seg[1])); });
   const tex = { map: texture(src.c, true), normalMap: texture(src.n), mask: texture(src.m) };
+  fitVisibility(name,g);
   const model = { name, g, inv, Q, L, tex, bind, jb: j.map((v) => v.clone()) };
   if (MO.ready) motionModel(model);
   return model;
@@ -155,6 +157,7 @@ function material(model, fac, watch) {
   diffuseColor.rgb = mix(diffuseColor.rgb, camo, isC * uTint.a) * mix(1.0, uLeather, isL) * mix(uTint.rgb, vec3(1.0), smoothstep(0.35, 0.7, mk.b)); }
 #endif`);
     if (watch) watchUniform(sh, model.name, fac);
+    localLight(sh);
   };
   m.customProgramCacheKey = () => watch ? 'avatar-watch' : 'avatar1';
   indoor(m);

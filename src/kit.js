@@ -4,6 +4,7 @@
 import { THREE, V3, smooth, clamp } from './core.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Builder, canvasTex, colorize, mat4, rbox, triUV } from './geom.js';
+import { fitVisibility,localLight } from './actor-shade.js';
 import { fabricMaps } from './fabric.js';
 import { indoor } from './indoor.js';
 
@@ -87,7 +88,7 @@ export function sew(b, model) {
   }
   const mesh = mergeGeometries(list, false);
   mesh.computeBoundingSphere();
-  return mesh;
+  return fitVisibility(model.name,mesh);
 }
 
 export function cord(b, key, points, radius, color, segments = 16, sides = 5) {
@@ -208,6 +209,7 @@ export function kitMaterial(fade = false, watch = false) {
       float fill = vFinish>1.5 && vFinish<2.5 ? .23 : vFinish>2.5 && vFinish<3.5 ? .51 : .039;
       totalEmissiveRadiance += diffuseColor.rgb * fill;
     `);
+    localLight(sh);
   };
   m.customProgramCacheKey = () => key;
   return (shared[key] = indoor(m));

@@ -3,6 +3,7 @@
 // workers have their own proportions, skin treatment and facial motion.
 import { THREE, smooth, clamp, G } from './core.js';
 import { canvasTex } from './geom.js';
+import { fitVisibility,localLight } from './actor-shade.js';
 import { indoor } from './indoor.js';
 import { innerJaw } from './soldier-face.js';
 
@@ -174,7 +175,7 @@ export function workLayer(model, anya) {
   }
   g.morphTargetsRelative = true;
   g.morphAttributes.position = [blink,jaw,glance,round,wide].map(v => new THREE.Float32BufferAttribute(v, 3));
-  return (model.work = g);
+  return (model.work = fitVisibility(model.name,g));
 }
 
 export function workerMaterial(model, anya, rescuer=false) {
@@ -221,6 +222,7 @@ export function workerMaterial(model, anya, rescuer=false) {
       }
       #include <opaque_fragment>
     `);
+    localLight(sh);
   };
   m.customProgramCacheKey = () => 'crew-skin';
   return indoor(m);
