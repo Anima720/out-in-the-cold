@@ -16,7 +16,8 @@ import { roofPlant, roofBoxes, dishBase, dishDrive } from './relay-roof.js';
 import { relayInterior } from './relay-interior.js';
 import { dressStation } from './relay.js';
 import { stationFence, finishStation } from './station-finish.js';
-import { stairRail, radarTruss, crateStack, firingLine } from './station-yard.js';
+import { stairRail, radarTruss, crateStack } from './station-yard.js';
+import { firingLine, sandbagRing } from './relay-bags.js';
 import { perimeterFence, watchPerimeter } from './station-perimeter.js';
 import { stationRock } from './station-rock.js';
 import { nightApron } from './station-night.js';
@@ -225,10 +226,7 @@ export function buildStation() {
   S.roofPost.root.name='Relay campaign gun platform';
   root.add(S.roofPost.root);
   post.box(...base,0x86847c);
-  for(let i=0;i<7;i++){
-    const a=-1.2+i*.4;
-    post.capsule(1.5+Math.sin(a)*.85,R+.18,-3.75-Math.cos(a)*.85,.16,.3,'cloth',0xb3a383,0,a,Math.PI/2,1.1,1);
-  }
+  sandbagRing(post,R);
   roofBoxes(R,solid);
   for (let i = 0; i < 6; i++) B.boxC(-6.5 + i * 2.4, R + 0.08, -2.3, 0.3, 0.16, 0.3, 'steel', 0x45484a);
   B.boxC(1, R + 0.06, -2.3, 14, 0.06, 0.18, 'steel', 0x45484a);

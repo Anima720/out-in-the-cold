@@ -5,6 +5,7 @@ import { THREE, mulberry32 } from './core.js';
 import { canvasTex } from './geom.js';
 import { yardDetail } from './station-yard.js';
 import { block, beam } from './industry.js';
+import { sackMarkings } from './relay-bags.js';
 import { crust } from './winter-crust.js';
 import { snowBrush, surfaceSnow } from './north-snow.js';
 
@@ -248,27 +249,40 @@ function woven(mats,wear){
       `);
   };
   marker.customProgramCacheKey=()=> 'relay-reflectors';
-  const mat=mats.sacking;
+  const mat=mats.sacking,stamps=sackMarkings();
   mat.onBeforeCompile=sh=>{
-    sh.uniforms.wovenIce={value:mats.snow?.map};
+    sh.uniforms.wovenIce={value:crust()};
+    sh.uniforms.bagPrint={value:stamps};
     sh.vertexShader='varying vec4 vBag;\n'+sh.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\nvBag=vec4(position,normal.y);');
-    sh.fragmentShader='varying vec4 vBag;uniform sampler2D wovenIce;\n'+sh.fragmentShader
+    sh.fragmentShader='varying vec4 vBag;uniform sampler2D wovenIce,bagPrint;\n'+sh.fragmentShader
       .replace('#include <lights_physical_fragment>',`
-        vec3 fleck=texture2D(wovenIce,vBag.xz*.64+vBag.y*.16).rgb;
-        float ridges=texture2D(roughnessMap,vRoughnessMapUv*.583).g;
-        float exposed=smoothstep(.814,.975,vBag.y)*smoothstep(.29,.901,vBag.w);
-        float frost=.19*sin(vBag.x*15.67+vBag.z*7.11)+.126*sin(vBag.z*36.89-vBag.x*9.);
-        float ice=smoothstep(.238,.884,exposed*(.62+frost+.37*fleck.g)+.14*ridges);
-        float grime=smoothstep(.0,.6,vBag.y)+.137*sin(3.17*vBag.x);
-        diffuseColor.rgb*=mix(vec3(.72,.59,.45),vec3(1.52,1.41,1.26),grime);
-        diffuseColor.rgb=mix(diffuseColor.rgb,(.52*fleck+vec3(.175,.204,.24))*(.76+.35*ridges),ice);
-        normal=normalize(mix(normal,nonPerturbedNormal,ice*.817));
-        roughnessFactor=mix(roughnessFactor,.793,ice);
+        vec4 fleck=texture2D(wovenIce,(vBag.xz+vBag.y*.22)*.68);
+        vec4 large=texture2D(wovenIce,vBag.xz*.184+vBag.y*.07);
+        float ridges=texture2D(roughnessMap,vRoughnessMapUv*1.46).g;
+        float nest=step(4.,vBag.y),hBag=vBag.y-nest*4.3;
+        float pile=hBag+.098*(large.b-.5)+.061*(fleck.b-.5);
+        float snowLine=mix(.851,.186,nest);
+        float exposed=smoothstep(snowLine-.051,snowLine+.085,pile)*smoothstep(.27,.861,vBag.w);
+        float frost=.281*sin(vBag.x*15.67+vBag.z*7.11)+.156*sin(vBag.z*36.89-vBag.x*9.);
+        float ice=smoothstep(.23,.856,exposed*(.723+frost+.32*fleck.b)+.128*ridges);
+        float grime=smoothstep(.01,.503,hBag)+.137*sin(3.17*vBag.x);
+        float n=floor(vMapUv.x);
+        float ink=texture2D(bagPrint,vec2((vMapUv.x-1.)*.5,vMapUv.y)).r*min(n,1.);
+        vec3 stencil=mix(vec3(.199,.239,.167),vec3(.364,.164,.104),step(2.,n));
+        diffuseColor.rgb*=mix(vec3(.532,.479,.396),vec3(1.23,1.271,1.213),grime);
+        diffuseColor.rgb*=mix(vec3(1.),stencil,clamp(ink*(.72+.352*fleck.b),0.,1.));
+        float fray=(large.b-.48)*.433+(fleck.b-.51)*.412;
+        diffuseColor.rgb*=1.+fray;
+        vec3 frostColor=vec3(.57,.616,.687)*(.724+.31*ridges+fray*.85);
+        diffuseColor.rgb=mix(diffuseColor.rgb,frostColor,ice);
+        normal=normalize(mix(normal,nonPerturbedNormal,ice*.78)
+           +mat3(viewMatrix)*vec3(fleck.r-.5,0.,fleck.g-.5)*ice*.29);
+        roughnessFactor=mix(roughnessFactor,.76,ice);
         #include <lights_physical_fragment>
       `);
   };
-  mat.customProgramCacheKey=()=> 'relay-woven';
+  mat.customProgramCacheKey=()=> 'relay-woven-2';
 }
 
 // One small light mask for the operations room. The original scanned concrete,

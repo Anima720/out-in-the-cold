@@ -1,11 +1,10 @@
 // Flood lamps and snow detail are anchored to the collision layout.
 // The beams share one mesh. Ground light is part of the existing terrain mask
 // so it follows the snow even when a player digs a fighting position.
-import { THREE as T, mulberry32 } from './core.js';
+import { THREE as T } from './core.js';
 import { beam, block, cable, sign } from './industry.js';
 import { lampGrid } from './relay-lamps.js';
 import { mat4 } from './geom.js';
-import { section } from './station-sections.js';
 
 const steel=0x465458, dark=0x212b30, yellow=0xc18335;
 const gateZ=-30.08;
@@ -20,59 +19,6 @@ export const lamps=[
   [-6,26,4.15,-1.4,22.6,3.3],
   [ 6,26,4.15, 2.3,28.3,3.15],
 ];
-
-// Compression straightens the contact faces. A gathered end and a
-// sewn hem remain visible above and below the dark edge of each course.
-export function firingLine(b,mats,x0,x1){
-  const halves=[{rows:[{},{},{}]},{rows:[{},{},{}]}];
-  if(!mats.sacking){
-    mats.sacking=(mats.burlap||mats.tarp||mats.concrete).clone();
-    delete mats.sacking.userData.indoor;
-    mats.sacking.userData.snowCov=false;
-    mats.sacking.vertexColors=true;
-    mats.sacking.name='Relay / oilcloth and twine';
-  }
-  const rng=mulberry32(x0>0?275:1834),light=new T.Color();
-  const half=12,shape=v=>Math.sign(v)*Math.abs(v)**.49;
-  const cloth=new T.SphereGeometry(1,half,6),p=cloth.attributes.position;
-  const rgb=new T.BufferAttribute(new Float32Array(p.count*3),3);
-  cloth.setAttribute('color',rgb);
-  const seed=Array.from({length:p.count},(_,i)=>[shape(p.getX(i)),shape(p.getY(i)),shape(p.getZ(i))]);
-  const hems=Array.from({length:half},()=>new T.Vector3());
-  for(let row=0;row<3;row++){
-    const spans=row===1?[.4,.71,.76,.33,.36,.79,.665,.385]:[.723,.79,.687,.727,.755,.718];
-    let edge=x0;
-    for(let i=0;i<spans.length;i++){
-      const width=i===spans.length-1?x1-edge:spans[i];
-      const phase=rng()*6.28;
-      light.set([0xe2d5ad,0xd9d1b9,0xe6dec6,0xbdb99e][rng()*4|0]);
-      for(let i=0;i<p.count;i++){
-        const [x,y,z]=seed[i],end=x**8;
-        const wrinkle=.046*Math.sin(x*16+y*2+phase)+.026*Math.sin(22*x-5*z);
-        const gather=1-end*.261+wrinkle;
-        const v=y*gather+.089*Math.sin(x*4+phase)+.071*end;
-        p.setXYZ(i,x+.023*y*z,v,z*(gather+.047*Math.sin(y*10-3*x+phase)));
-        const ao=(.95-.35*Math.abs(y)**3-.24*end)*(1+2.86*wrinkle);
-        rgb.setXYZ(i,light.r*ao,light.g*ao,light.b*ao);
-      }
-      cloth.computeVertexNormals();
-      const m=mat4(edge+width/2,.144+row*.322+.025*rng(),-7.25+.069*(rng()-.5),
-        .077*(rng()-.5),.149*(rng()-.5),.074*(rng()-.5),width*.55,.197,.344);
-      const group=edge+width*.5<(x0+x1)*.5?0:1;
-      const finish=section(b,halves[group].rows[row]);
-      b.add(cloth,'sacking','keep',m,1.89);
-      for(let j=0;j<half;j++){
-        const v=hems[j].fromBufferAttribute(p,(half+1)*3+j).applyMatrix4(m);
-        v.y+=.008*Math.cos(3*j+phase);
-      }
-      const tape=new T.TubeGeometry(new T.CatmullRomCurve3(hems,true),16,.0087,3,true);
-      b.add(tape,'sacking',0xb6a388,null,2.5);
-      finish();
-      edge+=width;
-    }
-  }
-  return halves;
-}
 
 function lightVolume(root,power,heads){
   const pos=[],angle=[],fade=[],indices=[],dots=[],bank=[],order=[];
