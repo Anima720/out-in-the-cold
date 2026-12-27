@@ -59,13 +59,27 @@ async def main():
         print("helos down", await ev("JSON.stringify({n:__G.helos.length, busy:__G.helos.some(h=>!h.dead)})"), flush=True)
         await ev("__p5().P5.up=69.4"); await ev("__sim(4)"); await st("jugg")
         for i in range(15):  # three Juggernauts walk in on foot, ~13 s apart
-            await ev("__sim(4)")
-            if await ev("__G.enemies.filter(e=>e.jugg&&e.h.alive).length>=3"): break
+            # This camera never fires at regular troops. At the production cap
+            # the next heavy must wait for a kill. Engage the closest infantry
+            # using the ordinary damage callback, leaving every heavy to walk in.
+            await ev("""(()=>{
+              const n=__assault().aliveN();
+              if(n>16)throw Error('Campaign enemy cap exceeded');
+              const distance=e=>e.h.pos.distanceToSquared(__P.pos);
+              const targets=__G.enemies.filter(e=>!e.jugg&&e.h.alive&&!e.ride)
+                .sort((a,b)=>distance(a)-distance(b));
+              for(const e of targets.slice(0,Math.max(0,n-13)))
+                e.h.hurt(5000,new __THREE.Vector3(0,0,-1),'torso');
+              __sim(4);
+            })()""")
+            if await ev("__G.enemies.filter(e=>e.jugg&&e.h.alive).length+(__p5().P5.juggKills||0)===3"): break
         await st("jugg2"); print("juggs", await ev("JSON.stringify(__G.enemies.filter(e=>e.jugg).map(e=>[e.h.alive,+e.h.pos.x.toFixed(1),+e.h.pos.z.toFixed(1)]))"), "marker", await ev("__G.hud.th && __G.hud.th.label"))
-        await ev("const j=__G.enemies.find(e=>e.jugg); if(j){ __P.pos.set(j.h.pos.x, j.h.pos.y, j.h.pos.z+6); __P.yaw=0; __P.pitch=0.0 }"); await ev("__sim(0.2)")
+        assert await ev("__assault().aliveN()<=16&&__G.enemies.filter(e=>e.jugg&&e.h.alive).length+(__p5().P5.juggKills||0)===3"), "missing heavy reinforcement"
+        await ev("const j=__G.enemies.find(e=>e.jugg&&e.h.alive); if(j){ __P.pos.set(j.h.pos.x, j.h.pos.y, j.h.pos.z+6); __P.yaw=0; __P.pitch=0.0 }"); await ev("__sim(0.2)")
         await snap("shots/p5_jugg.png")
         await ev("__G.enemies.filter(e=>e.jugg).forEach(e=>e.h.hurt(5000,new __THREE.Vector3(0,0,-1),'torso'))"); await ev("__sim(3)")
         print("juggDone", await ev("__p5().P5.juggDone"), "kills", await ev("__p5().P5.juggKills"), "marker", await ev("!!__G.hud.th"))
+        assert await ev("__p5().P5.juggDone&&__p5().P5.juggKills===3"), "three kills must unlock air assault"
         await ev("__p5().P5.up=80"); await ev("__sim(6)"); await st("hind")
         await ev("__sim(14)"); await st("strafe")
         for i in range(6):
@@ -89,6 +103,7 @@ async def main():
             await ev("__sim(0.5)")
             if await ev("__fin.ph==='bullet'"): break
         await ev("__sim(1.0)"); await st("bullet")
+        assert await ev("__D.ck===7&&__fin.ph==='bullet'&&__fin.kras&&!!__fin.sb"), "finale failed to start"
         await ev("[__fin.kras,__fin.sb].forEach(a=>a.h.alive&&a.h.hurt(500,new __THREE.Vector3(0,0,-1),'torso'))")
         for i in range(10):
             await ev("__sim(0.5)")

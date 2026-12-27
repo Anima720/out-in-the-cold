@@ -313,7 +313,11 @@ async def main():
                     await detail("w_gl_flight_detail.png",r['pos'],[.55,.15,.35],True)
                     r=await out("gl explosion event", """(()=>{let step=0;for(;step<120&&!__glEvents.length&&__wpn.GL.includes(__glRound);step++)__sim(1/60);
                       const e=__glEvents[0];return {step,count:__glEvents.length,event:e||null,left:__wpn.GL.length,age:e?__G.t-e.t:null,
-                        flash:__G.fx.lights.some(l=>l.I>=126*0.45-1e-5&&l.I<=126+1e-5&&l.max===.25&&l.t<=1/60+1e-6),fire:__G.fx.add.geo.instanceCount};})()""")
+                        // The medium capture uses a rising, volumetric fireball. Require its
+                        // own active light at this impact, not a nearby muzzle flash.
+                        flash:__G.fx.lights.some(l=>e&&l.I>=126*0.45-1e-5&&l.I<=126+1e-5&&
+                          l.burst===e.size&&l.max===.672&&l.t>=0&&l.t<=1/60+1e-6&&l.l.intensity>0&&
+                          l.l.position.distanceTo(new __THREE.Vector3(...e.pos))<.2),fire:__G.fx.add.geo.instanceCount};})()""")
                     assert r['count']==1 and r['left']==0 and r['event']['dist']>6 and r['event']['fireAdded']>0, r
                     assert 0<=r['age']<=1/60+1e-6 and r['flash'] and r['fire']>0, r
                     await snap("shots/w_gl_boom.png")
