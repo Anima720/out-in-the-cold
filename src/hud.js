@@ -248,7 +248,9 @@ export function updateHUD(dt) {
         _v3.copy(h.j[0]).sub(G.camera.position); const d = _v3.length(); if (d > 30 || d < 1) continue;
         const a = Math.acos(clamp(_v3.dot(_v2) / d, -1, 1)); if (a < ba) { ba = a; best = h; } } }
     if (best) { _v3.copy(best.j[0]).setY(best.j[0].y + 0.38).project(G.camera);
-      HUD.ftag.textContent = NAME[best.name] || best.name; HUD.ftag.style.opacity = '1';
+      const label=NAME[best.name]||best.name;
+      if(HUD.ftag.textContent!==label)HUD.ftag.textContent=label;
+      HUD.ftag.style.opacity = '1';
       HUD.ftag.style.transform = `translate(${((_v3.x + 1) / 2) * innerWidth}px, ${((1 - _v3.y) / 2) * innerHeight}px) translate(-50%, -100%)`; }
     else HUD.ftag.style.opacity = '0'; }
   // compass + objective bearing
@@ -312,7 +314,8 @@ export function updateHUD(dt) {
       if (e > 1 || behind) { const k = 1 / Math.max(e, 1e-3); x = cx + (x - cx) * k; y = cy + (y - cy) * k; } }
     HUD.marker.style.transform = `translate(${x}px, ${y}px)`;
     const d = G.camera.position.distanceTo(HUD.mk.pos);
-    HUD.markerT.textContent = `${HUD.mk.label ? HUD.mk.label + ' ' : ''}${Math.round(d)}米`;
+    const distanceLabel = `${HUD.mk.label ? HUD.mk.label + ' ' : ''}${Math.round(d)}米`;
+    if(HUD.markerT.textContent!==distanceLabel)HUD.markerT.textContent=distanceLabel;
     HUD.marker.style.opacity = d < 2.5 || WP.checkT>=0 ? '0' : '1';
   } else HUD.marker.style.opacity = '0';
   if (HUD.lk && G.state === 'play') {
@@ -321,15 +324,16 @@ export function updateHUD(dt) {
     HUD.lockEl.classList.toggle('on', on);
     HUD.lockEl.classList.toggle('locked', HUD.lk.state === 'locked');
     HUD.lockEl.style.transform = `translate(${((_v.x + 1) / 2) * innerWidth}px, ${((1 - _v.y) / 2) * innerHeight}px)`;
-    HUD.lockS.textContent = HUD.lk.state === 'locked' ? '已锁定 · 左键发射' : '锁定中……';
-  } else HUD.lockEl.classList.remove('on');
+    const label=HUD.lk.state==='locked'?'已锁定 · 左键发射':'锁定中……';
+    if(HUD.lockS.textContent!==label)HUD.lockS.textContent=label;
+  } else HUD.lockEl.classList.toggle('on',false);
   updateThreat();
   updateMinimap(dt);
 }
 
 function updateThreat() {
   const th = HUD.th;
-  if (!th || G.state !== 'play') { HUD.threat.classList.remove('on'); return; }
+  if (!th || G.state !== 'play') { HUD.threat.classList.toggle('on',false); return; }
   const cam = G.camera, W = innerWidth, H = innerHeight;
   _v.copy(th.pos).project(cam);
   const behind = _v.z > 1;
@@ -350,7 +354,7 @@ function updateThreat() {
   }
   const sx = W / 2 + dx, sy = H / 2 + dy;
   HUD.threat.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
-  HUD.threat.classList.add('on'); HUD.threat.classList.toggle('off', off);
+  HUD.threat.classList.toggle('on',true); HUD.threat.classList.toggle('off', off);
   HUD.threat.classList.toggle('right', sx > W * (box ? .5 : .64));
   if (off) HUD.thA.style.transform = `rotate(${Math.atan2(dx, -dy).toFixed(3)}rad)`;
   const d = Math.round(cam.position.distanceTo(th.pos));
