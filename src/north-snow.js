@@ -3,6 +3,7 @@
 // stay on the ground when the camera moves, including without shadow maps.
 import { THREE, mulberry32, smooth, clamp } from './core.js';
 
+import { crust } from './winter-crust.js';
 let wind;
 function texture(data,w,h,tile=false) {
   const t=new THREE.DataTexture(data,w,h);
@@ -164,18 +165,25 @@ export function surfaceSnow(ground,{map,rect},power,name,high=false){
   mat.normalScale.multiplyScalar(high?.87:.79);
   mat.roughness=Math.max(mat.roughness,.88);
   wind??=windSlopes();
+  const crystals=crust();
   mat.onBeforeCompile=(sh,renderer)=>{
     // The ridge has its own bedrock on the steep faces.
     if(high)source.onBeforeCompile(sh,renderer);
     sh.uniforms.siteMask={value:map};
     sh.uniforms.siteRect={value:rect};
     sh.uniforms.driftPattern={value:wind};
+    sh.uniforms.crustN={value:crystals};
     sh.uniforms.spillPower=power;
+    if(power.pools){
+      sh.uniforms.poolLight=power.pools;
+      sh.uniforms.shattered=power.damaged;
+      sh.fragmentShader='uniform vec4 poolLight[8];uniform float shattered;\n'+sh.fragmentShader;
+    }
     sh.vertexShader='varying vec2 vSite;\n'+sh.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\nvSite=position.xz;');
     sh.fragmentShader=`
       varying vec2 vSite;
-      uniform sampler2D siteMask, driftPattern;
+      uniform sampler2D siteMask, driftPattern, crustN;
       uniform vec4 siteRect;
       uniform float spillPower;
       `+sh.fragmentShader
@@ -184,6 +192,15 @@ export function surfaceSnow(ground,{map,rect},power,name,high=false){
         vec2 siteUV=(vSite-siteRect.xy)*siteRect.zw;
         vec2 rim=min(siteUV,vec2(1.)-siteUV);
         vec4 worn=texture2D(siteMask,siteUV)*smoothstep(.005,.05,min(rim.x,rim.y));
+        float circuit=1.;
+        ${power.pools?`
+          if(shattered>0.&&worn.g>.0001){
+            for(int i=0;i<8;i++){
+              vec4 bulb=poolLight[i];
+              float dx=distance(vSite,bulb.xy)/bulb.z;
+              circuit*=mix(smoothstep(1.02,1.63,dx),1.,bulb.w);
+            }
+          }`:''}
         vec2 windUV=mat2(.856,-.517,.517,.856)*vSite;
         // A second scale of the same mip-filtered slope map bends the
         // repeating ridges beneath the authored tracks and footprints.
@@ -191,12 +208,20 @@ export function surfaceSnow(ground,{map,rect},power,name,high=false){
         windUV=windUV*.036+vec2(shelf.b*.062,0.);
         vec4 drift=texture2D(driftPattern,windUV);
         float rangeN=length(vViewPosition);
+        vec2 mineralUV=vSite+vec2(.23*drift.b,-.32*shelf.g);
+        vec4 crust=texture2D(crustN,mineralUV*.328);
+        vec4 dustN=texture2D(crustN,mat2(.051,.117,-.117,.051)*mineralUV);
+        float crispN=1.-smoothstep(4.,29.,rangeN);
+        float materialN=crispN*((crust.b-.52)*.43+(dustN.b-.52)*.19);
         float shadeN=worn.r*.58+worn.a*.23;
         float pressN=worn.b*(.78+.41*drift.b);
         float coverN=clamp(.78*drift.b+.49*shelf.b-.135,0.,1.);
         diffuseColor.rgb*=mix(vec3(.66,.763,.918),vec3(1.035,1.022,1.0),coverN);
         diffuseColor.rgb*=mix(vec3(1.),vec3(.45,.46,.49),pressN);
         diffuseColor.rgb*=vec3(1.)-shadeN*vec3(1.,.94,.83);
+        diffuseColor.rgb*=1.+materialN;
+        float gritN=crispN*(1.-smoothstep(.09,.247,crust.b))*(.28+.55*shadeN+.46*pressN);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.082,.066,.055),gritN);
       `)
       .replace('#include <normal_fragment_maps>',`
         #include <normal_fragment_maps>
@@ -205,13 +230,18 @@ export function surfaceSnow(ground,{map,rect},power,name,high=false){
         normal=mix(normal,nonPerturbedNormal,.13+.51*smoothstep(13.,43.,rangeN));
         normal=normalize(normal+mat3(viewMatrix)*vec3(slope.x,0.,slope.y)*
           (1.-smoothstep(12.,69.,rangeN))*(1.-.74*pressN));
-        roughnessFactor=clamp(max(roughnessFactor,.73-.076*coverN)-.08*pressN,.57,1.);
+        vec2 crystalsN=(crust.rg-.5)*.29+(dustN.rg-.5)*.135;
+        normal=normalize(normal+mat3(viewMatrix)*vec3(crystalsN.x,0.,crystalsN.y)*crispN);
+        roughnessFactor=clamp(max(roughnessFactor,.73-.076*coverN)-.08*pressN+materialN*.58,.51,1.);
       `)
       .replace('#include <emissivemap_fragment>',`
         #include <emissivemap_fragment>
-        float warmN=worn.g*spillPower*(1.-.74*worn.r);
+        float warmN=worn.g*spillPower*circuit*(1.-.74*worn.r);
         totalEmissiveRadiance+=vec3(.252,.113,.031)*warmN*diffuseColor.rgb;
+        float facet=dot(normalize(vViewPosition),normal);
+        float glints=smoothstep(.57,.96,crust.a)*smoothstep(.32,.87,facet)*crispN;
+        totalEmissiveRadiance+=vec3(.123,.174,.22)*glints*(1.-shadeN)*(.46+warmN);
       `);
   };
-  mat.customProgramCacheKey=()=>high?'northRidgeSnow':'northYardSnow';
+  mat.customProgramCacheKey=()=>high?'northRidgeSnow':power.pools?'station-lamps':'northYardSnow';
 }

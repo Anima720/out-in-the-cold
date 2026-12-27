@@ -119,12 +119,27 @@ export function fieldGeometry(fit){
 // Unpack one component at a time between menu frames. A player who skips
 // the menu gets the same work during shader preparation, before play.
 const queue=Object.keys(fieldMeshes);
-const common=['ak','smg','pistol','svd','pkm','rpg','saiga','ak12','m4'];
+const common=['ak','smg','pistol','svd','pkm','rpg','saiga','ak12','m4','mp5'];
+const variants=[];
+export function queueLoadouts(table){
+  if(variants.length)return;
+  const unique=new Map();
+  for(const [key,[sights,rails]] of Object.entries(table)){
+    for(const [optic] of sights)for(const [under] of rails){
+      const fit=armBounds(key,{optic,under});
+      if(!library.has(fit.id))unique.set(fit.id,fit);
+    }
+  }
+  variants.push(...unique.values());
+}
+export function eachLoadout(visit){
+  for(const {views} of library.values())visit(views[2]);
+}
 export function prepareFieldArm(){
   if(queue.length)part(queue.pop());
   else if(common.length){
     const key=common.pop();
     fieldGeometry(armBounds(key,key==='m4'||key==='ak12'?{optic:'reddot'}:null));
-  }
-  return queue.length+common.length;
+  }else if(variants.length)fieldGeometry(variants.pop());
+  return queue.length+common.length+variants.length;
 }

@@ -369,7 +369,7 @@ export function runCarrier(v,dt,ground,turn,time) {
   const r=v.rig,g=r.group,body=v.pos,c=Math.cos(v.yaw),s=Math.sin(v.yaw);
   const at=(x,z)=>ground(body.x+x*c+z*s,body.z+z*c-x*s);
   const pitch=(at(0,-2.6)-at(0,2.6))/5.2+.004*Math.sin(r.travel*2.31);
-  const roll=(at(1.25,0)-at(-1.25,0))/2.5+r.steer*.021;
+  const roll=(at(1.25,0)-at(-1.25,0))/2.5+r.steer*.021+(r.list||0)+.018*(v.faults?.shudder||0)*Math.sin(time*21);
   g.position.copy(body);g.rotation.set(pitch,v.yaw,roll,'YXZ');
   let i=0;
   for(const z of layout.axles)for(const a of sides) {

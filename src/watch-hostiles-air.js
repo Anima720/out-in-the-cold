@@ -2,6 +2,7 @@
 // scripted event. This sortie uses the same airframe, independently flown.
 import { G, V3, clamp, damp, angDiff, yawOf } from './core.js';
 import { attachBody, syncBody, landingLift, travelBlocked } from './mobile-collision.js';
+import { scorched } from './motor-kit.js';
 import { buildHindHeli } from './rotorcraft.js';
 import { ground5 } from './station.js';
 import { spinOut } from './watch-spin.js';
@@ -13,7 +14,7 @@ export function gunship(s,v){
   pos.set(68*side,32,-94);
   const drift=V3(-side*6,-1.1,15),destination=V3(),course=V3();
   const burnt=new Map();
-  let spin,heading,bank,tilt,fallT=0,clearance=0,alone=0,last=0,rotorRate=24;
+  let spin,heading,bank,tilt,fallT=0,clearance=0,rotorRate=24;
   const aim=V3(0,2,-8),phase=v.rollSeed()*1.4;
   v.pitch=0;v.roll=0;v.yaw=yawOf(course.subVectors(aim,pos));
   G.scene.add(group);
@@ -22,8 +23,8 @@ export function gunship(s,v){
   return {move,fall,disable,dispose};
 
   function place(dt){
-    group.position.copy(pos);group.rotation.set(v.pitch,v.yaw,v.roll,'YXZ');
-    rotor.rotation.y+=rotorRate*dt;tail.rotation.x+=rotorRate*dt*2.87;
+    group.position.copy(pos);group.rotation.set(v.pitch,v.yaw,v.roll+(v.crashing?0:v.faults?.bank||0),'YXZ');
+    rotor.rotation.y+=rotorRate*dt;tail.rotation.x+=rotorRate*dt*(v.faults?.rudder?.79:2.87);
     group.updateMatrixWorld(true);syncBody(v,dt===0);
     v.snd?.setPos(pos);
   }
@@ -43,25 +44,34 @@ export function gunship(s,v){
       }
       return;
     }
-    if(v.lock)last=v.t;
-    alone=s&&s.sent>=s.plan.units.length&&s.live.size<=1?alone+dt:0;
-    if(v.active&&(v.t>=32||alone>=14||v.t-last>17)){
-      v.state='withdraw';v.retire('retreat');v.lock=null;
-    }
+    // Even the last gunship keeps making passes until it is destroyed.
     const a=(v.t-4.7)*.315+phase;
-    if(v.active){
-      destination.set(side*(34+15*Math.sin(a)),21.6+3.6*Math.sin(a*.72),-41+17*Math.cos(a));
+    if(!v.active)return;
+    {
+      // Later passes cross the north opening so the gunship cannot stay
+      // permanently behind the east or west hangar.
+      const cross=clamp((v.t-30)/7,0,1);
+      const x=side*((34+15*Math.sin(a))*(1-cross)+41*cross*Math.cos(a*.71));
+      destination.set(x,21.6+3.6*Math.sin(a*.72),-41+17*Math.cos(a));
       if(v.t>v.activeAt)v.state='strafe';
-    }else{
-      destination.set(136*side,59,-153);
-      if(pos.distanceToSquared(destination)<28*28||v.t>43)return v.dispose();
+      // Bank out of the firing line while the pilot recovers. Keep the
+      // aircraft in play so a second shot can still finish it.
+      if(v.faults?.breakTime>0){
+        v.state='break';
+        // Build collective before turning. A step change here makes the
+        // second rocket miss based on a single frame of hit timing.
+        const evade=clamp(((v.faults.rudder?4.6:3.4)-v.faults.breakTime-.31)/1.16,0,1);
+        const shift=evade*evade*(3-2*evade)*Math.min(1,v.faults.breakTime);
+        destination.x+=side*11*shift;destination.y+=6*shift;destination.z-=10*shift;
+        v.lock=null;v.burst=0;
+      }
     }
     destination.y=Math.max(destination.y,ground5(pos.x,pos.z)+15,clearance);
     clearance=Math.max(0,clearance-dt*2.25);
-    course.subVectors(destination,pos).multiplyScalar(1.19).clampLength(0,v.active?16:31);
+    course.subVectors(destination,pos).multiplyScalar(1.19).clampLength(0,16);
     drift.lerp(course,1-Math.exp(-dt*1.72));
     pos.addScaledVector(drift,dt);
-    if(!v.active)aim.copy(destination);
+    if(v.state==='break'&&v.faults.breakTime<(v.faults.rudder?4.1:2.9))aim.copy(destination);
     else if(v.lock)aim.copy(v.lock.point);
     else aim.set(0,4,-8);
     const bearing=yawOf(course.subVectors(aim,pos));
@@ -92,10 +102,7 @@ export function gunship(s,v){
       if(mesh.name==='smear'||mesh.name==='lit'){mesh.visible=false;return;}
       const mat=mesh.material;
       if(!mat.color)return;
-      if(!burnt.has(mat)){
-        const clone=mat.clone();clone.color.multiplyScalar(.24);
-        burnt.set(mat,clone);
-      }
+      if(!burnt.has(mat))burnt.set(mat,scorched(mat,.24));
       mesh.material=burnt.get(mat);
     });
   }

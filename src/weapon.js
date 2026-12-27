@@ -1,4 +1,5 @@
 import { armPrints } from './carried-arms.js';
+import { queueLoadouts } from './field-geometry.js';
 import { loadLauncher, ROUND } from './launcher-motion.js';
 import { alignPrism, focusEyepiece, SEAL } from './eye-relief.js';
 import { engineerHands } from './watch-tool.js';
@@ -6,6 +7,7 @@ import { updateWork } from './north-tools.js';
 import { G, THREE, rr, clamp, damp, lerp, smooth } from './core.js';
 import { fireRocket } from './vehicles.js';
 import { Builder, mat4, rbox } from './geom.js';
+import { closePass } from './fireteam.js';
 import { initDischarge, ejectShell, updateDischarge } from './discharge.js';
 import { M } from './mats.js';
 import { carbine } from './carbine.js';
@@ -15,6 +17,7 @@ import { machineGun } from './model-pkm.js';
 import { workshop } from './model-kit.js';
 import { airDefenceTube, grenadeTube, rocketBody } from './model-launcher.js';
 import { armoryMaterials } from './armory.js';
+import { coatEquipment,onSleeves } from './winter-kit.js';
 import { sampleWorkLight } from './station-night.js';
 import { driveHands, rigArm } from './hand-motion.js';
 import { input, key } from './input.js';
@@ -371,8 +374,9 @@ export function initWeapon() {
   WP.flashLight = new THREE.PointLight(0xffb060, 0, 2.5, 2); scene.add(WP.flashLight);
   const root = new LoadoutGroup(); cam.add(root);
   WP.root = root;
-  VM = vmMats();
+  VM = vmMats();coatEquipment(VM);
   armPrints(VM.ink.map,workshop(VM).stamp.map);
+  queueLoadouts(ROLL);
   WP.models = { m4: buildM4(), ak: buildAK({ ub: true }), ak12: buildAK({ rail: true, ub: true }), smg: buildSMG(), pistol: buildPistol(), igla: buildIgla(), rpg: buildRPG(), pkm: buildPKM(), svd: buildAK({ ext: 0.24, barrel: 0.009, mag: 'short', scope: true }), saiga: buildAK({ ext: -0.06, barrel: 0.016, muzR: 0.022, mag: 'box' }) };
   for (const m of Object.values(WP.models)) { m.g.visible = false; root.add(m.g); }
   WP.attm = buildAttachments(VM); root.add(WP.attm.scope); ubRigs(WP.attm.ub);
@@ -474,11 +478,16 @@ function hitResult(hit, dir, dmg, force, heavy = false) {
     if (!heavy && e.armor && !e.faction) dmg *= e.armor;                 // vehicles: rifle rounds do a fraction; the DShK does full damage
     if (e.isHelo && !heavy) { e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point }); G.fx.impact(hit.point, hit.normal, 'metal'); return 0; } // armour: sparks + hint, no hit marker
     const killed = e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point, heavy, zone: hit.zone, bullet: true });
-    const soldier=G.survival && (e.faction==='ru'||e.faction==='jg');
+    const soldier=(e.faction==='ru'||e.faction==='jg');
     if(!e.inTransport)G.fx.impact(hit.point,hit.normal,soldier?hitMaterial(hit):e.faction?'flesh':hit.zone==='glass'?'glass':'metal');
     if (e.faction === 'us') return 0;
     if (!soldier && (e.faction || e.isSled || e.isHind || (e.isHelo && heavy))) play(killed ? 'kill' : 'hit', { vol: 0.45, rev: 0, noSlow: true });
     return killed ? 2 : 1;
+  }
+  if(hit.box?.breakLamp){
+    hit.box.breakLamp();
+    G.fx.impact(hit.point,hit.normal,'metal');
+    return 0;
   }
   if (hit.box?.roadTarget && G.coldRoad) {
     G.fx.impact(hit.point, hit.normal, 'metal');
@@ -534,9 +543,9 @@ export function fireWeapon(player) {
     const a = Math.random() * 6.28, m = Math.sqrt(Math.random()) * spread;
     _d.addScaledVector(_r, Math.cos(a) * m).addScaledVector(_u, Math.sin(a) * m).normalize();
     const h = raycast(cam.position, _d, D.pellets ? 120 : 500, null, { factionSkip: 'us', noCorpse: true });
-    if (!k) G.survival?.nearShot?.(cam.position,_d,h?.t??(D.pellets?120:500));
+    if(!k)(G.survival?.nearShot||closePass)(cam.position,_d,h?.t??(D.pellets?120:500));
     const res = hitResult(h, _d, D.dmg, D.force);
-    if (G.survival && res && (h.ent.faction==='ru'||h.ent.faction==='jg') &&
+    if (res && (h.ent?.faction==='ru'||h.ent?.faction==='jg') &&
         (!body||res>best||res===best&&h.part==='head')) body=h;
     best = Math.max(best, res); if (!hit) hit = h;
   }
@@ -572,7 +581,8 @@ export function fireDShK(player) {
   _d.addScaledVector(_r, Math.cos(a) * m).addScaledVector(_u, Math.sin(a) * m).normalize();
   const hit = raycast(cam.position, _d, 900, null, { factionSkip: 'us', noCorpse: true });
   const res = hitResult(hit, _d, 110, 16, true);
-  if (res && G.hud) G.hud.hitmarker(res === 2);
+  if(res && G.hud)G.hud.hitmarker(res===2,hit.part);
+  if(res&&hit.ent?.faction&&!hit.ent.inTransport)play(hitMaterial(hit),{pos:hit.point,ref:16,roll:.42,vol:.84,delay:Math.min(.11,hit.t/750),prio:true});
   Dk.pitch.localToWorld(_mz.copy(Dk.muzzleLocal));
   const end = hit ? hit.point : _o.copy(cam.position).addScaledVector(_d, 600);
   if (W.shotN % 2 === 0) G.fx.tracer(_mz, end, { start: 1, width: 0.045, speed: 520, len: 5 });
@@ -658,9 +668,10 @@ function advanceThrow(w,p,dt){
 const workPoint=new THREE.Vector3(), workRay=new THREE.Vector3();
 const rimCold=new THREE.Color(0xb0d9ff),rimWarm=new THREE.Color(0xffbc79);
 const baseRim=new THREE.Vector3(2,2.15,-3.9),blueKey=new THREE.Color(0xc6dfff);
+const fireRay=new THREE.Vector3(),copperGlow=new THREE.Color(0xff7227);
 let lastFinish=null;
 function fieldLight(W,dt,ind) {
-  if(!G.survival){
+  if(G.lvl!==5){
     if(lastFinish){
       for(const [mat,rough,normal] of lastFinish){
         mat.roughness=rough;
@@ -679,13 +690,14 @@ function fieldLight(W,dt,ind) {
   }
   const camera=G.camera;
   workPoint.set(.095,-.185,-.37).applyQuaternion(camera.quaternion).add(camera.position);
-  const light=sampleWorkLight(workPoint.x,workPoint.y,workPoint.z,workRay);
+  const light=sampleWorkLight(workPoint.x,workPoint.y,workPoint.z,workRay,G.relayLighting);
   W.workGlow=damp(W.workGlow??light,light,12,dt);
   const glow=W.workGlow;
   workRay.applyQuaternion(_viewQ).multiplyScalar(5);
   W.rim.position.copy(baseRim).lerp(workRay,smooth(light*2.35));
   W.rim.color.copy(rimCold).lerp(rimWarm,smooth(glow*2.1));
-  W.rim.intensity=1.65+glow*3.2;
+  W.rim.intensity=(G.survival?1.65:1.31)+glow*3.2;
+  if(!G.survival)return;
   W.hemi.intensity*=.86;
   W.fill.intensity*=.72;
   W.sun.color.copy(blueKey);
@@ -696,6 +708,7 @@ function fieldLight(W,dt,ind) {
 export function updateViewmodel(dt, p) {
   const W = WP, cam = WP.cam; let mdl = W.m;
   cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
+  W.rim.position.copy(baseRim);
   W.sun.position.copy(WLD.sunDir).applyQuaternion(_viewQ.copy(G.camera.quaternion).invert());
   // A slightly broader overhead key on the viewmodel keeps the rail from blooming into the sight.
   W.sun.position.y += .42;
@@ -714,6 +727,23 @@ export function updateViewmodel(dt, p) {
     W.fill.intensity=.68+(1-Math.min(1,sk))*.21+ind*.04;
   }
   fieldLight(W,dt,IN.cam||0);
+  // The viewmodel uses a separate scene. Borrow the direction of the
+  // reflected flame, including the falloff across the station windows.
+  const heat=G.fx?.embers;
+  let thaw=0;
+  if(heat?.gain){
+    fireRay.subVectors(heat.point,G.camera.position);
+    const burn=clamp(heat.gain*14/(6+fireRay.lengthSq()),0,1)*(1-.91*(IN.cam||0));
+    thaw=burn;
+    if(burn>.004){
+      fireRay.normalize().applyQuaternion(_viewQ).multiplyScalar(5);
+      W.rim.position.lerp(fireRay,smooth(burn*1.4));
+      W.rim.color.lerp(copperGlow,smooth(burn*1.77));
+      W.rim.intensity+=3*burn;
+      W.fill.color.lerp(copperGlow,.39*burn);
+    }
+  }
+  onSleeves(dt,_viewQ,IN.cam||0,thaw);
   if((G.survival?.building||W.fieldTool?.visible)&&engineerHands(W,VM,G.survival?.building))return;
   if(G.north){W.attm.scope.visible=false;updateWork(W,p,VM,dt);return;}
   // Cant the complete gun/optic around the eye's view axis, not the weapon's grip origin.

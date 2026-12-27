@@ -4,12 +4,12 @@ import { G,smooth } from './core.js';
 import { moveChar } from './physics.js';
 import { releaseToken } from './combat.js';
 
-export function stumbleStep(e,dt){
+export function stumbleStep(e,dt,step=moveChar){
   const h=e.h,s=h.stumble;
   if(s.t===0){
     releaseToken(e);
     e.state='stumble';e.lob=null;e.burst=0;e.stagT=0;
-    e.watch.counter=null;e.watch.bound=false;
+    if(e.watch){e.watch.counter=null;e.watch.bound=false;}
     h.coverDuck=h.coverLean=0;
   }
   const u=Math.min(1,(s.t+=dt)/s.duration);
@@ -19,6 +19,7 @@ export function stumbleStep(e,dt){
   const load=smooth(u/plant)*(1-smooth((u-plant)/(1-plant)));
   const recover=smooth((u-plant)/.22)*(1-smooth((u-.71)/.29));
   s.fold=load*s.depth;
+  s.palm=(s.spill?1:s.leg?.89:0)*smooth((u-.14)/.25)*(1-smooth((u-.47)/.36));
   s.tilt=s.side*(load*.28-recover*.15)*s.depth;
   s.lift=Math.sin(Math.PI*smooth((u-.09)/.51));
   s.step=Math.sin(Math.PI*smooth((u-.39)/.49));
@@ -27,12 +28,17 @@ export function stumbleStep(e,dt){
   const sway=s.side*(load*.87-recover*.46)*s.depth;
   h.vel.x=s.x*speed-s.z*sway;
   h.vel.z=s.z*speed+s.x*sway;
-  h.crouchT=.13+load*.27;
+  h.crouchT=Math.min(1,.13+load*.27+s.palm*.78);
   h.aimTarget=.07+.29*smooth((u-.58)/.42);
-  moveChar(h,dt,false);
+  step(h,dt,false);
   if(u<1)return;
   h.stumble=null;
   h.vel.x=h.vel.z=0;
+  if(!e.watch){
+    e.state=h.deckWalker?(e.dest?'move':'cover'):e.path?.length?'advance':'cover';
+    e.t=.42;e.coverT=Math.max(1,e.coverT||0);
+    return;
+  }
   e.watch.anchorWalk=h.pos.clone();e.watch.travel=0;
   if(!e.spot||e.spot.box&&!e.spot.box.enabled){
     e.pickNext();

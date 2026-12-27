@@ -31,3 +31,20 @@ export function spinOut(pos,velocity,side,ground){
   }
   return {end,seconds,sample};
 }
+// Both story aircraft keep their own shoot-down trigger, rope team and
+// cleanup rules, but the flight and rotor rundown use the same clock.
+export function loseLift(v,ground){
+  const side=Math.sign(v.pos.x)||v.side||1;
+  const path=spinOut(v.pos,v.vel,side,ground);
+  v.falling={path,age:0,heading:v.yaw,bank:v.roll,tilt:v.pitch};
+}
+export function fallingPose(v,dt){
+  const f=v.falling;
+  const state=f.path.sample(f.age+=dt,v.pos);
+  const ease=1-smooth(clamp(f.age,0,1));
+  v.yaw=f.heading+state.spin;
+  v.roll=f.bank*ease-state.bank;
+  v.pitch=f.tilt*ease+state.pitch;
+  v.snd?.setRate(Math.max(.4,state.rate));
+  return dt*state.rate;
+}

@@ -139,7 +139,7 @@ export function lineStep(n,dt){
       P.bobAmt=moving?.84:0;
       if(moving){
         P.bobPhase+=dt*1.33;
-        if((n.rattle-=dt)<=0){play('clack',{vol:.31,rate:1.09});n.rattle=.48;}
+        if((n.rattle-=dt)<=0){play('roller',{vol:.27,rate:1.04,vary:.15});n.rattle=.48;}
       }
       dial('检修车　'+Math.round(n.cart*100)+'%','按住 <kbd>W</kbd> 推车　·　松开停下',n.cart);
       if(n.cart>=1){
@@ -155,15 +155,15 @@ export function lineStep(n,dt){
       }break;
     }
     case 'route':{
-      if(hit('KeyA')||hit('ArrowLeft')){n.route=0;writeRoute(false);play('clang',{vol:.25});}
-      if(hit('KeyD')||hit('ArrowRight')){n.route=1;writeRoute(true);play('clang',{vol:.42});}
+      if(hit('KeyA')||hit('ArrowLeft')){n.route=0;writeRoute(false);play('ratchet',{vol:.29,rate:.92});}
+      if(hit('KeyD')||hit('ArrowRight')){n.route=1;writeRoute(true);play('ratchet',{vol:.37,rate:1.08});}
       n.point=damp(n.point,n.route,8,dt);
       if(hit('KeyF')){
         if(n.route){
           panel();n.point=1;strike(R.switch);
           n.signed=true;
           signal(n);talk('N_L17');
-        }else{play('dry',{vol:.53});writeRoute(false);}
+        }else{play('tap',{vol:.48});writeRoute(false);}
       }
       break;
     }

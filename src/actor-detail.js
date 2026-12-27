@@ -38,6 +38,15 @@ function prepare(av){
   mesh.onBeforeShadow=views.shadow;mesh.onAfterShadow=views.restore;
   return views;
 }
+// For detached preflight samples. Match the connectivity used on the
+// first active frame so we don't rebuild an index when a squad arrives.
+export function primeDetail(av){
+  if(G.quality!=='high'){
+    const views=prepare(av);
+    if(views)av.mesh.geometry=views.distant;
+  }
+}
+
 export function updateActorDetail(camera){
   const full=G.quality==='high'||G.state!=='play';
   const zoom=1.37638192/camera.projectionMatrix.elements[5];

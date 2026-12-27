@@ -1,6 +1,6 @@
 // Impulses live in the actor's local frame. A short recoil, a delayed
 // transfer of weight and a smaller recovery overlap during a burst.
-import { G, clamp, damp } from './core.js';
+import { G, clamp, damp, smooth } from './core.js';
 
 export function takeImpact(h,J,dmg,dir,part,joint,point,bullet=false){
   const r=h.reaction??={pulses:[],pitch:0,roll:0,turn:0,drop:0,side:0,back:0,lift:0,swing:0,neck:0};
@@ -15,16 +15,23 @@ export function takeImpact(h,J,dmg,dir,part,joint,point,bullet=false){
   const side=arm?(joint===J.SL||joint===J.EL||joint===J.HL?-1:1):
     leg?(joint===J.HPL||joint===J.KL||joint===J.AL?-1:1):offset;
   const strength=clamp(Math.sqrt(dmg/31),.48,1.38)*(h.faction==='jg'?.52:1);
+  if(bullet&&h.watchRunner&&h.hp>0&&dmg>=8){
+    const w=h.wound??={arm:-99,leg:-99,gut:-99,side:1};
+    if(leg){w.leg=G.t+4.4;w.side=side;}
+    else if(arm)w.arm=G.t+3.8;
+    else if(abdomen)w.gut=G.t+3.15;
+  }
   if(bullet&&h.watchRunner&&h.hp>0&&dmg>=10&&!h.stumble&&
-    h.grounded&&h.meleeT<0&&G.t>=(h.strideReady??0)){
+    (h.grounded||h.deckWalker)&&h.meleeT<0&&G.t>=(h.strideReady??0)){
     const speed=Math.hypot(h.vel.x,h.vel.z);
     if(speed>1.92){
       // A thigh wound takes the weight off that leg. Upper-body impacts
       // catch on whichever foot is in swing, with a shorter recovery.
       const lead=leg?-side:Math.abs(side)>.3?Math.sign(side):h.phase%1<.5?-1:1;
-      const duration=(leg?.69:arm?.46:.56)+clamp((speed-3)*.024,-.02,.05);
+      const spill=!h.deckWalker&&(dmg>=45||h.hp<42&&speed>3.3);
+      const duration=(spill?1.06:leg?.69:arm?.46:.56)+clamp((speed-3)*.024,-.02,.05);
       h.stumble={t:0,duration,speed,x:h.vel.x/speed,z:h.vel.z/speed,
-        side:lead,leg,depth:leg?1:arm?.61:.84,fold:0,tilt:0,lift:0,step:0};
+        side:lead,leg,spill,palm:0,depth:leg?1:arm?.61:.84,fold:0,tilt:0,lift:0,step:0};
       h.strideReady=G.t+duration+1.12;
     }
   }
@@ -50,6 +57,12 @@ export function advancePose(h,dt){
   h.duck=damp(h.duck||0,usable?clamp(h.coverDuck||0,0,1):0,14,dt);
   if(!target&&Math.abs(h.peekLean)<.001)h.peekLean=0;
   if(!h.coverDuck&&h.duck<.001)h.duck=0;
+  if(h.wound){
+    const w=h.wound;
+    if(G.t>Math.max(w.arm,w.leg,w.gut))h.wound=null;
+    h.limp=w.side*smooth((w.leg-G.t)/1.8)*Math.min(1,(h.spd||0)/1.4);
+    h.cramp=smooth((w.gut-G.t)/1.6);
+  }
   const r=h.reaction;
   if(!r)return;
   let pitch=0,roll=0,turn=0,drop=0,side=0,back=0,lift=0,swing=0,neck=0;
@@ -70,6 +83,15 @@ export function advancePose(h,dt){
     lift+=snap*(p.leg?-.105:p.arm?.33:.26)-weight*(p.leg?.14:.072);
     swing+=snap*(-torque*(p.arm?.31:.165)+p.across*.17);
     neck+=snap*(p.head?.33:.147)*-p.forward-weight*.105;
+    // Let the shoulder follow the initial impact on the next planted
+    // foot. A straight rearward impulse alone is nearly invisible head on.
+    if(!p.arm&&!p.leg&&!p.head&&!p.abdomen){
+      const settle=p.strength*impulse(Math.max(0,t-.048),.105);
+      const shoulder=Math.abs(p.side)>.16?Math.sign(p.side):(h.phase||0)%1<.5?-1:1;
+      roll+=.155*settle*shoulder;turn+=.18*settle*shoulder;
+      swing-=.235*settle*shoulder;drop+=.072*settle;
+      side+=.046*settle*shoulder;
+    }
     if(p.abdomen){
       // The pelvis takes the initial push. Fold over the belt a moment
       // later, drawing the rifle down across the body.
@@ -91,7 +113,7 @@ export function advancePose(h,dt){
     drop+=.105*trip.fold; side+=.058*trip.tilt;
     neck+=.13*trip.fold;
   }
-  r.pitch=clamp(pitch,-.32,.42); r.roll=clamp(roll,-.39,.39);
+  r.pitch=clamp(pitch,-.32-.47*(trip?.palm||0),.42); r.roll=clamp(roll,-.39,.39);
   r.turn=clamp(turn,-.58,.58); r.neck=clamp(neck,-.23,.31);
   r.drop=Math.min(drop,.235)*(1-.56*h.crouch);
   r.side=clamp(side,-.094,.094); r.back=clamp(back,-.096,.096);
@@ -108,7 +130,8 @@ export function shiftWeight(h,p,right,forward){
   if(r)p.addScaledVector(forward,-r.back);
 }
 export function lowerBody(h){
-  return (h.reaction?.drop||0)+.107*(h.duck||0)+.033*Math.abs(h.peekLean||0);
+  const hobble=.044*Math.abs(h.limp||0)*(1+(h.wound?.side||1)*Math.sin((h.phase||0)*Math.PI*2));
+  return (h.reaction?.drop||0)+Math.max(hobble,.044*(h.cramp||0))+.095*(h.stumble?.palm||0)+.107*(h.duck||0)+.033*Math.abs(h.peekLean||0);
 }
 
 // For a fatal small-arms hit, distribute the impulse around the struck

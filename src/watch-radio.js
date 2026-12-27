@@ -69,6 +69,12 @@ const calls={
   'helo-hit':['W_RED',6,2.9,8],
   'field':['W_FIELD',6,1.6,5],
   'naval':['W_NAVAL',6,2.5,5],
+  'breach':['W_BREACH',8,2.6,12],
+  'retaken':['W_TAKEN',5,2.6,16],
+  'ridge':['W_RIDGE',8,4,0],
+  'blackout':['W_DARK',8,3,0],
+  'last-push':['W_DASH',7,3,0],
+  'first-light':['W_SUN',9,5,0],
   'victory':['W_WIN',10,6,0],
   'strike':['W_STRIKE',6,1.8,8],
   'air-hit':['W_SHACK',2,2.4,14],
@@ -107,12 +113,16 @@ export function watchRadio(s){
     warning.textContent=text;warningUntil=clock+3.8;
   }
   function valid(c,started=false){
-    if(s.phase==='victory')return c.event==='victory';
+    if(s.phase==='victory')return c.event==='victory'||c.event==='first-light';
     if((c.event==='field'||c.event==='naval')&&s.phase!=='combat')return false;
     if(stopped||s.phase==='dead'||(!started&&c.expires<clock))return false;
     if(c.h&&(!c.h.alive||c.h.removed||c.h.hidden||c.h.sit||G.sortie))return false;
     if(c.event.startsWith('hostile-'))return s.hostiles.active.some(v=>v.id===c.info.id&&v.active);
     switch(c.event){
+      case 'breach':return s.phase==='combat'&&s.post?.occupied>0&&s.post.held>0&&!s.post.contested&&!G.sortie;
+      case 'retaken':return s.phase==='combat'&&!s.post?.occupied&&!G.sortie&&s.wave===c.wave;
+      case 'ridge':return s.phase==='prepare'&&s.cleared===24;
+      case 'blackout':case 'last-push':return s.phase==='combat'&&s.wave===25;
       case 'ready': case 'clear':return s.phase==='prepare';
       case 'wave':return s.phase==='combat'&&s.wave===c.wave;
       case 'air-up':return G.sortie?.f.phase==='enter';
@@ -130,7 +140,7 @@ export function watchRadio(s){
     if(stopped||s.phase==='dead')return;
     if(event==='victory'){
       pending.length=0;playing=null;net.clear();warning?.remove();warning=null;
-    }else if(s.phase==='victory')return;
+    }else if(s.phase==='victory'&&event!=='first-light')return;
     if(event==='helo-down')return warn('我方武装直升机坠落　·　空中掩护中断');
     const cue=resolve(s,event,info);if(!cue)return;
     const [id,priority,life,gap]=cue;
@@ -153,7 +163,7 @@ export function watchRadio(s){
     // A skipped ascent, immediate recall or a destroyed escort invalidates
     // its previous instructions even while that line is playing. Other
     // warnings can finish their sentence after their queue lifetime ends.
-    if(net.current && playing && (playing.h||playing.event.startsWith('air-')||
+    if(net.current && playing && (playing.h||['breach','retaken','ridge'].includes(playing.event)||playing.event.startsWith('air-')||
        playing.event.startsWith('helo-')) && !valid(playing,true))net.clear();
     if(!net.current)playing=null;
     if(warning&&clock>=warningUntil){warning.remove();warning=null;}

@@ -206,7 +206,7 @@ function updateNorth(dt){
   else if(n.speaking)n.subtitle=Math.max(0,n.subtitle-dt);
   n.strike=Math.max(0,n.strike-dt);n.pulse=Math.max(0,n.pulse-dt);n.flash=n.pulse>0;
   if(input.lmbPressed&&P.enabled&&!n.lampLeft&&n.phase!=='signal'){
-    n.light=!n.light;play('ui',{vol:.21,rate:n.light?1.09:.84});
+    n.light=!n.light;play('push',{vol:.34,rate:n.light?1.09:.84});
   }
   const part=areas[n.zone],locked=!P.enabled;
   part.step(n,dt);

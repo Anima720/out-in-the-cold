@@ -2,9 +2,11 @@
 // distances. Keep the boot, cuff and carrier shading on the body itself
 // so the silhouette still reads when the extra equipment fades out.
 import { THREE } from './core.js';
+import { dusting } from './winter-kit.js';
 import { fabricMaps } from './fabric.js';
 
 export function watchUniform(sh, model, faction) {
+  sh.uniforms.uRime = dusting;
   sh.uniforms.uFieldCloth = { value: fabricMaps().map };
   sh.uniforms.uFieldKit = { value: new THREE.Vector3(
     faction === 'us' ? 1 : 0, faction === 'jg' ? 1 : 0,
@@ -27,7 +29,7 @@ export function watchUniform(sh, model, faction) {
     #include <project_vertex>
     vBandFade = smoothstep(17.,29.,length(mvPosition.xyz)*1.37638192/projectionMatrix[1][1]);
   `);
-  sh.fragmentShader = common + 'uniform sampler2D uFieldCloth;\n' + sh.fragmentShader
+  sh.fragmentShader = common + 'uniform float uRime; uniform sampler2D uFieldCloth;\n' + sh.fragmentShader
     .replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
       float ally = uFieldKit.x, heavy = uFieldKit.y;
@@ -76,7 +78,9 @@ export function watchUniform(sh, model, faction) {
       // The pattern stays in the original UVs when the actor bends.
       float sky = (nonPerturbedNormal*mat3(viewMatrix)).y;
       float dust = smoothstep(.41,.86,sky)*smoothstep(.735,.99,mix(wear,grain,.78));
-      float frost = dust*(.111*cloth+.08*boot)*(1.-lens);
+      float helmet = smoothstep(1.685,1.782,h)*(1.-portrait*.51);
+      float drift = uRime*(.285*cloth+.34*helmet+.14*leather);
+      float frost = dust*(drift+.042*cloth+.054*boot)*(1.-lens);
       diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.63,.71,.76),frost);
       roughnessFactor = mix(roughnessFactor,.86,frost);
       float grazing = 1.-saturate(dot(normal,normalize(vViewPosition)));

@@ -100,10 +100,10 @@ export function startBank(r,k){
   const slip=r.ui.querySelector('.bank-slip'),status=r.ui.querySelector('.bank-status');
   const skip=r.ui.querySelector('.road-skip');
   const note=r.ui.querySelector('.bank-status span'),num=status.querySelector('b'),bar=status.querySelector('i');
-  const motor=loop('train',{vol:0,pos:v(10,1,-10),ref:8,rate:.51});
+  const motor=loop('hoist',{vol:0,pos:v(10,1,-10),ref:8,rate:.83});
   const diesel=loop('train',{vol:0,pos:v(0,1,-36),ref:10,rate:.74});
   const fire=v(-18.61,2.55,34.51),fire2=v(-17.64,2.76,33.6);
-  const wreckFire=loop('wind',{vol:.21,pos:fire,ref:11,rate:.52});
+  const wreckFire=loop('blaze',{vol:.74,pos:fire,ref:11,rate:.94});
   r.dispose=()=>{motor.stop();diesel.stop();wreckFire.stop();set.dispose();};
   r.placeCamera=()=>cinematic(r);
   let latch=-1,smokeAt=0,lastNumber=-1,defenders=[];
@@ -164,7 +164,7 @@ export function startBank(r,k){
     status.hidden=false;note.textContent='南闸　/　起升中';
     HUD.setMarker(null);HUD.objective('掩护南闸，挡住沿抢修道追来的敌人');
     motor.setVol(.29);musicMode('fight');
-    play('magin',{pos:target(ROAD_SWITCH),vol:.75});
+    play('breaker',{pos:target(ROAD_SWITCH),vol:.79});
     a.yaw0=b.yaw0=Math.PI;
     goMate(a,[[2.65,-6.29],[1.11,-10.44]],'defend',4.7);
     goMate(b,[[4.36,-3.46],[3.56,-.34]],'defend',4.64);
@@ -198,6 +198,7 @@ export function startBank(r,k){
   r.update=dt=>{
     const t=r.elapsed;
     let prompt=null;
+    if(P.pos.z>-13)G.fx.embers?.feed(fire,1.46,false);
     if(smokeAt<=r.time&&P.pos.z>-13){
       smokeAt=r.time+.07;
       const loc=Math.random()<.7?fire:fire2;

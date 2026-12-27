@@ -1220,6 +1220,11 @@
       "text": "ef8bc4d8f5592d66",
       "lang": "en"
     },
+    "W_BREACH": {
+      "seconds": 3.096,
+      "text": "79ffeb07ab8e78e4",
+      "lang": "en"
+    },
     "W_BRIEF": {
       "seconds": 1.92,
       "text": "f8be83473c72a887",
@@ -1258,6 +1263,16 @@
     "W_COVER": {
       "seconds": 1.584,
       "text": "538ce0b3f610af33",
+      "lang": "en"
+    },
+    "W_DARK": {
+      "seconds": 2.472,
+      "text": "e9bfafe7eb751a54",
+      "lang": "en"
+    },
+    "W_DASH": {
+      "seconds": 2.856,
+      "text": "4edf50595a32f546",
       "lang": "en"
     },
     "W_DECK": {
@@ -1380,6 +1395,11 @@
       "text": "577a33a19e655083",
       "lang": "en"
     },
+    "W_RIDGE": {
+      "seconds": 3.168,
+      "text": "57cfb5bcd38425e1",
+      "lang": "en"
+    },
     "W_SHACK": {
       "seconds": 1.656,
       "text": "bc8671ec8a19b5d2",
@@ -1395,6 +1415,11 @@
       "text": "1d6f099964722a57",
       "lang": "en"
     },
+    "W_SUN": {
+      "seconds": 2.544,
+      "text": "40d61bc89e922bf8",
+      "lang": "en"
+    },
     "W_SUV": {
       "seconds": 1.032,
       "text": "4fbd1a1e372d8892",
@@ -1403,6 +1428,11 @@
     "W_SWEEP": {
       "seconds": 2.328,
       "text": "ef3f85e3ba449d8d",
+      "lang": "en"
+    },
+    "W_TAKEN": {
+      "seconds": 2.4,
+      "text": "a6b6311ff1d3880c",
       "lang": "en"
     },
     "W_TRANSFER": {

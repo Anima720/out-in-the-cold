@@ -4,13 +4,16 @@
 import { G, THREE, rr, ri, clamp, pick, yawOf, angDiff } from './core.js';
 import { Human, J } from './humans.js';
 import { moveChar, los } from './physics.js';
-import { requestToken, releaseToken, shootAtPlayer, shootAt, AI, WPN, setLoadout, rollLoadout, enemyFire, enemyFireAt, aimTime, burstOf, tryDown, downedUpdate, enemyMelee, mateMelee, mateYield, nearbyGrenade, prepareLob, releaseLob, suppress, pinned, nearestMate, callout, glint } from './combat.js';
+import { requestToken, releaseToken, shootAtPlayer, shootAt, AI, WPN, setLoadout, rollLoadout, enemyFire, enemyFireAt, aimTime, burstOf, tryDown, downedUpdate, enemyMelee, mateMelee, mateYield, nearbyGrenade, prepareLob, prepareScreen, releaseLob, suppress, pinned, nearestMate, callout, glint } from './combat.js';
 import { available, blockedAgain, claimedByOther, chooseCover, escapePoint, friendlyInLine, knownContact, scanContact } from './contact.js';
 import { P } from './player.js';
 import { play } from './audio.js';
 import { S, ground5 } from './station.js';
 import { choosePost, clearBarrel, fold, underFire, workPost } from './watch-cover.js';
 import { stumbleStep } from './watch-stumble.js';
+import { crossLow,crossing } from './stride.js';
+import { peekFromCover,shaken } from './fireteam.js';
+import { issueMagazine,changingMag,pace } from './field-drill.js';
 import { closeQuarters,coverMove } from './watch-section.js';
 
 const _o = new THREE.Vector3(), _t = new THREE.Vector3(), _e = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -43,6 +46,7 @@ export function route(from, to) {
 export function walk(ent, h, tx, tz, speed, dt) {
   const dx = tx - h.pos.x, dz = tz - h.pos.z, d = Math.hypot(dx, dz);
   if (d < 0.45) { h.vel.x = h.vel.z = 0; moveChar(h, dt, false); return true; }
+  speed*=pace(h);
   let vx = (dx / d) * speed, vz = (dz / d) * speed;
   ent.chk = (ent.chk ?? 1) - dt;
   if (ent.chk <= 0) { if ((ent.lastD ?? 1e9) - d < 0.3) { ent.detour = 0.9; ent.side = -(ent.side || 1); } ent.lastD = d; ent.chk = 1; }
@@ -63,7 +67,7 @@ export class Raider {
     if(o.watch)this.watch=o.watch;
     this.jugg = !!o.jugg;
     const h = this.h = new Human(this.jugg ? 'jg' : 'ru');
-    h.watchRunner=!!o.watch?.tactics&&!this.jugg;
+    h.watchRunner=!this.jugg;
     h.hp = this.jugg ? 1500 : 100;
     prep(h, this.jugg ? 0.4 : 0.3);
     h.pos.set(x, (G.groundFn || ground5)(x, z) + 0.05, z);
@@ -72,7 +76,7 @@ export class Raider {
     this.maxTier = o.maxTier ?? 2; this.tier = -1; this.spot = null; this.path = []; this.state = 'advance';
     this.side = Math.random() < 0.5 ? -1 : 1; this.coverT = 0; this.rpg = !!o.rpg; this.cover = o.cover || null; this.noRoute = !!o.cover;
     this.lastSeen = new THREE.Vector3(); this.hitDir = new THREE.Vector3(); this.stagT = 0;
-    if (this.jugg) { this.wk = 'pkm'; this.w = WPN.pkm; h.dropWeapon = 'pkm'; h.dropAtt = G.rollAtt?.('pkm') ?? null; }
+    if (this.jugg) { this.wk = 'pkm'; this.w = WPN.pkm; issueMagazine(h,G.weaponDef?.('pkm')||{mag:100,reload:[4.6,5]}); h.dropWeapon = 'pkm'; h.dropAtt = G.rollAtt?.('pkm') ?? null; }
     else setLoadout(this, this.rpg ? 'rpg' : o.wk || rollLoadout(G.lvl));
     this.canDown = !this.jugg && !this.rpg && !o.noDown;
     h.onLethal = (dmg, dir, part, op) => tryDown(this, dir, part, op);
@@ -159,6 +163,9 @@ export class Raider {
   }
   // wounded and alone with two guns on him: fall back to a spot further from the player
   tryRetreat(dist) {
+    // A watch unit can duck or sidestep into nearby cover, but never
+    // receives the campaign order to abandon its position when isolated.
+    if(this.watch)return false;
     const target = knownContact(this);
     if (!target || this.retreatDone || this.rpg || dist > 24 || (this.retCk = (this.retCk ?? 0) - 1) > 0) return false;
     this.retCk = 3;
@@ -197,7 +204,7 @@ export class Raider {
       } else this.t = rr(0.8, 1.6);
       return;
     }
-    if (target && (this.tryFlank(dist) || this.tryRetreat(dist) || prepareLob(this, dist, 0.45))) return;
+    if (target && (prepareScreen(this,dist)||this.tryFlank(dist) || this.tryRetreat(dist) || prepareLob(this, dist, 0.45))) return;
     if (this.seen && target) {
       const pos = target.foot, h = this.h;
       const sameSide = G.lvl !== 5 || (INSIDE(h.pos.x, h.pos.z) === INSIDE(pos.x, pos.z) && !IN_BLDG(pos.x, pos.z) && pos.y < 2);
@@ -226,11 +233,15 @@ export class Raider {
   update(dt) {
     const h = this.h; if (!h.alive) return;
     if (this.downed) return downedUpdate(this, dt);
-    if(h.stumble&&this.watch?.tactics)return stumbleStep(this,dt);
+    if(h.vault)return crossing(this,dt);
+    if(h.stumble)return stumbleStep(this,dt);
+    if(shaken(this,dt,releaseToken)){moveChar(h,dt,false);return;}
+    if(changingMag(this,dt,releaseToken)){moveChar(h,dt,false);return;}
     const eye = _o.copy(h.j[J.Hc]);
     this.t -= dt;
     const force = this.t <= 0 && (this.state === 'fire' || this.state === 'peek' || this.state === 'cover');
     const target = scanContact(this, dt, eye, Infinity, null, force);
+    if(!this.watch)peekFromCover(this,target);
     const toP = target ? _t.subVectors(target.point, eye) : _t.set(-Math.sin(h.yaw), 0, -Math.cos(h.yaw));
     const dist = target ? toP.length() : Infinity;
     // A short anti-equipment burst suspends the current route. It neither
@@ -240,7 +251,7 @@ export class Raider {
       return;
     }
     if (this.jugg) return this.juggUpdate(dt, dist, toP, target);
-    if ((!this.watch?.tactics||closeQuarters(this,dt))&&enemyMelee(this, dt)) {
+    if ((!this.watch?.tactics||closeQuarters(this,dt))&&enemyMelee(this, dt, 1.085)) {
       if(this.watch?.tactics){fold(this);releaseToken(this);}
       moveChar(h, dt, false); return;
     }
@@ -271,6 +282,7 @@ export class Raider {
       h.vel.x = this.hitDir.x * 1.3; h.vel.z = this.hitDir.z * 1.3; moveChar(h, dt, false);
       return;
     }
+    if(this.state==='advance'&&crossLow(this,this.spot,dt))return;
     if(this.watch?.tactics&&this.spot?.post&&postStates.has(this.state))return workPost(this,dt,target,dist);
     const w = this.w;
     switch (this.state) {
@@ -369,12 +381,12 @@ export class Raider {
   }
   juggUpdate(dt, dist, toP, target) {
     const h = this.h;
-    if ((!this.watch||closeQuarters(this,dt))&&enemyMelee(this,dt)) { moveChar(h,dt,false); return; }
+    if ((!this.watch||closeQuarters(this,dt))&&enemyMelee(this,dt,1.085)) { moveChar(h,dt,false); return; }
     h.crouchT = 0; h.aimTarget = 1;
     h.aim.copy(toP).normalize();
     h.yaw += clamp(angDiff(h.yaw, yawOf(h.aim)), -2.2 * dt, 2.2 * dt);
     this.repathT = (this.repathT ?? 0) - dt;
-    if (this.repathT <= 0 || this.tracking !== !!target) {
+    if (!this.spot?.breach&&!this.spot?.screen&&(this.repathT <= 0 || this.tracking !== !!target)) {
       this.repathT = 2; this.tracking = !!target;
       // With no sighting, close on the fixed station approach, never the unseen player.
       const pos = target?.foot;

@@ -4,7 +4,8 @@ import { G,V3,clamp,rr,angDiff,yawOf } from './core.js';
 import { J } from './humans.js';
 import { groundY,los,moveChar,rayBoxes,rayGround } from './physics.js';
 import { available,friendlyInLine,knownContact } from './contact.js';
-import { requestToken,releaseToken,aimTime,burstOf,enemyFire,glint,prepareLob } from './combat.js';
+import { requestToken,releaseToken,aimTime,burstOf,enemyFire,glint,prepareScreen } from './combat.js';
+import { pace } from './field-drill.js';
 import { approachMap } from './watch-route.js';
 import { coverMove,sectorCost,standoff } from './watch-section.js';
 
@@ -143,12 +144,15 @@ export function underFire(e,hit){
   if(!w||e.jugg||e.mel||e.downed||e.ride||!e.active||!h.alive||h.sit||h.hidden)return;
   if(!hit&&(G.t<w.recoverAt||e.state==='throw'))return;
   w.counter=null;w.probeAt=G.t+.8;
+  if(hit&&e.spot?.box&&!w.bound&&(e.state==='peek'||e.state==='aim'||e.state==='fire')){
+    w.avoid=e.spot;e.coverT=0;w.misses=3;
+  }
   // Repeated near misses can keep a man low briefly, not forever.
   if(!(G.t<w.pinnedUntil)){
     w.limit=G.t+1.6;w.recoverAt=G.t+2.5;
   }
   w.pinnedUntil=Math.min(w.limit,G.t+(hit?1.05:.72));
-  if(e.spot?.post&&e.state!=='advance'&&!h.stumble){
+  if(e.spot?.post&&e.state!=='advance'&&!h.stumble&&!h.vault){
     e.lob=null;tuck(e,.28);
   }
 }
@@ -186,7 +190,7 @@ function follow(e,dt,target){
   }
   const d=distance(point,p);
   if(d<.11){path.shift();h.vel.x=h.vel.z=0;return;}
-  const speed=Math.min(d/Math.max(.001,dt),w.back?2.85:4.3*e.w.spd);
+  const speed=Math.min(d/Math.max(.001,dt),(w.back?2.85:4.3*e.w.spd)*pace(h));
   h.vel.x=(point.x-p.x)*speed/d;h.vel.z=(point.z-p.z)*speed/d;
   h.crouchT=G.t<w.pinnedUntil?.56:.21;h.aimTarget=.38;
   if(w.back&&target){
@@ -219,7 +223,7 @@ export function workPost(e,dt,target,dist){
     w.avoid=c;choosePost(e);return;
   }
   const g=w.section,covering=g.gunner===w.id&&G.t<g.until;
-  if(e.seen&&target&&!w.back&&G.t>=(w.spaceAt??0)&&
+  if(!c.breach&&!c.screen&&e.seen&&target&&!w.back&&G.t>=(w.spaceAt??0)&&
      (e.state==='advance'||e.state==='cover')){
     const holding=c.box&&distance(h.pos,c)<1.2;
     const min=standoff(e)*(holding?.54:1);
@@ -245,6 +249,11 @@ export function workPost(e,dt,target,dist){
       h.vel.x=h.vel.z=0;moveChar(h,dt,false);
       h.crouchT=.84;h.aimTarget=.46;return;
     }
+    if((c.breach||c.screen)&&e.seen&&target&&dist<7.5&&distance(h.pos,c)>1){
+      // Halt at contact. A room search never overrides defensive spacing.
+      h.vel.x=h.vel.z=0;turn(h,target.point,dt);h.aimTarget=1;
+      e.state='peek';w.bound=true;e.t=.24;return;
+    }
     if(!(e.seen&&target&&!w.back&&dist<range[e.w.gk]&&G.t>=(w.nextBound??0)&&
          !(G.t<w.pinnedUntil)&&distance(h.pos,c)>5))return follow(e,dt,target);
     w.bound=true;e.state='peek';e.t=.27;w.travel=0;w.anchorWalk.copy(h.pos);
@@ -256,6 +265,7 @@ export function workPost(e,dt,target,dist){
   if(e.state==='cover'){
     tuck(e,e.t);
     if(covering)return;
+    if(c.breach){e.coverT=4;w.misses=0;}
     if(e.coverT<=0||w.misses>=3){
       // Once in a useful firing lane, stay put until it is compromised.
       const final=e.tier>=e.maxTier;
@@ -278,7 +288,7 @@ export function workPost(e,dt,target,dist){
       e.state='cover';e.decide(dist,h.j[J.Hc]);
       return tuck(e,e.t);
     }
-    if(!w.bound&&prepareLob(e,dist,.18))return;
+    if(!w.bound&&prepareScreen(e,dist))return;
     if(dist>=6&&!requestToken(e))return tuck(e,rr(.46,.88));
     w.misses=0;e.state='aim';e.t=aimTime(e);return;
   }

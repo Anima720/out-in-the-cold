@@ -85,7 +85,7 @@ async def main():
         if "melee" in PH:
             await ev("__begin(4)"); await ev("__sim(0.5)")
             r = await ev("""(()=>{ __P.pos.set(-3,0,30); __P.yaw=0; __P.god=false; __P.health=100; __sim(0.1);
-              const y=__G.groundFn?__G.groundFn(-3,28.6):0; const e=__mk(-3,28.6,{maxTier:0}); e.h.pos.y=y; e.state='cover'; e.coverT=99; e.t=0.5; __sim(0.05);
+              const y=__G.groundFn?__G.groundFn(-3,29.02):0; const e=__mk(-3,29.02,{maxTier:0}); e.h.pos.y=y; e.state='cover'; e.coverT=99; e.t=0.5; __sim(0.05);
               let mel=false, hit=false, minH=100; for(let i=0;i<90;i++){ __sim(1/60); if(e.mel) mel=true; minH=Math.min(minH,__P.health); }
               const r={startedMelee:mel, kind:e.h.meleeKind, health:Math.round(minH), enemyMeleeStats:__ai.stats.melee};
               __P.god=true; __P.health=100; e.h.die(new __THREE.Vector3(0,0,-1),2,3); return JSON.stringify(r) })()""")
@@ -111,7 +111,7 @@ async def main():
               try{for(const kind of ['enemy','mate','jugg'])for(const barrier of ['clear','wall','height'])for(const timing of (barrier==='clear'?['control']:['start','strike'])){
                 __testClear();wall.enabled=false;const e=__testRaider(-3,kind==='mate'?39.4:38,{jugg:kind==='jugg'});let a=e,target=__P;
                 if(kind==='mate'){a=__G.mates[0];const h=a.h;h.hidden=false;h.pos.set(-3,__G.groundFn(-3,38),38);h.vel.set(0,0,0);h.sit=null;h.grips=null;h.noWeapon=false;h.meleeT=-1;a.mel=null;a.meleeCD=0;a.home=h.pos.clone();a.p5='idle';a.arc=null;h.firstPose=true;h.update(0.1);target=e.h;__testPlayer(12,0,42);}
-                else __testPlayer(-3,e.h.pos.y,39.4);
+                else __testPlayer(-3,e.h.pos.y,38.99);
                 __P.god=false;const hp0=kind==='mate'?target.hp:target.health;
                 const block=()=>{if(barrier==='wall')wall.enabled=true;else if(barrier==='height'){target.pos.y=a.h.pos.y+2;if(target===__P){__P.eye.y=target.pos.y+1.62;__P.chest.y=target.pos.y+1.1;}}};
                 if(timing==='start')block();let started=false;

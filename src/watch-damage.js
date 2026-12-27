@@ -2,7 +2,7 @@
 // survives a restart. Its craters, splinters and missing cover do not.
 import { G, THREE as T, V3, clamp, mulberry32 } from './core.js';
 import { S, ground5 } from './station.js';
-import { cutSnow, snowCellCount, stampSnow } from './relief-earth.js';
+import { snowBlocks, snowCellCount, stampSnow } from './relief-earth.js';
 import { invalidateYard } from './relief-cover.js';
 import { rayBoxes } from './physics.js';
 import { M } from './mats.js';
@@ -65,9 +65,9 @@ function splinters(random){
   const mesh=new T.InstancedMesh(g,wood,MAX_PIECES);
   mesh.name='Watch splinters';mesh.count=0;mesh.frustumCulled=false;
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  G.scene.add(mesh);
   const bits=[],m=new T.Matrix4(),q=new T.Quaternion(),delta=V3(),scale=V3(),axis=V3();
   function spawn(stack,p,size){
+    if(!mesh.parent)G.scene.add(mesh);
     for(let i=0;i<MAX_PIECES/2;i++){
       const big=i<16,r=big?.53:.36,a=i%4*Math.PI*.5,off=(random()-.5)*r*1.66;
       const at=V3(stack.x+r*Math.cos(a)-off*Math.sin(a),.12+random()*(big?1.01:.71)+(big?0:1.14),
@@ -118,19 +118,19 @@ function splinters(random){
     mesh.count=count;mesh.visible=count>0;
     if(count)mesh.instanceMatrix.needsUpdate=true;
   }
-  return {spawn,tick,dispose(){mesh.removeFromParent();mesh.dispose();wood.dispose();g.dispose();bits.length=0;}};
+  return {mesh,spawn,tick,dispose(){mesh.removeFromParent();mesh.dispose();wood.dispose();g.dispose();bits.length=0;}};
 }
 
 export function battlefieldDamage(s){
   const random=mulberry32(4281),marks=[],broken=[],panes=[];
-  let debris,preview,disposed=false;
-  // Link the first crater shader with the rest of the station. Only
-  // borrow the terrain geometry for compilation. Never draw this mesh.
+  let debris,disposed=false;
   function traverse(visit){
     if(disposed||!S.ground)return;
-    preview??=new T.Mesh(S.ground.geometry,cutSnow(S.ground.material));
-    preview.receiveShadow=true;
-    visit(preview);
+    // 96 shell cells and at most 3 x 9 dug cells. Allocate once so a
+    // salvo never replaces all attributes during a live frame.
+    if(!s.earth)s.snowReserve??=snowBlocks(S.ground,MAX_CELLS+27);
+    visit((s.earth||s.snowReserve).mesh);
+    debris??=splinters(random);visit(debris.mesh);
   }
   function shatter(p,size){
     // Test the path through the window recess. The wall and a parked
@@ -169,7 +169,7 @@ export function battlefieldDamage(s){
     }
   }
   function impact(p,size){
-    if(disposed||s!==G.survival||!p||!Number.isFinite(p.x+p.y+p.z+size)||size<.38)return false;
+    if(disposed||(s!==G.survival&&s!==G.stationBattle)||!p||!Number.isFinite(p.x+p.y+p.z+size)||size<.38)return false;
     shatter(p,size);
     if(!S.ground?.geometry?.index||Math.abs(p.x)>120||Math.abs(p.z)>130)return false;
     const height=ground5(p.x,p.z),above=p.y-height;
@@ -207,13 +207,17 @@ export function battlefieldDamage(s){
   }
   function dispose(){
     if(disposed)return;
-    disposed=true;debris?.dispose();preview?.material.dispose();preview=null;
+    disposed=true;debris?.dispose();
+    if(s.snowReserve){
+      const {mesh}=s.snowReserve;
+      mesh.geometry.dispose();mesh.material.dispose();s.snowReserve=null;
+    }
     if(s.earth?.craters===marks)stampSnow(s,S.ground,[]);
     for(const p of panes){p.mesh.visible=true;p.box.enabled=true;}
     for(const {stack,index,removed} of broken.reverse()){
       stack.root.visible=true;
       if(index>=0&&!S.cover.includes(stack.spot))S.cover.splice(index,0,stack.spot);
-      if(s===G.survival&&G.boxes.length)for(const {box,i} of removed.reverse()){
+      if((s===G.survival||s===G.stationBattle)&&G.boxes.length)for(const {box,i} of removed.reverse()){
         box.enabled=true;G.boxes.splice(i,0,box);
       }
     }

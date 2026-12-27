@@ -98,7 +98,7 @@ export function rayGround(o, d, max) {
   if (G.groundFn) { // march over uneven terrain, then bisect
     // Narrow snow banks can fit between the distant 1.5 m terrain probes.
     // Retain the first exact hit unless a nearer hill interrupts the shot.
-    const dug=G.survival?.earth?.intersect(o,d,max);
+    const dug=(G.survival||G.stationBattle)?.earth?.intersect(o,d,max);
     if(dug)max=dug.t;
     let tPrev = 0;
     for (let t = 0.5; t <= max + 0.5; t += t < 20 ? 0.5 : 1.5) {
@@ -182,7 +182,7 @@ const _d = new THREE.Vector3();
 export function los(a, b, ignore=null) {
   _d.subVectors(b, a); const L = _d.length(); if (L < 1e-4) return true;
   _d.multiplyScalar(1 / L);
-  const earth=G.survival?.earth;
+  const earth=(G.survival||G.stationBattle)?.earth;
   if(earth&&Math.min(a.y,b.y)<earth.high&&earth.occluded(a,b))return false;
   return !rayBoxes(a, _d, L - 0.05, true, false, ignore);
 }

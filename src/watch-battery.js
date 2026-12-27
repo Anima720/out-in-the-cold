@@ -2,7 +2,8 @@
 // once the player confirms the chosen coordinates, even if the convoy moves.
 import { G, V3 } from './core.js';
 import { batteryFilm } from './watch-battery-film.js';
-import { play } from './audio.js';
+import { A,play } from './audio.js';
+import { concuss } from './field-screen.js';
 
 const tubes={
   field:{fire:.75,cut:3.72,delay:2.15, interval:.52, radius:8.2, damage:480,
@@ -28,13 +29,28 @@ export function fireMission(kind,target,ground){
 
 export function batteries(s,ground){
   const missions=[];
-  let film=null,staged=null,live=null;
+  // Both camera units belong to the exercise. Reuse them between orders
+  // so confirming a mark never builds a ship or links an ocean shader.
+  const films=new Map(),queue=Object.keys(tubes);
+  let film=null,live=null;
   function stage(kind){
-    staged?.dispose();staged=null;
-    if(kind)staged=batteryFilm(kind,tubes[kind]);
+    if(!kind||!tubes[kind])return;
+    if(!films.has(kind))films.set(kind,batteryFilm(kind,tubes[kind]));
+    return films.get(kind);
   }
-  function closeFilm(){film?.dispose();film=null;live=null;}
-  function clear(){missions.length=0;closeFilm();stage(null);}
+  function prepare(r){
+    if(!queue.length)return '';
+    const kind=queue.shift();
+    stage(kind)?.prime(r);
+    return kind==='naval'?'准备舰炮阵位':'准备野战炮阵地';
+  }
+  function closeFilm(){film?.hide();film=null;live=null;}
+  function clear(){missions.length=0;closeFilm();}
+  function dispose(){
+    clear();queue.length=0;
+    for(const unit of films.values())unit?.dispose();
+    films.clear();
+  }
   function call(kind,target){
     if(s.phase!=='combat'||missions.some(m=>m.kind===kind))return false;
     const order=fireMission(kind,target,ground);
@@ -43,7 +59,7 @@ export function batteries(s,ground){
     s.radio?.(kind);
     closeFilm();
     live=order;
-    film=staged??batteryFilm(kind,tubes[kind]);staged=null;
+    film=stage(kind);
     film?.start();
     order.origin=V3(kind==='naval'?131:-82,18,63);
     return true;
@@ -59,12 +75,16 @@ export function batteries(s,ground){
         const shell=shells[i],{pos,at}=shell,eta=at-m.t;
         if(!shell.launched&&m.t>=spec.fire+i*spec.interval){
           shell.launched=true;
-          play('explosion',{pos:m.origin,ref:68,vol:naval?1.22:.82,rate:naval?.51:.73,rev:.85});
+          play('explosion',{pos:m.origin,ref:68,vol:naval?1.22:.82,rate:naval?.51:.73,rev:.85,delay:m===live?0:undefined});
+        }
+        if(eta<=1.3&&!shell.air&&i===0){
+          shell.air=true;
+          play('flypast',{pos,ref:32,vol:naval?.69:.4,vary:0,rev:.24});
         }
         if(eta>.82)continue;
         if(!shell.warned){
           shell.warned=true;
-          play('rocket',{pos,vol:naval?.65:.31,rate:naval?.67:1.28,ref:24,rev:.41});
+          if(i!==0||!A.b.flypast)play('rocket',{pos,vol:naval?.65:.31,rate:naval?.67:1.28,ref:24,rev:.41});
         }
         if(eta<.46&&!shell.traced&&eta>0){
           shell.traced=true;
@@ -76,6 +96,7 @@ export function batteries(s,ground){
         G.fx.explosion(pos,naval?2.45:1.18);
         G.fx.smoke(pos,{size:naval?3:1.8,life:2.7,vy:4.8,grow:6.4,color:0xb0c5ce,alpha:.62,wind:.64});
         const dist=G.camera.position.distanceTo(pos);
+        concuss(pos,naval?1.6:.82);
         play('explosion',{pos,vol:naval?1.46:1.08,rate:naval?.66:.94,vary:.1,ref:naval?44:25,
           rev:.65,delay:Math.min(.35,dist/343)});
         if(!G.sortie&&dist<60)G.player.addShake((naval?.72:.33)*(1-dist/60));
@@ -85,5 +106,5 @@ export function batteries(s,ground){
     }
   }
   function render(renderer){if(film)film.render(renderer,live.t);}
-  return {call,stage,update,missions,clear,render,get filming(){return !!film;}};
+  return {call,stage,prepare,update,missions,clear,dispose,render,get filming(){return !!film;}};
 }

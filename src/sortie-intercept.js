@@ -33,7 +33,7 @@ function firstVehicle(active,from,to,sweep,onlyAir=false){
 
 // The reticle has to be on the vehicle. During an assisted run a small
 // tracking tolerance also accommodates lag in the pilot's pitch servo.
-// Compute constant-velocity lead once per sight sample. After release a
+// Use measured velocity and a short, damped acceleration estimate. After release a
 // turn or climb can still defeat the shot.
 export function vehicleSolution(s,mode,f,weapon,camera){
   f.vehicleAim=false;
@@ -57,7 +57,13 @@ export function vehicleSolution(s,mode,f,weapon,camera){
   const pos=target.target.h.pos;
   const speed=weapon.speed||range/weapon.delay;
   let time=eye.distanceTo(pos)/speed;
-  for(let i=0;i<2;i++)time=eye.distanceTo(f.sight.copy(pos).addScaledVector(vel,time))/speed;
+  for(let i=0;i<2;i++){
+    f.sight.copy(pos).addScaledVector(vel,time);
+    // The observer's gun camera has no pilot track. It measures
+    // velocity only, and a turning aircraft can still evade its shells.
+    if(mode===9&&target.air&&target.accel&&f.tracked?.vehicle===target)f.sight.addScaledVector(target.accel,.34*time*Math.min(time,1.4));
+    time=eye.distanceTo(f.sight)/speed;
+  }
   f.impactDelay=time;
   f.shotSpeed=speed;
   f.vehicleAim=true;

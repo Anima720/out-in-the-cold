@@ -1,6 +1,8 @@
 import { G, THREE, rr, clamp } from './core.js';
 import { Builder } from './geom.js';
 import { M } from './mats.js';
+import { screenAt,stunAt } from './field-screen.js';
+import { screenModel } from './screen-models.js';
 import { fragShell } from './frag-model.js';
 import { rayProjectile, groundY, inGorge, rayGround } from './physics.js';
 import { play } from './audio.js';
@@ -10,17 +12,12 @@ import { J } from './humans.js';
 // Frag grenades (RGD-5) for the player and enemies. Simulated in the train frame:
 // on the train they bounce off cars; on the ground they get carried away by the moving world.
 export const NADES = [];
-let GEO = null;
-function geo() {
-  // Same shell as the held model, without its two animated props.
-  return GEO ??= { list: [fragShell()] };
-}
-
-export function throwNade(pos, vel, owner) {
+export function throwNade(pos, vel, owner,utility) {
   const g = new THREE.Group();
-  for (const [ge, mat] of geo().list) { const m = new THREE.Mesh(ge, mat); m.castShadow = true; g.add(m); }
+  const m=new THREE.Mesh(...(utility?screenModel(utility):fragShell()));
+  m.castShadow=true;g.add(m);
   g.position.copy(pos); G.scene.add(g);
-  const n = { g, pos: g.position, vel: vel.clone(), fuse: owner === 'player' ? 3.0 : 2.8, owner, rest: false, onGround: false, warned: false, spin: new THREE.Vector3(rr(-12, 12), rr(-12, 12), rr(-12, 12)) };
+  const n = { g, utility, pos: g.position, vel: vel.clone(), fuse: owner === 'player' ? 3.0 : 2.8, owner, rest: false, onGround: false, warned: false, spin: new THREE.Vector3(rr(-12, 12), rr(-12, 12), rr(-12, 12)) };
   NADES.push(n);
   return n;
 }
@@ -43,6 +40,12 @@ export function updateNades(frameDt) {
       if (n.fuse <= 0) { n.held = false; if (G.player) G.player.damage(200, n.pos.clone(), true); }
     }
     if (n.fuse <= 0) {
+      if(n.utility){
+        const p=n.pos.clone();p.y+=.17;
+        if(n.utility==='smoke')screenAt(p,G.lvl===2?0:1);
+        else stunAt(p);
+        G.scene.remove(n.g);NADES.splice(i,1);continue;
+      }
       if(n.owner==='player')G.survival?.hostiles?.strike(n.pos,7.5,365,false);
       explodeAt(n.pos.clone().setY(n.pos.y + 0.15), 1.0, 7.5, n.owner === 'player' ? 95 : 85);
       G.scene.remove(n.g); NADES.splice(i, 1);
@@ -63,7 +66,7 @@ export function updateNades(frameDt) {
           n.vel.sub(_n);
           const vn = n.vel.dot(hit.normal);
           n.vel.addScaledVector(hit.normal, -vn * 1.38); // restitution ~0.38
-          n.vel.multiplyScalar(0.72);
+          n.vel.multiplyScalar(n.utility&&hit.normal.y>.72?.33:.72);
           if (Math.abs(vn) > 1.5) play('clink', { pos: n.pos, vol: Math.min(0.8, Math.abs(vn) / 8), ref: 4 });
           if (hit.normal.y > .7 && n.vel.length() < .6) {
             n.rest=true; n.vel.setScalar(0);
@@ -78,6 +81,7 @@ export function updateNades(frameDt) {
       if (n.pos.y < gy && gy - n.pos.y < 2) {
         n.pos.y = gy; n.onGround = true;
         if (n.vel.y < -1.5) play('soft', { pos: n.pos, vol: 0.4, ref: 4 });
+        if(n.utility)n.vel.multiplyScalar(.37);
         n.vel.y = Math.abs(n.vel.y) * 0.25;
         n.vel.x *= 0.6; n.vel.z += (G.v - n.vel.z) * 0.5;
       }

@@ -119,6 +119,20 @@ export function plantFeet(st, model, h, dt, drop, forward, ik) {
       place(f, st, h, terrain, blend, h.onGround ? G.v * dt : 0, dt);
       sink = Math.max(sink, t.distanceTo(P[f.T]) - f.thigh - f.shin + .003);
     } else f.locked = false;
+    if(h.vault){
+      const {axis,k}=h.vault;
+      t.addScaledVector(axis,(i?.19:-.29)*k);
+      t.y+=k*(i?.068:.131);
+      f.locked=false;
+    }else if(h.stepOver>G.t){
+      const u=1-(h.stepOver-G.t)/.53,arc=Math.sin(Math.PI*clamp((u-i*.37)/.63,0,1));
+      t.y+=.194*arc; t.addScaledVector(forward,arc*.12);f.locked=false;
+    }
+    if(h.limp&&Math.sign(h.limp)===(i?1:-1)){
+      const drag=Math.abs(h.limp);
+      t.addScaledVector(forward,-.067*drag);
+      t.y=Math.max(h.pos.y+.079,t.y-.026*drag);
+    }
     const trip=h.stumble;
     if(trip){
       // The sound leg reaches forward to arrest the fall. The trailing
@@ -130,7 +144,12 @@ export function plantFeet(st, model, h, dt, drop, forward, ik) {
       t.x+=trip.x*fore-trip.z*wide;
       t.z+=trip.z*fore+trip.x*wide;
       t.y+=arc*(lead?.117:.068)*trip.depth;
-      if(arc>.15)f.locked=false;
+      if(trip.palm){
+        const brace=Math.min(1,1.4*trip.palm);
+        t.addScaledVector(forward,lead?.055*brace:-.31*brace);
+        t.y+=((h.pos.y+(lead?.105:.14))-t.y)*brace;
+      }
+      if(arc>.15||trip.palm>.1)f.locked=false;
     }
   }
   // Ease the pelvis down when the downhill ankle otherwise cannot reach.

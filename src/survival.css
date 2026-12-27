@@ -111,7 +111,13 @@
 /* Field store and report. Only the product list scrolls on short windows. */
 .menu.watch-overlay {
   background:radial-gradient(ellipse at 50% 45%,#101b2580,#02070be0);
-  backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px);
+  /* This layer is also the first report frame. Keep the scene legible
+     through the vignette without a full-window GPU backdrop copy. */
+  background-color:rgba(3,11,18,.32);
+}
+.menu.watch-warm {
+  display:flex; opacity:.005; pointer-events:none; contain:strict;
+  will-change:opacity;
 }
 .watch-map-panel {
   width:min(94vw, max(390px, 76vh), 780px); max-height:97vh;
@@ -320,6 +326,18 @@
 }
 
 /* Separate radio strip survives the handoff between control stations. */
+.prompt:has(.rack-choice) {
+  background:transparent;bottom:29%;top:auto;width:max-content;transition:none;
+  font-size:clamp(13px,2vh,19px);left:50%;transform:translateX(-50%);
+}
+.rack-choice {
+  display:inline-flex;align-items:center;gap:.42em;background:#081720ed;
+  border-left:3px solid #ffca65;padding:.4em .84em .4em .62em;box-shadow:0 2px 12px #0007;
+  white-space:nowrap;color:#f3f8fa;
+}
+.rack-choice b {color:#ffda90}
+.rack-choice small {padding-left:.58em;border-left:1px solid #93afba77;color:#b7ced8}
+.prompt .rack-choice kbd {color:#f9fcff;border-color:#d5e6ee99}
 .watch-radio {
   position:absolute; z-index:6; left:50%; bottom:13.5vh; transform:translateX(-50%);
   pointer-events:none; display:flex; align-items:baseline; gap:.65em; text-shadow:0 1px 3px #000;
@@ -348,3 +366,61 @@
   padding:.42em .9em; text-shadow:0 1px 2px #000;
 }
 #ui:has(.menu.on) .watch-warning, #ui:has(.watch-warning) .watch-break { display:none; }
+
+.watch-dawn {
+  position:absolute; left:7.6vw; top:29%; z-index:5; color:#f6f5f0; text-shadow:0 2px 12px #03080ccb;
+  font:600 clamp(14px,2.05vh,27px)/1.3 "Microsoft YaHei",sans-serif; letter-spacing:.18em;
+  --arrival:0;
+}
+.watch-dawn > :not(small) { display:block; opacity:var(--arrival); translate:0 calc((1 - var(--arrival)) * 12px); }
+.watch-dawn > div { font-size:.82em; color:#ffdfa6; }
+.watch-dawn i { display:inline-block; vertical-align:middle; width:2em; height:1px; background:currentColor; margin:0 .6em; }
+.watch-dawn b { font-size:3.1em; line-height:1.65; letter-spacing:.1em; }
+.watch-dawn span { font-weight:450; letter-spacing:.12em; }
+.watch-dawn small { position:fixed; bottom:4.25vh; right:4.2vw; font-size:.8em; letter-spacing:.09em; color:#d5dadd; }
+.watch-dawn kbd { padding:.1em .45em; font:inherit; border:1px solid #8b919a; border-radius:3px; }
+#ui:has(.menu.on) .watch-dawn { display:none; }
+
+.watch-report { width:min(92vw,808px); }
+.watch-report p { color:#b6c9d6; margin-top:.85em; }
+.watch-report footer { margin-top:0; }
+.watch-log {
+  display:grid; grid-template-columns:repeat(6,1fr); flex:none; margin:.68em var(--pad) .52em;
+  border-block:1px solid var(--hair); padding:1em 0; gap:.35em;
+}
+.watch-log span,.watch-awards span { display:block; color:#a4bdce; font-size:.85em; }
+.watch-log b { display:block; font:600 1.29em Consolas,monospace; margin-top:.3em; }
+.watch-awards { margin:0 var(--pad); padding:0 0 1em; border-bottom:1px solid var(--hair); }
+.watch-awards h3 { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5em; margin:.5em 0 1em; }
+.watch-awards h3 small { color:#a4bdce; font-weight:400; font-size:.86em; letter-spacing:.045em; }
+.watch-awards>div { display:grid; grid-template-columns:repeat(4,1fr);gap:1.25em .86em; }
+.watch-awards>div>div { display:flex; align-items:center; gap:.64em; color:#9dafbe; }
+.watch-awards>div .won { color:#ffca77; }
+.watch-awards>div .held { color:#e2f5ff; }
+.watch-awards i {
+  display:block; width:1.54em; height:2em; flex:none; background:currentColor;
+  clip-path:polygon(0 0,100% 0,100% 44%,80% 56%,92% 84%,50% 100%,8% 84%,20% 56%,0 44%);
+  position:relative;
+}
+.watch-awards i::before { content:''; position:absolute; left:24%; top:0; width:23%; height:47%; border-inline:.14em solid #183448; }
+.watch-awards i::after { content:''; position:absolute; left:34%; top:60%; width:32%; height:24%; background:#152839; rotate:45deg; }
+.watch-awards .locked i { opacity:.23; }
+.watch-awards .locked span { color:#8298a9; }
+.watch-awards em { font:700 .73em system-ui; margin-left:.46em; background:#eab362; color:#172536; padding:.05em .24em; }
+.watch-awards span { margin-top:.28em; }
+.watch-dawn::before {
+  position:absolute; content:''; inset:-16vh -15vw; z-index:-1; opacity:var(--arrival);
+  background:radial-gradient(ellipse at 35% 50%,#16213298,transparent 65%);
+}
+@media(max-width:685px) {
+  .watch-awards>div { grid-template-columns:repeat(2,1fr); }
+  .watch-log { grid-template-columns:repeat(3,1fr); row-gap:.8em; }
+  .watch-awards span,.watch-log span { font-size:11px; }
+}
+@media(max-height:610px) {
+  .watch-report .watch-stats { padding-top:.65em; }
+  .watch-report .watch-log { padding:.55em 0; }
+  .watch-report .watch-awards>div { row-gap:.65em; }
+  .watch-report .watch-awards h3 { margin:.12em 0 .64em; }
+  .watch-report footer { margin-top:0; }
+}

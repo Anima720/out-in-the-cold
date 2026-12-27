@@ -357,7 +357,6 @@ G.onPlayerDeath = () => {
     fail('你阵亡了。', '提示：躲到掩体后面，等画面边缘的红色褪去再出来。'));
   musicMode('silence');
 };
-G.onNearBlast = (d) => { muffle(500, 0.05); play('ring', { vol: 0.35 * (1 - d / 6), noSlow: true, rev: 0 }); afterReal(1.6, () => { if (!D.slow) muffle(20000, 0.6); }); };
 
 // a line from the long history of war on every failure screen (all public-domain sources; Chinese renderings our own)
 const QUOTES = [

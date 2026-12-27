@@ -1,6 +1,10 @@
+import { battlefieldDamage } from './watch-damage.js';
+import { nearestSlot,canTake,rackChoice } from './rack-guide.js';
+import { loseLift,fallingPose } from './watch-spin.js';
+import { pressureUpload } from './watch-breach.js';
 import { rescueCard } from './signals.js';
 // Part 6 "最后阵地" (radar-station last stand); the finale (checkpoint 7) lives in finale.js.
-import { G, THREE, rr, ri, clamp, damp, lerp, pick, yawOf, angDiff, reseed } from './core.js';
+import { G, THREE, rr, ri, clamp, damp, smooth, lerp, pick, yawOf, angDiff, reseed } from './core.js';
 import { input, hit, key } from './input.js';
 import { Human, J, clearHumans } from './humans.js';
 import { syncBody, rayBody, landingLift } from './mobile-collision.js';
@@ -42,10 +46,10 @@ class StationHind extends Hind {
     this.group.position.copy(this.pos); syncBody(this,true);
     this.state = 'in5'; this.orbitA = -2.2; this.atkT = 6;
   }
-  hurt(dmg) { if (this.crashing || !(D.p5 && D.p5.truckHit)) return false; return super.hurt(dmg); } // story: it survives until its gun run
+  hurt(...args) { if (this.crashing || !(D.p5 && D.p5.truckHit)) return false; return super.hurt(...args); } // story: it survives until its gun run
   crash() {
     if (this.crashing) return;
-    this.crashing = true; this.spin = 0; this.vel.multiplyScalar(0.5);
+    this.crashing = true; loseLift(this,ground5);
     play('explosion', { pos: this.pos, vol: 1.8, ref: 60, roll: 0.5, rev: 0.6, prio: true });
     G.fx.explosion(this.pos.clone(), 2.2, {});
     if (G.p5HindDown) G.p5HindDown();
@@ -98,16 +102,13 @@ class StationHind extends Hind {
   }
   crashUpdate(dt) {
     this.t += dt;
-    this.spin = Math.min(4.5, this.spin + dt * 2.5);
-    this.yaw += this.spin * dt;
-    this.vel.y -= 9 * dt; this.vel.x *= 1 - dt * 0.3; this.vel.z *= 1 - dt * 0.3;
-    this.pos.addScaledVector(this.vel, dt);
-    this.roll = damp(this.roll, 0.6, 1.5, dt); this.pitch = damp(this.pitch, 0.25, 1.5, dt);
+    const rotorDt=fallingPose(this,dt);
     this.group.position.copy(this.pos);
     this.group.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
     this.group.updateMatrixWorld(true);
     syncBody(this);
-    this.group.userData.rotor.rotation.y += dt * 18;
+    this.group.userData.rotor.rotation.y += rotorDt * 25;
+    this.group.userData.tail.rotation.x += rotorDt * 64;
     this.snd.setPos(this.pos);
     this.smokeT -= dt;
     if (this.smokeT <= 0) {
@@ -117,7 +118,7 @@ class StationHind extends Hind {
       G.fx.add.spawn(_e.x, _e.y, _e.z, rr(-1, 1), rr(0, 2), rr(-1, 1), { life: 0.35, size: 1.4, c: [1, 0.5, 0.15], alpha: 1, wind: 1 });
     }
     const lift=landingLift(this,ground5);
-    if (lift>=0) {
+    if (lift>=0||this.falling.age>=this.falling.path.seconds) {
       this.pos.y+=lift; this.vel.set(0,0,0);
       this.group.position.copy(this.pos); syncBody(this,true);
       this.group.userData.rotor.visible=false;
@@ -125,7 +126,7 @@ class StationHind extends Hind {
       G.hind=null;
       Q.wreck={pos:this.pos.clone(),t:0,body:this};
       explodeAt(this.pos.clone(), 3.2, 14, 90);
-      for (let i = 0; i < 3; i++) setTimeout(() => Q.wreck?.body===this && G.fx.explosion(this.pos.clone().add(_o.set(rr(-4, 4), rr(0, 3), rr(-4, 4))), 1.6, {}), 250 + i * 300);
+      Q.wreck.burst=.34;
       play('crash_big', { pos: this.pos, vol: 1.8, ref: 50, roll: 0.5, rev: 0.6 });
     }
   }
@@ -236,6 +237,10 @@ function toPost(m, instant) {
 
 // ---------- level control ----------
 export function clear5() {
+  if(G.stationBattle){
+    G.stationBattle.battlefield.dispose();
+    G.stationBattle=null;
+  }
   HUD.clearScene();
   // Some reservations belong to a previous route grid, or to an open
   // approach point rather than the shared campaign cover table.
@@ -285,7 +290,7 @@ export function prepareSurvivalStation() {
   Q.lastRpg=-99; Q.lockT=Q.hold=0;
   resetPlayer(new THREE.Vector3(-.38,.15,-3.38),-.06);
   WP.clay=2;
-  A.genLoop=loop('train',{pos:S.genPos.clone().setY(1),vol:.2,ref:4,rate:.55});
+  A.genLoop=loop('genset',{pos:S.genPos.clone().setY(1),vol:.21,ref:4});
   return ()=>{ Q.lastRpg=lastRpg; };
 }
 export function updateSurvivalMines(dt) {
@@ -320,6 +325,10 @@ G.startPart5 = (k, cont) => {
   if (G.lvl !== 5) enterLevel5();
   clear5();
   stationColliders();
+  // Story and exercise share deformation and breakable objects, never
+  // mission state, spending, checkpoint progress or the exercise clock.
+  const battle=G.stationBattle={phase:'station'};
+  battle.battlefield=battlefieldDamage(battle);
   D.ck = k; D.t = 0; D.rt = 0; D.phase = 'p5';
   G.state = 'play'; G.paused = false;
   const P5 = (D.p5 = { ph: '', up: 0, wave: 0, spawnT: 0, kills: 0 });
@@ -349,7 +358,7 @@ G.startPart5 = (k, cont) => {
     killTruck(t, true);
     P5.ph = 'finale'; P5.up = 99; P5.hindDown = true; P5.truckDead = true; P5.heloIn = true;
     D.ck = 7; G.saveCk?.(7);
-    A.genLoop = loop('train', { pos: S.genPos.clone().setY(1), vol: 0.22, ref: 4, rate: 0.55 });
+    A.genLoop = loop('genset',{pos:S.genPos.clone().setY(1),vol:.21,ref:4});
     startWake(P5, g);
   } else {
     setPower(true); S.dish.off = 0;
@@ -371,7 +380,7 @@ G.startPart5 = (k, cont) => {
       new StationHind(); G.hind.pos.set(-60, 35, -80); G.hind.group.position.copy(G.hind.pos); syncBody(G.hind,true);
       enterIgla(true);
     }
-    A.genLoop = loop('train', { pos: S.genPos.clone().setY(1), vol: 0.22, ref: 4, rate: 0.55 });
+    A.genLoop = loop('genset',{pos:S.genPos.clone().setY(1),vol:.21,ref:4});
   }
   if (k !== 7) HUD.show(true);
 };
@@ -572,13 +581,25 @@ function updateClaymores(dt) {
 G.updatePart5 = (dt, rdt) => {
   const P5 = D.p5; if (!P5) return;
   updateStation(dt);
+  G.stationBattle?.battlefield.update(dt);
+  const approach=P5.up>=13&&P5.up<21.5?20:P5.up>=44&&P5.up<51.5?50:0;
+  if(approach&&P5.ph==='defend'){
+    const trail=P5.up-approach;
+    S.column?.update(1+trail/6,.85*smooth((trail+6)*.58)*(1-smooth(trail*.68)),approach===20?-1:1);
+  }else S.column?.update(0,0);
   updateMissiles(dt);
   updateClaymores(dt);
   updateAssault(dt, P5);
   updateHelos(dt);
   if(P5.heloIn)P5.heloActive=helosBusy();
+  if(Q.wreck?.t>5.6){Q.wreck.body.remove();Q.wreck=null;}
   if (Q.wreck) {
     Q.wreck.t += dt;
+    G.fx.embers?.feed(_o.copy(Q.wreck.pos).setY(Q.wreck.pos.y+1.36),1.88);
+    if(Q.wreck.t>=Q.wreck.burst&&Q.wreck.burst<1.36){
+      Q.wreck.burst+=.41;
+      G.fx.explosion(Q.wreck.pos.clone().add(_o.set(rr(-3,3),rr(0,2),rr(-3,3))),1.16,{snow:false});
+    }
     if (Math.random() < 0.5) G.fx.smoke(Q.wreck.pos, { size: 2, grow: 5, life: 5, color: 0x1a1918, alpha: 0.55, vy: 2.5, wind: 1 });
     if (Math.random() < 0.6) G.fx.add.spawn(Q.wreck.pos.x + rr(-1.5, 1.5), Q.wreck.pos.y + rr(0, 1), Q.wreck.pos.z + rr(-1.5, 1.5), 0, rr(1, 3), 0, { life: 0.4, size: 1.2, c: [1, 0.5, 0.15], alpha: 1 });
   }
@@ -603,9 +624,10 @@ G.updatePart5 = (dt, rdt) => {
       prompt = '按住 <kbd>F</kbd> 启动发电机';
       if (holdF(1.4)) {
         P5.ph = 'power';
-        play('clack', { pos: S.genPos, vol: 1.2, ref: 4 });
-        A.genLoop = loop('train', { pos: S.genPos.clone().setY(1), vol: 0.22, ref: 4, rate: 0.55 });
-        after(0.8, () => setPower(true));
+        const motor=S.genPos.clone().setY(1);
+        play('ignition',{pos:motor,vol:.62,ref:4,rev:.16,rate:1.07,prio:true});
+        after(.8,()=>{play('breaker',{pos:S.panelPos,vol:.56,ref:5});setPower(true);});
+        after(2.34,()=>{A.genLoop=loop('genset',{pos:motor,vol:.21,ref:4});});
         HUD.objective(null); HUD.setMarker(null);
         say('P5_TRUCK_01', 2.5); say('P5_SAND_03', 0.2); say('P5_GRIN_02', 0.3);
         after(3.0, () => spawnWave(1));
@@ -613,6 +635,7 @@ G.updatePart5 = (dt, rdt) => {
       }
     } else Q.hold = 0;
   } else if (P5.ph === 'defend' || P5.ph === 'dish' || P5.ph === 'hind' || P5.ph === 'igla') {
+    pressureUpload(P5,dt);
     // upload progress
     if (!P5.stall) {
       const cap = P5.hindDown ? 99 : P5.juggDone || P5.ph !== 'defend' ? 95 : 70;
@@ -639,7 +662,7 @@ G.updatePart5 = (dt, rdt) => {
         prompt = '按住 <kbd>F</kbd> 校正天线';
         if (holdF(2.0)) {
           P5.ph = 'defend'; P5.stall = false; P5.dishDone = true; P5.rate = 0.55; S.dish.off = 0;
-          play('ui', { vol: 0.6, rev: 0 });
+          play('panel',{pos:S.panelPos,vol:.78,ref:4});
           say('P5_SAND_09', 0.1); say('P5_GRIN_06', 0.4);
           HUD.objective('守住雷达站，直到情报上传完毕'); HUD.setMarker(null);
           D.ck = 5; if (G.saveCk) G.saveCk(5); HUD.locCard(['检查点', '天线已校正']);
@@ -675,14 +698,14 @@ G.updatePart5 = (dt, rdt) => {
       if (WP.throwT < 0 && !WP.hasIgla && near(S.iglaPos, 1.8)) {
         prompt = '按 <kbd>F</kbd> 拿起针式导弹';
         if (hit('KeyF')) {
-          giveIgla(); play('magin', { vol: 0.6, rev: 0 });
+          giveIgla(); play('stock',{vol:.63,rev:.13});
           HUD.objective('击落雌鹿直升机'); HUD.setMarker(null);
           P5.iglaTip = D.t;
           musicMode('p5final');
         }
       }
       if (WP.hasIgla && WP.st.igla.ammo + WP.st.igla.reserve <= 0 && near(S.iglaPos, 1.8)) {
-        prompt = '按 <kbd>F</kbd> 补充导弹'; if (hit('KeyF')) { WP.st.igla.reserve = 2; play('magin', { vol: 0.6, rev: 0 }); }
+        prompt = '按 <kbd>F</kbd> 补充导弹'; if (hit('KeyF')) { WP.st.igla.reserve = 2; play('ammo',{vol:.72,rate:1.22,rev:.13}); }
       }
       if (P5.iglaTip && D.t - P5.iglaTip < 7) prompt = prompt || '按住 <kbd>右键</kbd> 对准直升机锁定，方框变红后按 <kbd>左键</kbd> 发射';
     }
@@ -691,13 +714,11 @@ G.updatePart5 = (dt, rdt) => {
     // Igla lock-on
     iglaLock(dt);
     if (WP.throwT < 0 && hit('Digit4')) placeClaymore();
-    { let rb = null, rd = 0.75; for (const r of S.rack) { const d = Math.hypot(P.pos.x - r.pos.x, P.pos.z - r.pos.z); if (d < rd && Math.abs(P.pos.y - r.pos.y) < 1.2 && WP.prim !== r.id && WP.launch !== r.id) { rd = d; rb = r; } }
-      if (WP.throwT < 0 && rb && !prompt) { prompt = `按 <kbd>F</kbd> 拿取 ${WDEF[rb.id].name}`; if (hit('KeyF')) { giveWeapon(rb.id); play('magin', { vol: 0.6, rev: 0 }); } } }
-    if (!prompt && near(S.ammoPos, 1.1)) { prompt = '按 <kbd>F</kbd> 补充弹药与手雷'; if (hit('KeyF')) { for (const k of Object.keys(WP.st)) if (WDEF[k] && (k === WP.prim || k === 'pistol' || k === WP.launch)) WP.st[k].reserve = Math.max(WP.st[k].reserve, WDEF[k].reserve); WP.nades = Math.max(WP.nades, 4); WP.clay = Math.max(WP.clay || 0, 3); play('magin', { vol: 0.6, rev: 0 }); HUD.toast('弹药、手雷、阔剑已补满'); } }
+    if (!prompt && near(S.ammoPos, 1.1)) { prompt = '按 <kbd>F</kbd> 补充弹药与手雷'; if (hit('KeyF')) { for (const k of Object.keys(WP.st)) if (WDEF[k] && (k === WP.prim || k === 'pistol' || k === WP.launch)) WP.st[k].reserve = Math.max(WP.st[k].reserve, WDEF[k].reserve); WP.nades = Math.max(WP.nades, 4); WP.clay = Math.max(WP.clay || 0, 3); play('ammo',{vol:.72,rate:1.22,rev:.13}); HUD.toast('弹药、手雷、阔剑已补满'); } }
     if (!P.mounted && WP.throwT < 0 && P.pos.distanceTo(GUN_PIVOT) < 2.4) prompt = prompt || '按 <kbd>F</kbd> 使用 DShK 重机枪';
     if (!P5.clayTip && WP.clay > 0 && P5.ph === 'defend') { P5.clayTip = D.t; }
     if (P5.clayTip && D.t - P5.clayTip < 6) prompt = prompt || '按 <kbd>4</kbd> 在脚下布设阔剑地雷（敌人靠近自动引爆）';
-    if (near(S.iglaPos, 1.8) && P5.ph !== 'igla' && (WP.clay || 0) < 3) { prompt = prompt || '按 <kbd>F</kbd> 拿取阔剑地雷'; if (hit('KeyF')) { WP.clay = 3; play('magin', { vol: 0.5, rev: 0 }); } }
+    if (near(S.iglaPos, 1.8) && P5.ph !== 'igla' && (WP.clay || 0) < 3) { prompt = prompt || '按 <kbd>F</kbd> 拿取阔剑地雷'; if (hit('KeyF')) { WP.clay = 3; play('clasp',{vol:.52,rev:.1}); } }
     // the upload climbs to 99% and stalls -> finale (RPG at the player)
     if (P5.hindDown && !P5.l90 && P5.up >= 95 && P5.up < 98) { P5.l90 = true; say('P5_GRIN_12'); }
     if (P5.hindDown && P5.up >= 99 && !P5.fin) {
@@ -706,6 +727,17 @@ G.updatePart5 = (dt, rdt) => {
       HUD.setHold(null); HUD.setPrompt(null); HUD.setLock(null); Q.hold = 0;
       startFinale(P5, { IN_BLDG, clearBattle });
       return;
+    }
+  }
+  // The rack works as soon as the player enters the building. Story actions
+  // and the Igla keep priority, even before the generator comes online.
+  if(!P.mounted&&WP.throwT<0&&!holdK&&!prompt?.includes('>F<')&&!P5.fin){
+    const rb=nearestSlot(S.rack,P.pos);
+    if(rb&&canTake(rb.id,WP)){
+      prompt=rackChoice(WDEF[rb.id].name,false);
+      if(hit('KeyF')){
+        giveWeapon(rb.id);play('stock',{vol:.69,rev:.12});HUD.toast('已拿取 '+WDEF[rb.id].name);
+      }
     }
   }
   // death of the player handled by director's onPlayerDeath (fail screen)

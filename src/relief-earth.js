@@ -278,13 +278,24 @@ export function cutSnow(base){
   };
   return mat;
 }
-function earthwork(terrain,pits){
+// Prepare the actual dynamic blocks with the scene. Keep them detached
+// until the first impact so this never affects rays, movement or terrain.
+export function snowBlocks(terrain,count=0){
+  const mesh=new THREE.Mesh(new THREE.BufferGeometry(),cutSnow(terrain.material));
+  mesh.name='Watch foxholes';mesh.receiveShadow=true;
+  const pool={mesh,capacity:0};
+  if(count)reserve(pool,count);
+  mesh.geometry.setDrawRange(0,0);
+  return pool;
+}
+function earthwork(owner,terrain,pits){
   const {width,widthSegments:cols}=terrain.geometry.parameters;
   const scale=SUB*cols/width,mid=width/2,cells=new Map();
-  const mat=cutSnow(terrain.material);
-  const mesh=new THREE.Mesh(new THREE.BufferGeometry(),mat);
-  mesh.name='Watch foxholes';mesh.receiveShadow=true;terrain.add(mesh);
-  return {terrain,cells,mesh,pits,scale,mid,cols,craters:[],capacity:0,
+  const {mesh,capacity}=owner.snowReserve??snowBlocks(terrain);
+  owner.snowReserve=null;
+  const mat=mesh.material;
+  terrain.add(mesh);
+  return {terrain,cells,mesh,pits,scale,mid,cols,craters:[],capacity,
     height(x,z){return this.surface(x,z)??0;},
     surface(x,z){
       const gx=(x+mid)*scale,gz=(z+mid)*scale,i=Math.floor(gx),j=Math.floor(gz);
@@ -341,7 +352,7 @@ export function excavate(s,terrain,wall,dir){
     holes.splice(old,1);
   }
   holes.push(pit);
-  s.earth??=earthwork(terrain,holes);
+  s.earth??=earthwork(s,terrain,holes);
   repave(s.earth);
   return pit;
 }
@@ -350,7 +361,7 @@ export function excavate(s,terrain,wall,dir){
 // gun pit and never consume or release one of its three construction slots.
 export function stampSnow(s,terrain,craters){
   if(!s.earth&&!craters.length)return;
-  const earth=s.earth??=earthwork(terrain,s.dug??=[]);
+  const earth=s.earth??=earthwork(s,terrain,s.dug??=[]);
   if(!craters.length&&!earth.pits.length){earth.dispose();s.earth=null;return;}
   earth.craters=craters;
   repave(earth);

@@ -3,6 +3,7 @@
 // so it follows the snow even when a player digs a fighting position.
 import { THREE as T, mulberry32 } from './core.js';
 import { beam, block, cable, sign } from './industry.js';
+import { lampGrid } from './relay-lamps.js';
 import { mat4 } from './geom.js';
 
 const steel=0x465458, dark=0x212b30, yellow=0xc18335;
@@ -68,10 +69,11 @@ export function firingLine(b,mats,x0,x1){
 }
 
 function lightVolume(root,power,heads){
-  const pos=[],angle=[],fade=[],indices=[],dots=[];
+  const pos=[],angle=[],fade=[],indices=[],dots=[],bank=[],order=[];
   const ax=new T.Vector3(),ay=new T.Vector3(),up=new T.Vector3(0,1,0);
   const sides=20;
   for(const [p,target,axis,r] of heads){
+    const slot=order.length;order.push(slot);
     dots.push(...p.toArray());
     const base=pos.length/3,len=p.distanceTo(target);
     ax.crossVectors(axis,up).normalize();ay.crossVectors(axis,ax).normalize();
@@ -82,26 +84,27 @@ function lightVolume(root,power,heads){
       // End below the surface. Actual snow depth terminates the beam.
       for(const v of [0,1.24]){
         const w=p.clone().addScaledVector(axis,len*v).addScaledVector(outward,.16+r*v*.81);
-        pos.push(...w.toArray());angle.push(...normal.toArray());fade.push(v);
+        pos.push(...w.toArray());angle.push(...normal.toArray());fade.push(v);bank.push(slot);
       }
       const k=base+j*2;
       if(j<sides)indices.push(k,k+1,k+2,k+1,k+3,k+2);
     }
   }
   const geometry=new T.BufferGeometry();
-  for(const [key,data,width] of [['position',pos,3],['normal',angle,3],['distanceAlong',fade,1]])
+  for(const [key,data,width] of [['position',pos,3],['normal',angle,3],['distanceAlong',fade,1],['slot',bank,1]])
     geometry.setAttribute(key,new T.Float32BufferAttribute(data,width));
   geometry.setIndex(indices);
   const optics={transparent:true,forceSinglePass:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false};
   // Aim through the covered samples. Interpolating at the centre of an edge
   // pixel on a nearly edge-on triangle can extrapolate far past the lamp.
-  const air=new T.Mesh(geometry,new T.ShaderMaterial({...optics,side:T.DoubleSide,uniforms:{power},
-    vertexShader:`attribute float distanceAlong;
+  const air=new T.Mesh(geometry,new T.ShaderMaterial({...optics,side:T.DoubleSide,uniforms:{power,pools:power.pools},
+    vertexShader:`attribute float distanceAlong,slot;
+      uniform vec4 pools[8];
       centroid varying vec3 vNormal,vRay;centroid varying float dist;
       void main(){
         vec4 p=modelViewMatrix*vec4(position,1.);
         vRay=-p.xyz;vNormal=normalMatrix*normal;
-        dist=distanceAlong;gl_Position=projectionMatrix*p;
+        dist=distanceAlong;gl_Position=pools[int(slot)].w>.5?projectionMatrix*p:vec4(2.,2.,2.,1.);
       }`,
     fragmentShader:`uniform float power;
       centroid varying vec3 vNormal,vRay;centroid varying float dist;
@@ -116,13 +119,14 @@ function lightVolume(root,power,heads){
   air.name='Relay • suspended snow';air.renderOrder=3;root.add(air);
   const lights=new T.BufferGeometry();
   lights.setAttribute('position',new T.Float32BufferAttribute(dots,3));
-  const lens=new T.Points(lights,new T.ShaderMaterial({...optics,uniforms:{power,res:{value:720}},
-    vertexShader:`uniform float res; varying float am;
+  lights.setAttribute('slot',new T.Float32BufferAttribute(order,1));
+  const lens=new T.Points(lights,new T.ShaderMaterial({...optics,uniforms:{power,pools:power.pools,res:{value:720}},
+    vertexShader:`uniform float res; varying float am; attribute float slot; uniform vec4 pools[8];
       void main(){
         vec4 p=modelViewMatrix*vec4(position,1.);
         gl_Position=projectionMatrix*p;
         gl_PointSize=clamp(1.88*res*projectionMatrix[1][1]/max(1.,-p.z),2.,94.);
-        am=smoothstep(1.,3.,-p.z)*(1.-smoothstep(28.,145.,-p.z));
+        am=pools[int(slot)].w*smoothstep(1.,3.,-p.z)*(1.-smoothstep(28.,145.,-p.z));
       }`,
     fragmentShader:`uniform float power;varying float am;
       void main(){
@@ -152,7 +156,7 @@ function checkpoint(b,s,brush,power){
     block(b,x,h-.45,z,.22,.36,.195,'paint',steel);
     metal(0,0,0,.68,.435,.24,'steel',dark);
     metal(0,0,.128,.597,.339,.037,'steel',0x909087);
-    metal(0,0,.158,.542,.298,.043,'light',0);
+    const face=new T.Matrix4().compose(at.clone().addScaledVector(axis,.158),rot,new T.Vector3(1,1,1));
     metal(0,.227,.116,.707,.042,.47,'steel',steel);
     for(let i=-2;i<=2;i++)metal(i*.119,0,.189,.014,.335,.018,'dark',dark);
     for(const side of [-1,1]){
@@ -161,12 +165,13 @@ function checkpoint(b,s,brush,power){
       beam(b,p.toArray(),[x,h-.53,z],.069,.046,'steel',steel);
     }
     const p=at.clone().addScaledVector(axis,.225);
-    heads.push([p,to,axis,r]);
+    heads.push([p,to,axis,r,at,face]);
     const yaw=Math.atan2(tx-x,tz-z);
     brush.paint(1,tx,tz,r*1.26,r*1.81,1,.98,yaw,true);
     brush.paint(1,x*.34+tx*.66,z*.34+tz*.66,r*.8,r*1.37,1,.49,yaw,true);
     brush.paint(0,x,z,.135,.14,.55,.64,0,true);
   }
+  s.lampGrid=lampGrid(s.root,power,heads);
   lightVolume(s.root,power,heads);
   for(const side of [-1,1]){
     const x=5.196*side,far=side<0?-15:18;

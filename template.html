@@ -60,6 +60,12 @@ html,body { margin:0; height:100%; background:var(--ink); overflow:hidden; color
 .nadeind i { display:block; width:22px; height:26px; margin:0 auto; border-radius:45%; background:rgba(20,20,20,.75); border:2px solid #fff; box-shadow:0 0 6px #000; }
 .nadeind span { display:block; color:#fff; font-size:16px; margin-top:-2px; text-shadow:0 0 4px #000; }
 .nadeind.close i { border-color:#ff4a30; animation:blink .25s infinite; }
+.nadeind.stun i { border-radius:3px; width:14px; height:23px; border-color:#ffefb7;
+  background:repeating-linear-gradient(to bottom,#fff9d5 0 2px,#494133 2px 6px);box-shadow:0 0 8px #fff4a1; }
+#ui .stun-alert { position:absolute; left:50%; top:60.8%; translate:-50% 0;
+  font-weight:700; font-size:clamp(12px,1.79vh,23px); color:#ffedb3; text-shadow:0 1px 4px #111;
+  padding:.28em .6em; border-left:2px solid #ffedb3; background:#0c131bc7; }
+#ui:not(.hud-on) .stun-alert,#ui.letterbox .stun-alert,.stun-alert[hidden] { display:none; }
 .heat { display:none; width:180px; height:5px; background:rgba(255,255,255,.18); margin:8px 0 0 auto; }
 .heat i { display:block; height:100%; background:var(--signal); width:0; }
 .heat.hot i { background:var(--alarm); animation:blink .3s infinite; }
@@ -222,6 +228,7 @@ html,body { margin:0; height:100%; background:var(--ink); overflow:hidden; color
 .threat.on { opacity:1; }
 .threat i { position:absolute; left:-5px; top:-5px; width:8px; height:8px; border:1.5px solid #ff5a46; background:none; transform:rotate(45deg); box-shadow:0 0 2px #000; }
 .threat span { position:absolute; left:12px; top:-7px; font-size:clamp(10px, 1.5vh, 13px); font-weight:700; letter-spacing:.02em; color:#ff6755; text-shadow:var(--sh); white-space:nowrap; }
+.threat.off span { top:-10px; padding:2px 5px; border-radius:2px; color:#ff9886; background:rgba(22,10,9,.74); }
 .threat.right span { left:-12px; transform:translateX(-100%); }
 .threat b { display:none; position:absolute; left:-5px; top:-24px; width:0; height:0; border:5px solid transparent; border-bottom:8px solid #ff5a46; transform-origin:5px 24px; filter:drop-shadow(0 0 2px #000); }
 .threat.off b { display:block; }

@@ -48,7 +48,7 @@ const ctx=new Proxy({createImageData:blank,getImageData:(x,y,w,h)=>blank(w,h),
 globalThis.document={createElement(tag){assert.equal(tag,'canvas');return {getContext:()=>ctx};}};
 TX.camoRU=TX.camoUS=TX.wood=TX.bark={map:null,normalMap:null,orm:null};
 G.scene=new THREE.Scene(); G.camera=new THREE.PerspectiveCamera();
-G.fx=new Proxy({add:{spawn:noop},alpha:{spawn:noop}},{get:(o,k)=>o[k]??noop});
+G.fx=new Proxy({embers:{feed:noop},add:{spawn:noop},alpha:{spawn:noop}},{get:(o,k)=>o[k]??noop});
 G.state='play'; G.groundFn=ground5; G.lvl=5;
 G.bark=G.p2BtrDown=G.p5HeloDown=G.p5HindDown=G.onNearBlast=noop;
 D.cur={id:'body-test'}; D.p5={truckHit:true}; G.hud=null;
@@ -216,6 +216,10 @@ try {
     advance(7,()=>updateVehicles(dt)); return projectile;
   };
   b.hurt(500); assert.equal(b.impacts,0);
+  b.hurt(30,null,'body',0,{point:v(0,2.72,-.9).applyMatrix4(b.group.matrixWorld),bullet:true});
+  assert.ok(!b.faults?.turret&&b.hp===3000);
+  b.hurt(60,null,'body',0,{point:v(1.31,.25,1).applyMatrix4(b.group.matrixWorld),bullet:true,zone:'wheel',heavy:true});
+  assert.ok(b.rig.flats.has(5)&&b.faults.drive<1&&b.hp===3000&&b.impacts===0);
   const rocket=shoot(); assert.ok(b.hp===1500 && b.impacts===1 && !b.dead && driver.alive);
   b.hurt(1500,null,null,null,{projectile:rocket});
   assert.equal(b.impacts,1);
@@ -241,13 +245,18 @@ try {
     e.hurt(1200,d,'body',0,{}); assert.equal(e.hp,hp);
     e.hurt(4201,d,'body',0,{heavy:true});
   }
-  advance(125,()=>updateHelos(dt));
+  advance(105,()=>updateHelos(dt));
+  for(const h of [west,east])assert.ok(h.falling&&h.wreckT==null&&h.group.userData.rotor.visible);
+  advance(118,()=>updateHelos(dt));
   for(const e of [west,east]){
     assert.ok(e.dead && e.wreckT>0 && !e.group.userData.rotor.visible);
     assert.ok(e.collider.min.y<ground5(e.pos.x,e.pos.z)+1.4);
     assert.ok(!los(e.pos.clone().add(v(-8,0,0)),e.pos.clone().add(v(8,0,0))));
   }
-  assert.ok(!helosBusy()); clear(); assert.equal(west.collider,null);
+  assert.ok(!helosBusy());
+  advance(177,()=>updateHelos(dt));
+  assert.ok(west.removed&&east.removed&&!west.collider&&!east.collider);
+  clear(); assert.equal(west.collider,null);
   console.log('PASS paired Mi-8 arrival, hover clearance, heavy-only damage and visible solid wrecks');
   const hind=new StationHind();
   hind.pos.set(0,19,-45); hind.group.position.copy(hind.pos); syncBody(hind);
@@ -258,7 +267,10 @@ try {
   assert.equal(Q.missiles.length,0); assert.ok(!hind.crashing); wall.enabled=false;
   launch(); advance(21,()=>updateMissiles(dt));
   assert.ok(hind.crashing);
-  advance(124,()=>updateVehicles(dt));
+  advance(119,()=>updateVehicles(dt));
+  assert.ok(G.hind===hind&&Math.abs(hind.yaw-hind.falling.heading)>Math.PI);
+  advance(110,()=>updateVehicles(dt));
+  assert.ok(hind.pos.distanceTo(v(0,0,0))>54);
   assert.ok(!G.hind && Q.wreck?.body===hind && hind.group.parent===G.scene && !hind.group.userData.rotor.visible);
   assert.equal(raycast(hind.pos.clone().add(v(-9,0,0)),v(1,0,0),18).mobile,hind);
   Q.wreck.body.remove(); Q.wreck=null;

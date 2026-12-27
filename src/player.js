@@ -41,7 +41,7 @@ export function resetPlayer(pos, yaw = 0) {
 P.recoil = (p, y) => { P.pitch += p * 0.45; P.recoilP += p * 0.55; P.yaw += y; };
 P.addShake = (s) => { P.shake = Math.min(1.5, P.shake + s); };
 P.damage = (amt, from, force) => {
-  if (!P.alive || P.god || G.state !== 'play' || (P.shield && !force)) return;
+  if (!P.alive || P.god || G.survival?.phase==='victory' || G.state !== 'play' || (P.shield && !force)) return;
   amt *= G.diff?.dmg ?? 1;
   if (P.health < 35) amt *= G.diff?.grace ?? 0.55; // COD-style grace when nearly dead
   if(G.coldRoad?.riding)amt*=.72;
@@ -61,7 +61,7 @@ export function mount() {
   P.mounted = true; WP.hidden = true; WP.reloadT = -1; T.dshk.gloves.visible = true;
   // face the current gun direction
   P.yaw = T.dshk.yaw.rotation.y; P.pitch = T.dshk.pitch.rotation.x;
-  play('magin', { vol: 0.6 });
+  play('ratchet', { vol: .47, rate: 1.13 });
   if (G.onMount) G.onMount();
 }
 export function dismount() {
@@ -88,7 +88,7 @@ function canReturn(){
 }
 const toFrag=new THREE.Vector3();
 function returnDistance(n,eye){
-  if(n.owner!=='enemy'||n.held||n.fuse<.35)return Infinity;
+  if(n.utility||n.owner!=='enemy'||n.held||n.fuse<.35)return Infinity;
   const dx=n.pos.x-P.pos.x,dz=n.pos.z-P.pos.z,dy=n.pos.y-P.pos.y,d=Math.hypot(dx,dz);
   if(d>2.2||dy< -1.2||dy>1.7)return Infinity;
   if(d>.7){const f=fwdYaw(P.yaw,_f);if(dx*f.x+dz*f.z<.2*d)return Infinity;}
@@ -225,7 +225,7 @@ let spaceT = 0;
 const _sd = new THREE.Vector3(), _so = new THREE.Vector3();
 function updateSpace(dt, cam) {
   if ((spaceT -= dt) > 0) return; spaceT = 0.3;
-  if (G.lvl === 1 || G.north?.zone==='pump') { AU.space = 'tunnel'; return; }
+  if (G.lvl === 1 || (G.lvl===3&&P.pos.y< -2) || G.north?.zone==='pump') { AU.space = 'tunnel'; return; }
   _so.copy(cam.position);
   const roof = rayBoxes(_so, _sd.set(0, 1, 0), 9, true);
   let walls = 0; if (roof) for (let k = 0; k < 4; k++) { _sd.set(Math.cos(k * 1.5708 + 0.4), 0, Math.sin(k * 1.5708 + 0.4)); if (rayBoxes(_so, _sd, 12, true)) walls++; }

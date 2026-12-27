@@ -5,6 +5,9 @@ import { G, THREE, rr, ri, clamp, yawOf, angDiff, fwdYaw, rightYaw, pick } from 
 import { J, MS } from './humans.js';
 import { raycast, rayBoxes, rayShields, los, supportAt, moveChar } from './physics.js';
 import { play, impactSnd } from './audio.js';
+import { clearScreens,screened,updateScreens } from './field-screen.js';
+import { coverPartner } from './fireteam.js';
+import { issueMagazine,discharge,aimCondition } from './field-drill.js';
 import { NADES, lobAt, throwNade } from './grenade.js';
 import { clearContact, friendlyInLine, knownContact, operatorAway } from './contact.js';
 import { say, LINES, D } from './director.js';
@@ -23,6 +26,7 @@ G.resetCombat = () => {
   for (const v of G.sleds) { clearContact(v); v.hasTok = false; }
   if (G.hind) clearContact(G.hind);
   AI.anchor.set(0, 0, 0); AI.stillT = AI.cT = AI.n = 0; AI.lastFireT = AI.callT = -99; AI.flankT = 6; AI.suppT = AI.rushT = 0; AI.quietT = 99; AI.callIds = {}; AI.seen = {};
+  clearScreens();
   TOK.n = 0; TOK.last = -9; G.lastEnemyNade = -99;
 };
 // ---------- attack tokens: limits how many enemies shoot at the player at once
@@ -63,6 +67,7 @@ function buckshot(muzzle,dir,dist,o){
 
 // enemy shot at the player: hit chance model + visible tracer / near-miss. o: dmg, acc, pBase, snd, rate, vol, tracer, width, flash, pellets
 export function shootAtPlayer(muzzle, o = {}) {
+  if(o.shooter?.feed?.remaining&&!o.shooter.downed)return null;
   muzzle = _smz.copy(muzzle);
   const P = G.player;
   // A cached sighting can never authorize a live shot. Check from the real muzzle first.
@@ -72,7 +77,7 @@ export function shootAtPlayer(muzzle, o = {}) {
   if(defender){
     if(!defender.alive||defender.removed||defender.hidden)return null;
     const point=_st.copy(defender.j[J.Ne]);point.y-=.12;
-    if(!los(muzzle,point)||friendlyInLine(o.shooter,muzzle,point))return null;
+    if(screened(muzzle,point)||!los(muzzle,point)||friendlyInLine(o.shooter,muzzle,point))return null;
     const spread=clamp((o.pellets?.64:o.pBase?.26:.395)/Math.max(1,muzzle.distanceTo(point)),.008,.062);
     shootAt(o.shooter,muzzle,point,{...o,defendersOnly:true,skip:o.shooter.faction,spread});
     AI.lastFireT=G.t;
@@ -82,11 +87,13 @@ export function shootAtPlayer(muzzle, o = {}) {
   const visHead = los(muzzle, P.eye, o.ignore), visChest = los(muzzle, P.chest, o.ignore);
   if (!visHead && !visChest) return null;
   if (friendlyInLine(o.shooter, muzzle, visChest ? P.chest : P.eye)) return null;
+  if(screened(muzzle,P.chest)||G.t<o.shooter?.dazedUntil||!discharge(o.shooter))return null;
+  if(!G.survival)coverPartner(o.shooter);
   const dist = muzzle.distanceTo(P.eye);
   let p = (o.pBase ?? clamp(0.4 - dist * 0.01, 0.06, 0.34)) * (o.acc || 1) * (G.diff?.acc ?? 1);
   if (P.moving) p *= 0.75; if (P.crouched) p *= 0.75; if (P.sprinting) p *= 0.6;
   if (!visChest) p *= 0.5;
-  p = Math.min(p, 0.8);
+  p = Math.min(p*aimCondition(o.shooter), 0.8);
   let hitP = Math.random() < p;
   if (hitP) _st.copy(visChest ? P.chest : P.eye).add(_se.set(rr(-0.15, 0.15), rr(-0.2, 0.2), rr(-0.15, 0.15)));
   else _st.copy(visHead ? P.eye : P.chest).add(_se.set(rr(-1, 1), rr(-0.8, 1.0), rr(-1, 1)).normalize().multiplyScalar(rr(0.5, 1.6)));
@@ -109,7 +116,11 @@ export function shootAtPlayer(muzzle, o = {}) {
     const toEye = _se.subVectors(P.eye, muzzle); const along = toEye.dot(_sd);
     if (along > 0 && along < muzzle.distanceTo(end) + 1) {
       const closest = toEye.addScaledVector(_sd, -along).length();
-      if (closest < 1.8) { play(Math.random() < 0.5 ? 'whiz' : 'crack', { pos: P.eye.clone().addScaledVector(_sd, 0.5), vol: 0.5, ref: 2, rev: 0 }); }
+      if(closest<1.8){
+        // The report follows the round. Place the crack at the actual side of passage.
+        const pass=P.eye.clone().sub(toEye),time=Math.min(.14,along/710);
+        play(closest<.72?'crack':'whiz',{pos:pass,vol:.64-.22*closest,delay:time,ref:2,rev:.11});
+      }
     }
   }
   if(o.pellets>1)buckshot(muzzle,_sd,dist,o);
@@ -125,8 +136,9 @@ export function shootAtPlayer(muzzle, o = {}) {
 export function shootAt(shooter, muzzle, target, o = {}) {
   muzzle = _smz.copy(muzzle);
   if (shooter && shooter.faction !== 'us' && friendlyInLine(shooter, muzzle, target)) return false;
+  if(screened(muzzle,target)||!discharge(shooter))return false;
   _sd.subVectors(target, muzzle).normalize();
-  const sp = o.spread ?? 0.03;
+  const sp = (o.spread ?? 0.03)/aimCondition(shooter);
   _sd.x += rr(-sp, sp); _sd.y += rr(-sp, sp); _sd.z += rr(-sp, sp); _sd.normalize();
   const h = raycast(muzzle, _sd, 300, shooter, { factionSkip: o.skip, noCorpse: true });
   const end = h ? h.point.clone() : muzzle.clone().addScaledVector(_sd, 300);
@@ -139,7 +151,7 @@ export function shootAt(shooter, muzzle, target, o = {}) {
   if (h) {
     if (h.ent && h.ent.hurt && o.dmg && (!o.defendersOnly||h.ent.defender)) {
       if (h.ent.faction === 'us' || !(o.hitChance !== undefined && Math.random() > o.hitChance)) {
-        const hp0 = h.ent.hp; killed = h.ent.hurt(o.dmg, _sd, h.part, h.joint, { force: 5, bullet: true });
+        const hp0 = h.ent.hp; killed = h.ent.hurt(o.dmg, _sd, h.part, h.joint, { force: 5, bullet: true, point:h.point });
         if (o.by && AI.dbg) AI.dbg.push([Math.round(hp0), Math.round(h.ent.hp), h.part, h.ent.alive, !!h.ent.downed, !!h.ent.invuln, !!h.ent.sit, h.ent.faction]);
       }
       if(!h.ent.inTransport)G.fx.impact(h.point, h.normal, !h.mobile&&h.ent.faction ? 'flesh' : 'metal');
@@ -166,8 +178,8 @@ function mateKill(m) {
 export const WPN = {
   ak: { gk: 'rifle', rate: 0.11, burst: [3, 5], dmg: 7, aim: [0.35, 0.6], pause: 1, hold: 1, pref: 0, spd: 1, far: 99, snd: 'ak_far', sr: 1, vol: 0.8, tr: 0.45 },
   ak12: { gk: 'rifle', rate: 0.092, burst: [3, 4], dmg: 7, aim: [0.3, 0.5], pause: 1, hold: 1, pref: 0.1, spd: 1, far: 99, snd: 'ak_far', sr: 1.1, vol: 0.8, tr: 0.45 },
-  smg: { gk: 'smg', rate: 0.068, burst: [6, 10], dmg: 4.5, aim: [0.22, 0.38], pause: 0.8, hold: 0.7, pref: 0.55, spd: 1.08, far: 18, snd: WDEF.pistol?.far ?? 'pistol', sr: 1.3, vol: 0.55, tr: 0.35 },
-  saiga: { gk: 'shotgun', rate: 0.4, burst: [2, 3], dmg: 20, aim: [0.18, 0.3], pause: 0.8, hold: 0.5, pref: 1.1, spd: 1.08, far: 9, snd: WDEF.pistol?.far ?? 'pistol', sr: 0.55, vol: 0.95, tr: 0.25, pellets: 5 },
+  smg: { gk: 'smg', rate: 0.068, burst: [6, 10], dmg: 4.5, aim: [0.22, 0.38], pause: 0.8, hold: 0.7, pref: 0.55, spd: 1.08, far: 18, snd: 'smg_far', sr: 1.3, vol: 0.55, tr: 0.35 },
+  saiga: { gk: 'shotgun', rate: 0.4, burst: [2, 3], dmg: 20, aim: [0.18, 0.3], pause: 0.8, hold: 0.5, pref: 1.1, spd: 1.08, far: 9, snd: 'saiga_far', sr: 0.55, vol: 0.95, tr: 0.25, pellets: 5 },
   svd: { gk: 'dmr', rate: 1.3, burst: [1, 2], dmg: 17, aim: [0.9, 1.4], pause: 1.3, hold: 1.8, pref: -0.6, spd: 0.95, far: 99, snd: 'ak_far', sr: 0.68, vol: 1.0, tr: 1 },
   pkm: { gk: 'pkm', rate: 0.085, burst: [8, 14], dmg: 6, aim: [0.5, 0.8], pause: 1.2, hold: 1.5, pref: -0.2, spd: 0.82, far: 99, snd: 'ak_far', sr: 0.84, vol: 0.95, tr: 0.6, heavy: true },
   rpg: { gk: 'rpg', rate: 1, burst: [0, 0], dmg: 0, aim: [0.5, 0.8], pause: 1, hold: 1.2, pref: -0.3, spd: 1, far: 99, snd: 'ak_far', sr: 1, vol: 0.8, tr: 0 },
@@ -197,11 +209,12 @@ export function setLoadout(e, key) {
   e.wk = key; e.w = w;
   // drop = this gun, if the player's arsenal knows it (W adds every key; until then fall back to the AK)
   const drop = WDEF[key] ? key : key === 'ak12' || key === 'smg' ? 'ak' : key;
+  issueMagazine(h,WDEF[key]);
   h.gunKind = w.gk; h.dropWeapon = drop; h.dropAtt = G.rollAtt?.(drop) ?? null;
   if (w.heavy) h.hp = Math.max(h.hp, 130);
   AI.stats.loadouts[key] = (AI.stats.loadouts[key] || 0) + 1;
 }
-export function aimTime(e) { const a = e.w ? e.w.aim : WPN.ak.aim; return rr(a[0], a[1]); }
+export function aimTime(e) { const a = e.w ? e.w.aim : WPN.ak.aim; return rr(a[0], a[1])*(e.guardUntil>G.t?.82:1)/Math.sqrt(aimCondition(e.h)); }
 export function burstOf(e) { const b = e.w ? e.w.burst : WPN.ak.burst; return ri(b[0], b[1]); }
 function accAt(w, d) {
   switch (w.gk) {
@@ -216,7 +229,7 @@ function dmgAt(w, d) { if (w.gk === 'shotgun') return d < 5 ? w.dmg : d < 10 ? w
 export function enemyFire(e, mz, dist, o = {}) {
   const w = e.w || WPN.ak;
   if (w.gk === 'dmr') return shootAtPlayer(mz, { shooter: e.h, dmg: w.dmg + rr(-1, 2), pBase: clamp(0.5 - dist * 0.003, 0.3, 0.5) * (o.acc ?? 1), snd: WDEF[e.wk]?.far ?? w.snd, rate: w.sr, vol: w.vol, tracer: 1, width: 0.034, flash: 1.3 });
-  if (w === WPN.pkm) e.firedMG = true;
+  if (w.gk==='pkm') e.firedMG = true;
   return shootAtPlayer(mz, { shooter: e.h, dmg: dmgAt(w, dist), acc: accAt(w, dist) * (o.acc ?? 1), snd: WDEF[e.wk]?.far ?? w.snd, rate: w.sr, vol: w.vol, tracer: w.tr, pellets: w.pellets, flash: w.gk === 'shotgun' ? 1.5 : w.gk === 'smg' ? 0.8 : 1 });
 }
 // Story squadmates retain their protection. A station guard is vulnerable
@@ -242,6 +255,7 @@ export function glint(e, dist) {
 
 // ---------- squad awareness
 export function updateCombat(dt) {
+  updateScreens(dt);
   const P = G.player; if (!P) return;
   AI.flankT -= dt; AI.suppT -= dt; AI.rushT -= dt;
   if ((AI.cT -= dt) <= 0) {
@@ -259,7 +273,7 @@ export function updateCombat(dt) {
     AI.stillT = latest?.still ?? 0;
   }
   AI.quietT = AI.n ? 0 : AI.quietT + dt;
-  for (const n of NADES) if (n.owner === 'enemy' && !n._called && n.pos.distanceTo(P.pos) < 6 && n.fuse < 2.4) { n._called = true; const m = nearestMate(P.pos, 30); if (m) callout(m, 'MC_NADE', true); }
+  for (const n of NADES) if (n.owner === 'enemy' && !n.utility && !n._called && n.pos.distanceTo(P.pos) < 6 && n.fuse < 2.4) { n._called = true; const m = nearestMate(P.pos, 30); if (m) callout(m, 'MC_NADE', true); }
 }
 // the player has stayed put under fire for a while: time to flank him
 export function pinned(e) {
@@ -297,6 +311,25 @@ export function nadeOk(e, dist) {
     dist >= 9 && dist <= 28 && G.t - c.at <= 5.5 && safeLob(e, c.foot);
 }
 
+// A section can cover a crossing with smoke, then try a short stun toss
+// on a later contact. Flight, bounce and fuse use the standard grenade.
+export function prepareScreen(e,dist){
+  const c=knownContact(e);
+  if(e.rpg||e.jugg||e.kind==='gunner'||e.utility||e.h.stumble||!e.seen||
+     !c||c.shared||c.still<1.3||G.t-(G.lastEnemyNade??-99)<7||
+     G.t<(G.screenAt||0)||dist<6.3||dist>29||e.h.feed?.remaining)return false;
+  if(G.survival&&(G.survival.wave<3||G.survival.waveTime<6))return false;
+  if(!G.survival&&G.levelUpdate==null)return false;
+  const smoke=dist>14;
+  if(!smoke&&(G.t<(G.stunAt||0)||G.survival?.wave<6))return false;
+  const target=c.foot.clone().lerp(e.h.pos,smoke?.53:.17);
+  if(!smoke&&G.enemies.some(m=>m.h.alive&&m.h.pos.distanceToSquared(target)<13))return false;
+  target.y+=.14;
+  e.lob={target,at:c.at,utility:smoke?'smoke':'stun'};
+  e.state='throw';e.t=.56;releaseToken(e);
+  G.screenAt=G.t+4;
+  return true;
+}
 export function prepareLob(e, dist, chance) {
   if (!nadeOk(e, dist) || Math.random() >= chance) return false;
   const c = knownContact(e), a = rr(0, Math.PI * 2), r = rr(1.25, 2.5);
@@ -310,9 +343,9 @@ export function prepareLob(e, dist, chance) {
 export function releaseLob(e) {
   const plan = e.lob, c = knownContact(e);
   e.lob = null; e.state = 'cover'; e.t = rr(1.5, 2.5);
-  if (!plan || !c || c.shared || c.at !== plan.at || !safeLob(e, plan.target)) return false;
+  if (!plan || !c || c.shared || (plan.utility?G.t-plan.at>1.55||!e.seen:c.at !== plan.at || !safeLob(e, plan.target))) return false;
   const from = _o.copy(e.h.j[J.HR]); from.y += 0.35;
-  const time = clamp(from.distanceTo(plan.target) / 13, 0.9, e.kind ? 1.6 : 1.7);
+  const time = plan.utility?clamp(from.distanceTo(plan.target)/15,.5,1.02):clamp(from.distanceTo(plan.target) / 13, 0.9, e.kind ? 1.6 : 1.7);
   const vel = lobAt(from, plan.target, time);
   // Sample the same ballistic arc as grenade.js, including low mine ceilings.
   _e.copy(from);
@@ -323,7 +356,12 @@ export function releaseLob(e) {
     if (rayBoxes(_e, _d.normalize(), length, true) || friendlyInLine(e.h, _e, _t)) return false;
     _e.copy(_t);
   }
-  throwNade(from, vel, 'enemy'); G.lastEnemyNade = G.t; AI.stats.nades++;
+  const n=throwNade(from, vel, 'enemy',plan.utility); G.lastEnemyNade = G.t; AI.stats.nades++;
+  if(plan.utility){
+    n.utility=e.utility=plan.utility;G.screenAt=G.t+16;
+    if(n.utility==='stun')G.stunAt=G.t+32;
+    n.fuse=time+(n.utility==='stun'?.76:.25);
+  }
   return true;
 }
 
@@ -343,7 +381,7 @@ const DOWN_P = 0.22;
 // called by Human.hurt on a lethal hit (h.onLethal). true = he goes down instead of dying
 export function tryDown(e, dir, part, o) {
   const h = e.h;
-  if (!e.canDown || e.downed || e.jugg || e.rpg || e.kind === 'gunner' || (e.ride && e.ride.st !== 'done') || h.sit || h.grips || G.state !== 'play') return false;
+  if (!e.canDown || h.vault || e.downed || e.jugg || e.rpg || e.kind === 'gunner' || (e.ride && e.ride.st !== 'done') || h.sit || h.grips || G.state !== 'play') return false;
   if (!o || !(o.bullet || o.point) || o.melee || part === 'head' || h.hp < -70) return false;
   let n = 0; for (const x of G.enemies) if (x.downed && x.h.alive) n++;
   if (n >= 2 || Math.random() > (AI.forceDown ?? DOWN_P)) return false;
@@ -351,12 +389,24 @@ export function tryDown(e, dir, part, o) {
   const y0 = dir ? yawOf(_d.set(-dir.x, 0, -dir.z)) : h.yaw;
   const cands = G.lvl === 2 ? [Math.cos(y0) > 0 ? 0 : Math.PI] : [y0, y0 + 0.6, y0 - 0.6, y0 + 1.5, y0 - 1.5];
   let ok = null;
-  for (const y of cands) { if (lieRoom(h, y, 0.85, 1.05)) { ok = y; break; } }
+  h.wallBack=0;
+  // If the backward fall would intersect cover, slide into a seated
+  // last stand. Reject panes, narrow rails and moving vehicles.
+  if(G.lvl!==2){
+    const back=fwdYaw(y0,_q).negate();
+    _o.copy(h.pos);_o.y+=.68;
+    const wall=rayBoxes(_o,back,.82,false);
+    if(wall?.box&&wall.box.tag!=='fence'&&wall.box.max.y-h.pos.y>.86&&
+       wall.t>.265&&lieRoom(h,y0,.18,1.04)){
+      ok=y0;h.wallBack=Math.acos(clamp((wall.t-.19)/.71,.10,.73));
+    }
+  }
+  if(ok==null)for (const y of cands) { if (lieRoom(h, y, 0.85, 1.05)) { ok = y; break; } }
   if (ok === null) return false;
   h.downYaw = ok;
   clearContact(e); e.downed = true; e.state = 'downed'; releaseToken(e); e.freeSpot?.(); e.mel = null;
   e.bleedT = rr(10, 15); e.dfT = rr(1.0, 1.6); e.dlT = 0; e.dtg = null; e.pooled = false;
-  e.crawlLeft = rr(0.5, 1.3); e.dph = 'aim'; e.dphT = rr(0.6, 1.2);
+  e.crawlLeft = h.wallBack?0:rr(0.5, 1.3); e.dph = 'aim'; e.dphT = rr(0.6, 1.2);
   h.downed = true; AI.stats.downs++;
   const m = nearestMate(h.pos, 35); if (m) callout(m, 'MC_FINISH');
   return true;
@@ -433,7 +483,7 @@ function meleeFace(h, tp, dt, chestY) {
   }
   return Math.hypot(tp.x - h.pos.x, tp.z - h.pos.z);
 }
-export function enemyMelee(e, dt) {
+export function enemyMelee(e, dt, reach) {
   const h = e.h, P = G.player;
   const away=e.watch && operatorAway();
   if(away && e.mel?.tgt===P){e.mel=null;h.meleeT=-1;}
@@ -461,7 +511,7 @@ export function enemyMelee(e, dt) {
     return true;
   }
   if ((e.meleeCD = (e.meleeCD || 0) - dt) > 0 || h.sit || h.grips) return false;
-  let tgt = null, bd = e.jugg ? 2.3 : 1.9;
+  let tgt = null, bd = reach??(e.jugg ? 2.3 : 1.9);
   if (!away && P.alive && G.state === 'play' && !P.mounted) { const d = Math.hypot(P.pos.x - h.pos.x, P.pos.z - h.pos.z); if (d < bd && Math.abs(P.pos.y - h.pos.y) < 1.0) { bd = d; tgt = P; } }
   for (const m of G.mates) { const mh = m.h; if (!mh.alive || mh.hidden || mh.sit || m.arc) continue; const d = Math.hypot(mh.pos.x - h.pos.x, mh.pos.z - h.pos.z); if (d < Math.min(bd - 0.25, 1.55) && Math.abs(mh.pos.y - h.pos.y) < 1.0) { bd = d; tgt = m; } }
   if (!tgt) return false;

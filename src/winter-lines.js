@@ -71,4 +71,10 @@ export const WINTER_CUES=[
   ["W_FIELD","WATCH","Field guns ready. Rounds on the way.","野战炮就绪，炮弹已出膛。",true],
   ["W_NAVAL","WATCH","Battleship firing. Take cover!","战列舰开火，注意隐蔽！",true],
   ["W_WIN","WATCH","All clear. Exercise complete. Good work. Police the battlefield.","全区肃清，演练结束。干得漂亮，打扫战场。",true],
+  ["W_RIDGE","WATCH","Headlights on the ridge. They're lining up for another push.","山脊上全是车灯。他们在集结，准备再攻一次。",true],
+  ["W_BREACH","WATCH","They're inside the station! Retake the ground floor!","敌人进站了！夺回一层！",true],
+  ["W_DARK","WATCH","We've lost power. Watch the doors!","断电了，盯紧各处入口！",true],
+  ["W_DASH","WATCH","More infantry! They're crossing the yard!","还有步兵！他们正穿过前院！",true],
+  ["W_TAKEN","WATCH","Ground floor secure. Hold it there.","一层已夺回。守住了。",true],
+  ["W_SUN","WATCH","First light, Falcon. We held the line.","天亮了，雪隼。我们守住了。",true],
 ];

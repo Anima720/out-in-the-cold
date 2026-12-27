@@ -1,6 +1,7 @@
 // A paused, north-up snapshot from the current station. Nothing is sent
 // to the battery until a second, explicit confirmation by the player.
 import { G, clamp } from './core.js';
+import { RACK,drawRackPin } from './rack-guide.js';
 import { HUD } from './hud.js';
 import { fireMission } from './watch-battery.js';
 
@@ -39,6 +40,8 @@ export function fireMap(s,item,exit){
     c.fillText('↑ 北',26,47);c.fillText('10 m',width-111,height-32);
     c.fillRect(width-103,height-22,50,3);
     c.textAlign='center';c.fillText('雷达站',east(0),north(0)+9);c.textAlign='left';
+    drawRackPin(c,east(RACK.x),north(RACK.z),1.49,east(0),north(0),
+      s.claimed?.size===4?'已领完':'枪架',s.claimed?.size===4);
     function mark(p,type,color){
       c.save();c.translate(east(p.x),north(p.z));c.fillStyle=color;c.strokeStyle='#07151c';c.lineWidth=3;
       c.beginPath();

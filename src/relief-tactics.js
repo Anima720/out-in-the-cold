@@ -102,6 +102,7 @@ function mapYard(s){
 
 // Only enemies from this defense call this hook. Use a current visible
 // defender, with a preference for close or recently firing opponents.
+import { screened } from './field-screen.js';
 export function findDefender(e,eye,range,playerSeen){
   if(!G.survival||e.rpg)return null;
   let best=null,score=playerSeen&&!G.sortie?eye.distanceTo(playerSeen)*.9:range;
@@ -111,7 +112,7 @@ export function findDefender(e,eye,range,playerSeen){
     const p=h.j[J.Ne],d=eye.distanceTo(p);
     if(d>range)continue;
     const priority=d-(m===e.watch.focus?3:0)-(h.recoil>.1?4:0);
-    if(priority>=score||!los(eye,p))continue;
+    if(priority>=score||screened(eye,p)||!los(eye,p))continue;
     best=m;score=priority;
   }
   e.watch.focus=best;
@@ -329,7 +330,7 @@ function shieldTeam(m){
     const range=ray.length();
     if(range<.35||range>(auto?42:32))return;
     ray.divideScalar(range);
-    const blocked=!los(muzzle,target)||G.mates.some(({h:ally})=>ally!==h&&ally.alive&&!ally.hidden&&
+    const blocked=screened(muzzle,target)||!los(muzzle,target)||G.mates.some(({h:ally})=>ally!==h&&ally.alive&&!ally.hidden&&
       !ally.firstPose&&(ally.rayTest(muzzle,ray,range)||ally.shield?.covers(target,muzzle)));
     if(blocked){
       m.fireT=.12;

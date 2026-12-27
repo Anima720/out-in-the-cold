@@ -10,7 +10,6 @@ import { syncBody, insideBody } from './mobile-collision.js';
 import { handover } from './assault.js';
 import { play } from './audio.js';
 import { deployEnemy } from './survival-field.js';
-import { resolveEnemy } from './survival-rules.js';
 
 const H=Math.PI/2,ordinary=new Set(['ak','ak12','smg','saiga']);
 const seats={
@@ -25,7 +24,11 @@ const riding=()=>{};
 function placeBoots(d,m,rear,truck){
   const side=rear?.76:truck?2.19:1.87;
   const back=rear?4.91:d.ls.z+.28;
-  for(const out of [0,.47,.91])for(const slide of [0,.48,-.41,.9,-.84]){
+  // A stopped transport can have one exit pinned against a wall. Give the
+  // first door a chance, then check the other side and both rear corners.
+  const outs=d.t>1.55?[0,.47,.91,1.37,1.93]:[0,.47,.91];
+  const shifts=d.t>1.55?[0,.48,-.41,.9,-.84,1.41,-1.41,2.06,-2.06]:[0,.48,-.41,.9,-.84];
+  for(const out of outs)for(const slide of shifts){
     d.to.set(d.sx*(side+(rear?slide:out)),0,back+(rear?out:slide)).applyMatrix4(m);
     const {x,z}=d.to,y=ground5(x,z);
     if(insideBody(x,z,.34,y+.21,y+1.67))continue;
@@ -140,7 +143,10 @@ export function carryTeam(s,v,unit){
         h.pos.copy(d.from);h.firstPose=true;d.st='step';
       }
       if(d.st==='step'){
-        if(!placeBoots(d,m,rear,truck))continue;
+        if(!placeBoots(d,m,rear,truck)){
+          if(d.t>1.55){d.sx=-d.sx;d.t=.9;}
+          continue;
+        }
         d.st='landing';d.t=0;h.crouchT=.42;
       }
       const duration=truck?.59:.47,u=clamp(d.t/duration,0,1);
@@ -170,7 +176,6 @@ export function carryTeam(s,v,unit){
   function dispose(){
     for(const r of crew){
       if(!r.ride)continue;
-      if(r.h.alive)resolveEnemy(s,r.watch.id,'retreat');
       if(!r.h.removed)r.h.remove();
       const i=G.enemies.indexOf(r);
       if(i>=0)G.enemies.splice(i,1);

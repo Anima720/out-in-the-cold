@@ -320,8 +320,14 @@ export function runWheels(rig,travel,steer) {
   for(let j=0;j<axles.length;j++)for(const side of sides) {
     const a=j<steerAxles?steer*(j===0?1:.65):0;
     rotation.setFromEuler(euler.set(-side*travel/r,a+(side<0?Math.PI:0),0,'YXZ'));
-    const y=r+(rig.suspension?.[n]||0);
-    wheels.setMatrixAt(n++,transform.makeRotationFromQuaternion(rotation).setPosition(side*tread,y,axles[j]));
+    const flat=rig.flats?.has(n);
+    const y=r+(rig.suspension?.[n]||0)-(flat?r*.28:0);
+    transform.makeRotationFromQuaternion(rotation);
+    if(flat){
+      // Flatten vertically in chassis space; the tread keeps rotating.
+      for(const k of [1,5,9])transform.elements[k]*=.72;
+    }
+    wheels.setMatrixAt(n++,transform.setPosition(side*tread,y,axles[j]));
   }
   wheels.instanceMatrix.needsUpdate=true;
   if(rig.wheel)rig.wheel.rotation.set(-.36,0,clamp(steer*1.76,-.86,.86));
@@ -345,13 +351,23 @@ export function driveSeat(rig,h,x,y,z) {
   s.footR.set(x+.162,y-.39,z-.472).applyMatrix4(m);
 }
 
+// Material.clone preserves the indoor flag but drops shader callbacks.
+// Keep glass, fuselage decals and body panels on the prelinked programs.
+export function scorched(source,factor){
+  const copy=source.clone();
+  copy.onBeforeCompile=source.onBeforeCompile;
+  copy.customProgramCacheKey=source.customProgramCacheKey;
+  copy.color.multiplyScalar(factor);
+  if(copy.emissive)copy.emissiveIntensity=0;
+  return copy;
+}
 export function darken(rig) {
   const burnt=new Map();
   rig.group.traverse(o=>{
     if(!o.isMesh||o.name==='underbody shade')return;
     if(o.material.name==='vehicle glass'||o.material.name==='vehicle light'){o.visible=false;return;}
     if(!burnt.has(o.material)) {
-      const m=o.material.clone();m.color.multiplyScalar(.2);m.roughness=.96;
+      const m=scorched(o.material,.2);m.roughness=.96;
       burnt.set(o.material,m);
     }
     o.material=burnt.get(o.material);

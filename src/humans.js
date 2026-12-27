@@ -1,4 +1,5 @@
 import { G, THREE, clamp, damp, lerp, smooth, fwdYaw, rightYaw, yawOf, angDiff, UP } from './core.js';
+import { supportHand } from './field-drill.js';
 import { takeImpact, advancePose, shiftWeight, lowerBody, fallImpulse } from './watch-reaction.js';
 import { triUV, mat4, rbox } from './geom.js';
 import { TX } from './mats.js';
@@ -413,7 +414,7 @@ export class Human {
     this.aimT = damp(this.aimT, this.aimTarget, 7, dt);
     this.flinch = damp(this.flinch, 0, 6, dt);
     this.recoil = damp(this.recoil, 0, 18, dt);
-    if (G.survival || this.peekLean || this.duck || this.reaction) advancePose(this,dt);
+    if (G.survival || this.peekLean || this.coverLean || this.duck || this.coverDuck || this.reaction || this.wound) advancePose(this,dt);
     const c = this.sit ? 0 : this.crouch;
     const kick = this.reaction;
     // smoothed locomotion speed: avoids legs snapping between idle and gait when velocity flickers
@@ -452,6 +453,11 @@ export class Human {
     _s0.copy(j[J.SR]).addScaledVector(tf, lerp(.128, .04, at)).addScaledVector(_tu, lerp(-.104, -.03, at) + gk.up * at).addScaledVector(tr, lerp(0, -.06, at));
     _dir.copy(tf).multiplyScalar(.63).addScaledVector(UP, -.427).addScaledVector(tr, -.644).normalize();
     _dir.lerp(_a, at).normalize();
+    if(this.reloadPhase&&!this.shield&&!this.grips&&!this.sit){
+      const fold=Math.sin(Math.PI*this.reloadPhase);
+      _dir.addScaledVector(UP,.5*fold).addScaledVector(tr,.41*fold).normalize();
+      _s0.addScaledVector(tr,-.104*fold);
+    }
     if (kick && !mk) _dir.addScaledVector(UP,kick.lift).addScaledVector(tr,kick.swing).normalize();
     _s0.addScaledVector(_dir, -0.06 * this.recoil);
     if (mk > 0) { // melee: blend the gun from the carry pose into the wind-up / strike pose
@@ -499,6 +505,7 @@ export class Human {
       if (this.sidearm === 2) _g2.copy(_s0).addScaledVector(tr, -0.04).addScaledVector(_wu, -0.03);
       else _g2.copy(j[J.SL]).addScaledVector(UP, -0.5).addScaledVector(tf, 0.06).addScaledVector(tr, -0.06);
     }
+    if(this.vault||this.reloadPhase||this.gesture||this.stumble?.palm)supportHand(this,J,_g2,tf,tr,_wu,_s0,_dir);
     if (this.handL) _g2.copy(this.handL); // scripted left-hand target (e.g. hauling a wounded man by the vest)
     // The mocap shoulders differ from the proxy skeleton. Preserve the real
     // contact points before solving and potentially clamping the proxy wrists.
@@ -621,7 +628,7 @@ export class Human {
     if (this.av) {
       this.av.mesh.visible = true;
       if (this.av.detail) {
-        const zoom=G.survival && G.camera?.isPerspectiveCamera ? G.camera.projectionMatrix.elements[5]/1.37638192 : 1;
+        const zoom=G.camera?.isPerspectiveCamera ? G.camera.projectionMatrix.elements[5]/1.37638192 : 1;
         this.av.detail.visible = !G.camera || G.camera.position.distanceToSquared(j[J.P]) < (31*zoom)**2;
       }
       if (!this.av.posed) this.av.set(j, this.headFwd);
@@ -696,7 +703,7 @@ export class Human {
     if (this.invuln) { this.flinch = 1; this.flinchSide = Math.random() < 0.5 ? -1 : 1; this.react(dmg, dir, part, joint); return false; }
     const mult = part === 'head' ? 4 : part === 'torso' ? 1 : part === 'arm' ? 0.7 : part === 'leg' ? 0.75 : 1;
     this.hp -= dmg * mult;
-    const infantry=G.survival && (this.faction==='ru'||this.faction==='jg') &&
+    const infantry=(this.faction==='ru'||this.faction==='jg') &&
       !this.downed && !this.sit && !this.inTransport && !this.grips;
     if (infantry) {
       this.flinch=0;
@@ -741,9 +748,9 @@ export class Human {
     if (d.die >= 0) d.die += dt;
     const dk = d.die >= 0 ? clamp(d.die / 1.1, 0, 1) : 0, de = dk * dk * (3 - 2 * dk), lv = 1 - de;
     const aw = (this.aimT = damp(this.aimT, this.aimTarget, 5, dt)) * lv;
-    const th = lerp(0.1, 0.5 + this.flinch * 0.12, lv), ct = Math.cos(th), st = Math.sin(th);
+    const th = (this.wallBack||lerp(0.1, 0.5 + this.flinch * 0.12, lv))+.08*dk, ct = Math.cos(th), st = Math.sin(th);
     const cw = d.cw, cs = Math.sin(d.cph * Math.PI * 2);
-    j[J.P].copy(b).addScaledVector(UP, 0.13);
+    j[J.P].copy(b).addScaledVector(UP, this.wallBack?.176:.13);
     _tu.copy(f).multiplyScalar(-ct).addScaledVector(UP, st);
     j[J.Ne].copy(j[J.P]).addScaledVector(_tu, 0.52).addScaledVector(r, -0.05 * lv);
     this.bodyFwd.copy(f).multiplyScalar(st).addScaledVector(UP, ct).addScaledVector(r, 0.32 * lv).normalize();
@@ -761,6 +768,11 @@ export class Human {
     // The grounded elbow carries the torso; the forearm stays visibly outside the vest.
     j[J.EL].copy(j[J.SL]).addScaledVector(f, -0.07).addScaledVector(r, -0.12); j[J.EL].y = b.y + 0.065;
     j[J.HL].copy(j[J.EL]).addScaledVector(f, 0.25).addScaledVector(r, -0.07); j[J.HL].y = b.y + 0.055;
+    if(this.wallBack){
+      _pole.copy(r).multiplyScalar(-1).addScaledVector(UP,-.38);
+      _t1.copy(j[J.P]).addScaledVector(r,-.29).addScaledVector(f,.25);
+      ik2(j[J.SL],_t1,L_UA,L_FA,_pole,j[J.EL],j[J.HL]);
+    }
     // right arm: pistol on the chest -> extended at the target; drops to the ground when he dies
     _s0.copy(j[J.P]).addScaledVector(f, 0.14).addScaledVector(r, 0.2).addScaledVector(UP, 0.2);
     _t1.copy(j[J.SR]).addScaledVector(_a, 0.51).addScaledVector(r, 0.08); _s0.lerp(_t1, aw);
@@ -783,7 +795,7 @@ export class Human {
     j[J.TL].copy(j[J.AL]).addScaledVector(UP, 0.16).addScaledVector(r, -0.07).addScaledVector(f, 0.05);
     j[J.TR].copy(j[J.AR]).addScaledVector(UP, 0.16).addScaledVector(r, 0.07).addScaledVector(f, 0.05);
     // fall: blend from the last standing pose (accelerating, like a body going over)
-    const k = clamp(d.t / 0.55, 0, 1), e = k * k;
+    const k = clamp(d.t/(this.wallBack?.71:.55),0,1),e=this.wallBack?smooth(k):k*k;
     if (k < 1) for (let i = 0; i < NJ; i++) j[i].lerpVectors(d.from[i], j[i], e);
     this.firstPose = false;
     if (dk >= 1) this.die(null, J.Hc, 0, 'torso');

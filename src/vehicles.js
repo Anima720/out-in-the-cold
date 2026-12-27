@@ -26,7 +26,12 @@ function mats() {
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _d = new THREE.Vector3();
 
 // ---------- explosions & damage ----------
+import { concuss } from './field-screen.js';
+import { hitMechanism,machineTick,rotorPass } from './machine-damage.js';
+import { blastPressure } from './fireteam.js';
 export function explodeAt(pos, size = 1, radius = 7, maxDmg = 70, o = {}) {
+  if(!o.noPlayerDmg)concuss(pos,size);
+  blastPressure(pos,size);
   G.fx.explosion(pos, size, o);
   G.survival?.engineer?.blast(pos,radius,maxDmg);
   const P = G.player;
@@ -34,7 +39,6 @@ export function explodeAt(pos, size = 1, radius = 7, maxDmg = 70, o = {}) {
   if (d < radius && !o.noPlayerDmg) P.damage(maxDmg * Math.pow(1 - d / radius, 1.4), pos);
   if (d < 40) P.addShake(clamp(1.4 - d / 30, 0.1, 1.3) * size);
   play('explosion', { pos, vol: 1.2 * Math.min(1.5, size), ref: 12 * size, roll: 0.6, rev: 0.6, prio: true });
-  if (d < 6 && G.onNearBlast) G.onNearBlast(d);
   for (const h of G.humans) {
     const hd = h.j[J.P].distanceTo(pos);
     if (hd < radius * 0.7) {
@@ -261,8 +265,9 @@ export class Hind {
     G.hind = this;
   }
   rayTest(o, d, max) { return rayBody(this,o,d,max); }
-  hurt(dmg) {
+  hurt(dmg,dir,part,joint,opts) {
     this.hp = Math.max(this.maxHp * 0.12, this.hp - dmg);
+    hitMechanism(this,dmg,opts);
     if (G.onHindHurt) G.onHindHurt(this.hp / this.maxHp);
     if (Math.random() < 0.3) play('metal', { pos: this.pos, vol: 0.9, ref: 25 });
     return false;
@@ -274,6 +279,11 @@ export class Hind {
     if (!this.visible) return;
     this.t += dt; this.stT += dt;
     const P = G.player;
+    machineTick(this,dt);rotorPass(this,dt);
+    if(this.faults?.breakTime>0&&['side','rockets','gun'].includes(this.state)){
+      this.atkT=Math.max(this.atkT,2.5);
+      this.goTo('cross',new THREE.Vector3(-this.side*27,39,-77));
+    }
     const engaging = this.state === 'side' || this.state === 'rockets' || this.state === 'gun';
     const target = engaging && scanContact(this, dt, this.nose(_v), 160, this, this.state === 'gun' && this.gunT <= dt);
     if (engaging && target) this.faceTarget.copy(target.point);
@@ -370,7 +380,7 @@ export class Hind {
     this.pitch = damp(this.pitch, clamp(-fa * 0.006, -0.3, 0.25), 2, dt);
     this.roll = damp(this.roll, clamp(-sa * 0.008, -0.4, 0.4), 2, dt);
     this.group.position.copy(this.pos);
-    this.group.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+    this.group.rotation.set(this.pitch, this.yaw, this.roll+(this.faults?.bank||0), 'YXZ');
     this.group.updateMatrixWorld(true);
     syncBody(this);
     if (dt && travelBlocked(this)) {
@@ -379,7 +389,7 @@ export class Hind {
       this.group.position.copy(this.pos); syncBody(this,true);
     }
     this.group.userData.rotor.rotation.y += dt * 26;
-    this.group.userData.tail.rotation.x += dt * 70;
+    this.group.userData.tail.rotation.x += dt * (this.faults?.rudder?28:70);
     this.snd.setPos(this.pos);
     // damage smoke
     const hpK = this.hp / this.maxHp;

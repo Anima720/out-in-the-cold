@@ -192,7 +192,7 @@ export function stageIceRoad(parent,start){
       }
     }
   }
-  return {update,at:h=>route.find(e=>e.h===h),collision(e){
+  return {update,traverse:visit=>root.traverse(visit),at:h=>route.find(e=>e.h===h),collision(e){
     if(e.h.type==='gap'){G.fx.splash(vec(e.x,.32,-1.26),1.42);return;}
     if(e.h.type!=='pylon'){
       e.body.visible=false;debris(e,e.fixed.position.z);

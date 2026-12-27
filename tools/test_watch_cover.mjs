@@ -91,6 +91,11 @@ for(const which of [low,tall]){
   assert.equal(shots,0);
   until(()=>e.state==='aim');
   assert.ok(los(P.eye,h.j[J.Hc]));
+  const before=h.hp;h.hp=17;
+  assert.equal(e.tryRetreat(h.pos.distanceTo(P.pos)),false);
+  assert.equal(e.retreatDone,undefined);
+  assert.equal(e.spot,spot);
+  h.hp=before;
   assert.ok(los(h.j[J.W0],h.j[J.W1])&&los(h.j[J.W1],P.eye));
   if(which===tall)assert.ok(h.peekLean>.85);
   until(()=>shots>0&&e.state==='cover');

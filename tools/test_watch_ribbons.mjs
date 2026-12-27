@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { read,save } from '../src/preferences.js';
+import { createRun,advance,resolveEnemy,saveRecord,survivalBest } from '../src/survival-rules.js';
+import { award,recordCount,serviceRecord } from '../src/watch-ribbons.js';
+
+save('ck','31');save('watch_ribbons_v1','{');
+assert.equal(recordCount(),0);
+save('watch_ribbons_v1','{"medals": -1, "heads": "<br>"}');
+assert.equal(recordCount(),0);
+assert.equal(serviceRecord().heads,0);
+const s=createRun();
+for(let i=1;i<=5;i++){
+  const role=i<3?'hind':i===5?'ak':'btr';
+  s.plan.units=[{role,gap:1,bounty:120}];
+  advance(s,.2,true,()=>{});
+  if(i===2)s.absorb(12);
+  assert.ok(resolveEnemy(s,s.serial,i===4?'support':'kill'));
+  assert.equal(resolveEnemy(s,s.serial,'kill'),0);
+  advance(s,.1,false,()=>{});award(s);
+}
+assert.equal(s.feats.clean,4);
+assert.equal(s.feats.streak,3);
+assert.equal(s.feats.air,2);
+assert.equal(s.feats.armor,2);
+assert.equal(s.supportKills,1);
+assert.equal(recordCount(),4);
+assert.equal(serviceRecord().heavy,4);
+s.phase='combat';s.live.set(302,{role:'btr'});
+assert.equal(resolveEnemy(s,302,'retreat'),0);
+assert.ok(s.live.has(302));
+assert.equal(s.feats.armor,2);
+const r=createRun();
+r.feats.retakes=2;r.feats.heads=11;r.cleared=25;r.kills=691;r.supportKills=64;r.time=2488;
+award(r);award(r);
+assert.equal(recordCount(),8);
+assert.equal(r.feats.first&r.feats.medals,r.feats.first);
+assert.equal(r.feats.first&s.feats.first,0);
+assert.deepEqual(r.feats.personal,['爆头','支援击杀']);
+assert.ok(saveRecord(r));
+r.time=2359;assert.ok(saveRecord(r));
+r.time=2584;assert.equal(saveRecord(r),false);
+assert.deepEqual(survivalBest(),{wave:25,kills:691,time:2359});
+assert.equal(read('ck'),'31');
+console.log('PASS lossless ribbons, faster ties, direct and support heavy kills, no double credit or campaign writes');

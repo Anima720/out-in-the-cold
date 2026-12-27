@@ -135,12 +135,6 @@ export function spawnInterceptor(side,onBreak,event,reserve){
     for(const {h} of v.pax)if(h.alive)h.die(dir.set(side,.4,.7).normalize(),J.P,6);
     v.dead=true;spin=side*(towerHit?4.45:3.36);v.towerHit=towerHit;
     darken(rig);
-    // Material.clone copies the indoor flag but not its shader callbacks.
-    // Keep the compiled body and wheel programs when the paint chars.
-    for(const [paint,burnt] of rig.burnt){
-      burnt.onBeforeCompile=paint.onBeforeCompile;
-      burnt.customProgramCacheKey=paint.customProgramCacheKey;
-    }
     point.set(0,.98,-.77).applyMatrix4(group.matrixWorld);
     if(towerHit){
       v.v*=.18;

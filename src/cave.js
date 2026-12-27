@@ -11,6 +11,7 @@ import { setIndoor, indoorScene, IN } from './indoor.js';
 import { treeMeshes } from './trees.js';
 import { Human, J } from './humans.js';
 import { seated, darken, releaseRig } from './motor-kit.js';
+import { hitMechanism,machineTick,secondaryFire } from './machine-damage.js';
 import { carrier, carrierHit, runCarrier, scar } from './carrier.js';
 import { attachBody, detachBody, rayBody, syncBody, bumpPlayer, travelBlocked } from './mobile-collision.js';
 import { roadRig } from './motor-vehicles.js';
@@ -561,7 +562,8 @@ class BTR {
         G.fx.add.spawn(_e.x, _e.y, _e.z, 0, 2, 0, { life: .35, size: 1.1, c: [1,.5,.15], alpha: 1 });
       } else G.fx.smoke(at, { size: .64, grow: 1.87, life: 2.25, color: 0x292823, alpha: .55, vy: 1.45, wind: .55 });
     }
-    if (this.dead) return;
+    if (this.dead) return secondaryFire(this,dt);
+    machineTick(this,dt);
     // patrol back and forth along the yard road
     const tgt = this.path[this.i];
     _d.subVectors(tgt, this.pos).setY(0); const dist = _d.length();
@@ -570,7 +572,7 @@ class BTR {
     const ty = Math.atan2(-_d.x, -_d.z);
     const lastYaw=this.yaw;
     this.yaw += clamp(angDiff(this.yaw, ty), -0.9 * dt, 0.9 * dt);
-    this.v = damp(this.v, this.pause > 0 ? 0 : (this.impacts ? 3.3 : 4.5) * clamp(1 - Math.abs(angDiff(this.yaw, ty)), .2, 1), 1.5, dt);
+    this.v = damp(this.v, this.pause > 0 ? 0 : (this.impacts ? 3.3 : 4.5) * (this.faults?.drive||1)*clamp(1 - Math.abs(angDiff(this.yaw, ty)), .2, 1), 1.5, dt);
     this.pos.x += -Math.sin(this.yaw) * this.v * dt; this.pos.z += -Math.cos(this.yaw) * this.v * dt; this.pos.y = surfGround(this.pos.x, this.pos.z);
     runCarrier(this, dt, surfGround, angDiff(this.yaw, ty), G.t);
     syncBody(this);
@@ -585,12 +587,13 @@ class BTR {
     this.snd.setPos(this.pos);
     // Track only the sampled sighting. Losing sight breaks a burst, even between scans.
     const barrel = this.rig.barrel;
+    if(this.faults?.breakTime>0){barrel.rotation.x=damp(barrel.rotation.x,-.22,3,dt);bumpPlayer(this,this.v,60);return;}
     _v.set(0, .347, 0).applyMatrix4(this.tur.matrixWorld);
     const target = scanContact(this, dt, _v, 110, this, this.burst > 0 && this.fireT <= dt);
     if (target) _e.subVectors(target.point, _v).transformDirection(_inv.copy(g.matrixWorld).invert());
     else _e.set(0, 0, -1);
     const want = Math.atan2(-_e.x, -_e.z);
-    this.tur.rotation.y += clamp(angDiff(this.tur.rotation.y, want), -1.1 * dt, 1.1 * dt);
+    this.tur.rotation.y += clamp(angDiff(this.tur.rotation.y, want), -(this.faults?.turret?.52:1.1)*dt, (this.faults?.turret?.52:1.1)*dt);
     barrel.rotation.x = damp(barrel.rotation.x, clamp(Math.asin(_e.y), -.24, .52), 7, dt);
     barrel.position.z = damp(barrel.position.z, -.636, 24, dt);
     this.tur.updateMatrixWorld(true);
@@ -612,11 +615,16 @@ class BTR {
   hurt(dmg, dir, part, joint, opts = {}) {
     // RPG direct hits deliver 1500. Their radial blast also calls hurt(500),
     // and bullet hits (including heavy MG fire) must not spend an armour stage.
-    if (this.dead || !Number.isFinite(dmg) || dmg < 1000) return false;
+    if (this.dead || !Number.isFinite(dmg))return false;
+    if(dmg<1000){
+      if(opts.bullet)hitMechanism(this,opts.heavy?dmg*.4:dmg*.052,opts);
+      return false;
+    }
     if (opts.projectile && this.firstRocket === opts.projectile) return false;
     this.hp = 1500 * (2 - ++this.impacts);
     if (this.impacts === 2) { this.wreck(); return true; }
     this.firstRocket = opts.projectile;
+    hitMechanism(this,dmg,opts);
     scar(this.rig, opts.point);
     play('metal', { pos: this.pos, vol: 1.2, ref: 10 });
     HUD.objective('BTR 已受损，再命中一次 · 1/2');
@@ -774,12 +782,11 @@ G.startCave = (k, cont) => {
     resetPlayer(new THREE.Vector3(0.35, F, 7.05), 0.08);
     placeMate(t, -1.05, 5.3, F); placeMate(g, 1.15, 6.55, F);
     t.h.yaw = 0; t.yaw0 = 0; g.h.yaw = 2.2; g.yaw0 = 2.2;
-    C.ph = 'ride'; C.rideT = 0; C.v = 0; C.rat = 1; HUD.objective(null); HUD.setMarker(null);
+    C.ph = 'ride'; C.rideT = 0; C.v = 0; HUD.objective(null); HUD.setMarker(null);
     blendLook(0);
     musicMode('p2ride');
     after(0.8, () => HUD.locCard(['升井', '西伯利亚 · 钻石矿 · 主井提升机', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第二部分']));
     say('P2_GRIN_01', 5.2); say('P2_TRUCK_03', 0.8); say('P2_SAND_01', 0.8); say('P2_TRUCK_01', 0.9);
-    C.rideSnd = loop('train', { vol: 0.12, rate: 0.42 });
   }
   HUD.show(true);
 };
@@ -815,7 +822,7 @@ function updateMine(dt) {
     if (key('KeyF')) C.hold = (C.hold || 0) + dt; else C.hold = 0;
     holdK = C.hold / 1.6;
     if (C.hold >= 1.6) {
-      C.hold = 0; C.intel = true; holdK = null; play('magin', { vol: 0.6, rev: 0 });
+      C.hold = 0; C.intel = true; holdK = null; play('tools', { vol: .74, rev: .1, rate:1.21 });
       if (CV.laptopGrp) CV.laptopGrp.visible = false;
       HUD.setMarker(null); HUD.bigCard('ОАЗИС', '「绿洲」—— 情报已取得', 3.5);
       say('P1_GRIN_03', 0.8); say('P1_SAND_04', 0.4); say('P1_TRUCK_02', 0.6);
@@ -839,7 +846,7 @@ function updateMine(dt) {
   }
   if (C.ph === 'board' && Math.abs(P.pos.x) < 1.5 && P.pos.z < -120 && P.pos.z > -123.2 && !C.done) {
     C.done = true; HUD.setMarker(null); HUD.objective(null);
-    play('clack', { vol: 1, rev: 0.4 }); play('bolt', { vol: 0.8 });
+    play('grating',{vol:.71,rev:.38,prio:true});
     HUD.fade(1, 1.6);
     afterReal(2.0, () => G.startCave(20, true));
   }
@@ -859,15 +866,26 @@ function updateSurface(dt) {
     C.rideT += dt; const rt = C.rideT, tr = D.truck;
     // Truck pulls the folding gate shut (left hand on the leading slat), latches it; three bells; the hoist takes up
     if (rt > 1.0 && !C.gateShut) {
-      if (!C.pull) { C.pull = true; goMate(tr, [[0.95, 5.3]], 'idle', 1.25); tr.yaw0 = -Math.PI / 2; play('clang', { pos: CV.cageGrp.position, vol: 0.25, ref: 3, rate: 1.25 }); }
+      if (!C.pull) { C.pull = true; goMate(tr, [[0.95, 5.3]], 'idle', 1.25); tr.yaw0 = -Math.PI / 2; play('foldgate',{pos:CV.cageGrp.position,vol:.83,ref:4,rate:.86,vary:.012,rev:.22}); }
       CV.gateK = Math.min(1, CV.gateK + dt / 1.6);
       const lead = CV.cageObj.setGate(CV.gateK);
       tr.h.handL = (tr.h.handL || new THREE.Vector3()).set(lead + 0.05, CV.cageY + 1.25, 4.62);
-      if (Math.random() < dt * 6) play('clack', { pos: CV.cageGrp.position, vol: 0.12, ref: 3, rate: 1.6 });
-      if (CV.gateK >= 1) { C.gateShut = true; tr.h.handL = null; play('bolt', { pos: CV.cageGrp.position, vol: 0.8, ref: 4 }); play('clang', { pos: CV.cageGrp.position, vol: 0.6, ref: 3 }); tr.yaw0 = 2.8; }
+      if (CV.gateK >= 1) {
+        C.gateShut=true;tr.h.handL=null;tr.yaw0=2.8;
+        play('gatebolt',{pos:CV.cageGrp.position,vol:.61,ref:4,rate:1.11,rev:.23});
+      }
     }
-    if (C.gateShut && !C.bells) { C.bells = 1; for (let i = 0; i < 3; i++) after(0.5 + i * 0.38, () => play('clink', { vol: 0.55, rate: 0.75, rev: 0.6 })); }
-    if (rt > 4.5 && !C.rideGo) { C.rideGo = true; P.addShake(0.35); play('clack', { vol: 0.8, rev: 0.3 }); play('clang', { vol: 0.55, rev: 0.3, rate: 0.85 }); }
+    if (C.gateShut && !C.bells) {
+      C.bells=true;
+      for (let i=0;i<3;i++) after(.55+i*.398,()=>{
+        play('liftbell',{vol:.34,rate:.84,rev:.36,vary:.008,prio:true});
+      });
+    }
+    if (rt > 4.5 && !C.rideGo) {
+      C.rideGo=true;P.addShake(.35);
+      play('taut',{vol:.68,rev:.27});
+      C.rideSnd=loop('hoist',{vol:.085,rate:.52,rev:.15});
+    }
     let sway = 0;
     if (C.rideGo) {
       const rem = -CV.cageY, vT = Math.min(4.2, Math.sqrt(2 * 1.5 * Math.max(0, rem)) + 0.1);
@@ -875,18 +893,28 @@ function updateSurface(dt) {
       const yPrev = CV.cageY, y = Math.min(0, CV.cageY + C.v * dt);
       sway = (0.014 * Math.sin(rt * 2.3) + 0.006 * Math.sin(rt * 6.1)) * Math.min(1, C.v / 2);
       CV.cageGrp.rotation.z = 0.0035 * Math.sin(rt * 1.7) * Math.min(1, C.v / 2);
-      if (Math.floor(yPrev / 2.5) !== Math.floor(y / 2.5) && C.v > 1) play('clack', { pos: CV.cageGrp.position, vol: 0.1, ref: 3, rate: 1.3 }); // shoes over the guide joints
-      for (const sy of [-44, -22]) if (yPrev < sy - 1 && y >= sy - 1) { P.addShake(0.12); play('clang', { pos: CV.cageGrp.position, vol: 0.4, ref: 3, rate: 0.95 }); } // past a level station
-      C.rat -= dt; if (C.rat <= 0 && C.v > 0.5) { C.rat = rr(0.4, 1.3); play(Math.random() < 0.6 ? 'clack' : 'metal', { pos: CV.cageGrp.position, vol: rr(0.06, 0.16), ref: 3, rate: rr(0.8, 1.3) }); }
+      // The rollers cross a real guide seam every 2.5 m. Take the last
+      // few centimetres under braking, with the iron shoes seating at y=0.
+      if(Math.floor(yPrev/2.5)!==Math.floor(y/2.5)&&C.v>1){
+        play('roller',{pos:CV.cageGrp.position,vol:rr(.071,.116),ref:3,rate:rr(.86,1.26),rev:.24});
+      }
+      for(const sy of [-44,-22])if(yPrev<sy-1&&y>=sy-1){
+        P.addShake(.12);
+        play('ratchet',{pos:CV.cageGrp.position,vol:.29,ref:3,rate:.74,rev:.36});
+      }
+      if(!C.braking&&y>-.27){
+        C.braking=true;
+        play('brake',{vol:.78,rate:.84,rev:.3,vary:.01});
+      }
       P.addShake(0.0016 * C.v);
       setCageY(y, sway);
       const sp = C.v * dt; for (const sg of CV.sheaves) sg.rotation.z += sp / 1.5; CV.drum.rotation.z -= sp / 1.4;
-      if (C.rideSnd) { C.rideSnd.setVol(0.08 + C.v * 0.045); C.rideSnd.setRate(0.36 + C.v * 0.05); }
+      if (C.rideSnd) { C.rideSnd.setVol(.066+C.v*.062); C.rideSnd.setRate(.52+C.v*.12); }
       blendLook(smooth((y + 13) / 12));
       if (y >= 0) { // arrival: settle on the keps with a jolt
         C.ph = 'top'; C.v = 0; setCageY(0, 0); CV.cageGrp.rotation.z = 0; P.addShake(0.4); blendLook(1);
         if (C.rideSnd) { C.rideSnd.stop(); C.rideSnd = null; }
-        play('bolt', { vol: 0.9 }); play('clack', { vol: 0.9 });
+        play('unfoldgate',{pos:CV.cageGrp.position,vol:.83,rate:1.31,vary:.01,rev:.25});
         C.gateOpen = true; tr.yaw0 = 0;
         HUD.objective('冲出提升机房，赶往北面的铁路货场');
         HUD.setMarker(new THREE.Vector3(0, 1.5, -138), '货场');
@@ -905,7 +933,7 @@ function updateSurface(dt) {
     }
   }
   if (C.gateOpen && CV.gateK > 0) { // gate folds back open
-    CV.gateK = Math.max(0, CV.gateK - dt / 1.1); CV.cageObj.setGate(CV.gateK);
+    CV.gateK = Math.max(0, CV.gateK - dt / 1.22); CV.cageObj.setGate(CV.gateK);
     if (CV.gateK < 0.55 && CV.gateBox) { CV.gateBox.enabled = false; }
   }
   if (C.ph === 'top' && C.t - C.topT > 14 && !C.btr) {
@@ -933,7 +961,7 @@ function updateSurface(dt) {
       prompt = empty ? '按 <kbd>F</kbd> 补充火箭弹' : '按 <kbd>F</kbd> 拿取 РПГ-7';
       if (hit('KeyF')) {
         giveWeapon('rpg', 1, 4); C.refill = false;
-        play('magin', { vol: .6, rev: 0 }); HUD.setMarker(null);
+        play(empty?'ammo':'stock',{vol:.67,rev:.13}); HUD.setMarker(null);
         HUD.toast(C.btr.impacts ? '再命中一次即可摧毁 BTR' : '瞄准装甲车，直接命中两次可将其摧毁');
       }
     }

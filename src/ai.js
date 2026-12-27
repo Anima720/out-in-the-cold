@@ -1,11 +1,15 @@
 import { G, THREE, rr, clamp, damp, yawOf, angDiff, fwdYaw, pick } from './core.js';
+import { peekFromCover,shaken } from './fireteam.js';
+import { screened } from './field-screen.js';
+import { changingMag,pace } from './field-drill.js';
+import { stumbleStep } from './watch-stumble.js';
 import { Human, J } from './humans.js';
 import { los, supportAt, groundY } from './physics.js';
 import { play } from './audio.js';
 import { T, CARS, GUN_PIVOT, DECK, carAt, COVER, deckY } from './train.js';
 import { available, blockedAgain, chooseCover, friendlyInLine, scanContact } from './contact.js';
 
-import { TOK, requestToken, releaseToken, shootAtPlayer, shootAt, updateCombat, setLoadout, rollLoadout, enemyFire, enemyFireAt, aimTime, burstOf, tryDown, downedUpdate, enemyMelee, mateMelee, nearbyGrenade, prepareLob, releaseLob, suppress, callout, glint, AI } from './combat.js';
+import { TOK, requestToken, releaseToken, shootAtPlayer, shootAt, updateCombat, setLoadout, rollLoadout, enemyFire, enemyFireAt, aimTime, burstOf, tryDown, downedUpdate, enemyMelee, mateMelee, nearbyGrenade, prepareLob, prepareScreen, releaseLob, suppress, callout, glint, AI } from './combat.js';
 export { TOK, requestToken, releaseToken, shootAtPlayer, shootAt };
 
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3(), _e = new THREE.Vector3();
@@ -24,6 +28,7 @@ export class Enemy {
   constructor(x, z, kind) {
     this.h = new Human('ru');
     this.h.hp = kind === 'gunner' ? 70 : 100;
+    this.h.watchRunner=this.h.deckWalker=kind!=='gunner';
     this.kind = kind; this.home = new THREE.Vector3(x, 0, z);
     this.state = 'idle'; this.t = rr(0.5, 2); this.active = false; this.hasTok = false; this.burst = 0;
     this.h.yaw = Math.PI; // face +z (toward the rear)
@@ -63,8 +68,10 @@ export class Enemy {
   update(dt) {
     const h = this.h; if (!h.alive) return;
     const P = G.player;
+    if(h.stumble&&!this.downed)return stumbleStep(this,dt,catchStep);
     h.vel.set(0, 0, 0); h.onGround = false;
     if (this.downed) return downedUpdate(this, dt);
+    if(shaken(this,dt,releaseToken)||changingMag(this,dt,releaseToken))return;
     const eye = _o.copy(h.j[J.Hc]);
     if (!this.active) {
       h.crouchT = 0; h.aimTarget = 0.2;
@@ -115,13 +122,14 @@ export class Enemy {
     const force = this.t <= 0 && (this.state === 'fire' || this.state === 'peek' || this.state === 'cover');
     const target = scanContact(this, dt, eye, Infinity, null, force);
     const dist = target ? target.point.distanceTo(eye) : Infinity;
+    peekFromCover(this,target);
     const close = dist < 5, w = this.w;
     if (this.state !== 'aimM' && this.state !== 'fireM' && this.state !== 'move') {
       if (target) h.aim.subVectors(target.point, eye).normalize();
       else fwdYaw(h.yaw, h.aim);
       h.yaw += clamp(angDiff(h.yaw, yawOf(h.aim)), -4 * dt, 4 * dt);
     }
-    if (enemyMelee(this, dt)) return;
+    if (enemyMelee(this, dt, 1.085)) return;
     const nd = nearbyGrenade(this);
     if (nd) {
       if (this.dodge !== nd) {
@@ -180,14 +188,14 @@ export class Enemy {
       case 'cover':
         h.crouchT = this.kind === 'rusher' || this.state === 'peek' ? 0 : 1; h.aimTarget = 0.3;
         if (this.kind === 'rusher' && target && target.foot.z < -20) { // charge toward the player along the center lane
-          const tz = target.foot.z + (close ? 1.2 : 4);
-          const dz = clamp(tz - h.pos.z, -3.5, 3.5);
+          const tz = target.foot.z + 5.2*Math.sign(h.pos.z-target.foot.z||1);
+          const dz = clamp(tz - h.pos.z, -3.5, 3.5)*pace(h);
           if (Math.abs(tz - h.pos.z) > 1.0) { h.vel.z = dz; h.pos.z += dz * dt; h.pos.x = damp(h.pos.x, 0, 3, dt); const s = supportAt(h.pos.x, h.pos.z, 0.2, h.pos.y, 0.6); h.pos.y = s.y; }
         }
         if (this.t <= 0) {
           if (!this.seen && this.state === 'cover' && this.kind !== 'rusher') { this.state = 'peek'; this.t = 0.33; break; }
           this.state = 'cover';
-          if (prepareLob(this, dist, 0.55) || suppress(this)) break;
+          if (prepareScreen(this,dist)||prepareLob(this, dist, 0.55) || suppress(this)) break;
           if (this.seen && friendlyInLine(h, eye, target.point)) {
             if (blockedAgain(this)) this.wantMove = true;
             this.t = rr(0.4, 0.7); break;
@@ -258,7 +266,15 @@ export function spawnTrainEnemies(minZ = -999) {
 if (typeof window !== 'undefined') window.__spawnTrain = spawnTrainEnemies; // test hook (tools/t_bridge.py)
 // ---------- walking on the train: centre lane between cars, never drop into a gap
 const _lane = new THREE.Vector3();
+function catchStep(h,dt) {
+  const z=h.pos.z+h.vel.z*dt,x=clamp(h.pos.x+h.vel.x*dt,-1.28,1.28);
+  const car=carAt(h.pos.z);
+  const nz=car&&h.pos.z>=car.z0+.35&&h.pos.z<=car.z1-.35?clamp(z,car.z0+.35,car.z1-.35):z;
+  const ny=deckY(x,nz,h.pos.y);
+  if(Math.abs(ny-h.pos.y)<.29)h.pos.set(x,ny,nz);
+}
 export function laneMove(h, tx, tz, speed, dt) {
+  speed*=pace(h);
   const dx = tx - h.pos.x, dz = tz - h.pos.z;
   let vx = 0, vz = 0;
   if (Math.abs(dz) > 0.35) {
@@ -308,7 +324,7 @@ export class Mate {
     for (const e of G.enemies) {
       if (!e.h.alive || !e.active) continue;
       const d = e.h.j[J.P].distanceTo(eye) + (e.downed ? 14 : 0) - (e.state === 'fire' || e.state === 'aim' || e.state === 'supp' ? 6 : 0) - (e === this.tgtE ? 8 : 0); // stay on one man until he drops
-      if (d < bd && los(eye, e.h.j[J.Ne])) { bd = d; best = e.h.j[J.Ne]; be = e; }
+      if (d < bd && !screened(eye,e.h.j[J.Ne]) && los(eye, e.h.j[J.Ne])) { bd = d; best = e.h.j[J.Ne]; be = e; }
     }
     for (const s of G.sleds) {
       if (s.dead) continue;
@@ -437,7 +453,13 @@ export class Mate {
 export function updateAI(dt) {
   updateCombat(dt);
   for (const e of G.enemies) e.update(dt);
-  for (const m of G.mates) m.update(dt);
+  for (const m of G.mates) {
+    m.update(dt);
+    const rem=m.reloadT||0;
+    if(rem>0){
+      m.h.magSpan=Math.max(rem,m.h.magSpan||0);m.h.reloadPhase=1-rem/m.h.magSpan;
+    }else if(m.h.magSpan){m.h.magSpan=m.h.reloadPhase=0;}
+  }
 }
 
 export function mateFollow() {}

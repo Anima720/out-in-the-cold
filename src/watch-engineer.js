@@ -73,10 +73,10 @@ export function engineers(s){
     if(now!==work.stage){
       work.stage=now;
       if(id===11&&(now===1||now===3)){
-        play('thud',{vol:.41,rate:.86,rev:.17});
+        play(roof?'stock':'spade',{vol:.42,rate:now===1?1.13:1.29,rev:.14});
         const loc=point.clone().addScaledVector(forward,-.86);loc.y+=.16;
         G.fx.smoke?.(loc,{color:0xccd8dd,grow:1.48,alpha:.38,life:.46,vy:1.04,size:.67});
-      }else if(id===12)play('ui',{vol:.14,rate:.62+now*.18,rev:0});
+      }else if(id===12&&now<5)play(now%2?'tap':'clasp',{vol:.29,rate:.71+now*.11,rev:.08});
     }
     HUD.setPrompt((id===12?'架设哨戒机枪':roof?'码放沙袋':'构筑野战掩体')+'　·　松开 <kbd>'+item.hotkey+'</kbd> 取消');
     HUD.setHold(work.u);
@@ -88,7 +88,7 @@ export function engineers(s){
       return !!result;
     });
     if(ok){
-      play(id===12?'magin':'thud',{pos:result.pos,ref:4,vol:.71,rate:.82});
+      play(id===12?'gatebolt':'thud',{pos:result.pos,ref:4,vol:.71,rate:.82});
       HUD.toast(id===12?'哨戒机枪就绪 · 自动跟踪地面目标':result.pit?'单兵掩体就绪 · 按 C 蹲下避弹':'沙袋就绪 · 按 C 蹲下避弹');
       s.radio?.(id===12?'sentry':'fortify');
     }

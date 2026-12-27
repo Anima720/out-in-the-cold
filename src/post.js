@@ -94,7 +94,8 @@ class ScenePass extends Pass {
     }
     // Three clears colour and depth for a solid scene background. Only copy
     // multisample depth when a subsequent pass actually consumes it.
-    const gas=fx.alpha.n || fx.add.n;
+    const prime=this.primeGas;this.primeGas=false;
+    const gas=prime || fx.alpha.n || fx.add.n;
     const needDepth=!!(gas || u.dust.value || u.refraction.value || this.ao.enabled);
     const direct=!this.rt.samples && !needDepth;
     this.rt.resolveDepthBuffer=needDepth;
@@ -108,7 +109,15 @@ class ScenePass extends Pass {
     if(gas) {
       fx.alpha.mesh.material.uniforms.sceneDepth.value=this.rt.depthTexture;
       fx.add.mesh.material.uniforms.sceneDepth.value=this.rt.depthTexture;
-      r.render(fx.vapor,camera);
+      if(prime){
+        // Draw both instance streams against the true resolved depth
+        // attachment. No fake projectile, sound or simulation is required.
+        const a=fx.alpha.mesh.geometry,b=fx.add.mesh.geometry;
+        const ac=a.instanceCount,bc=b.instanceCount;
+        a.instanceCount=ac||1;b.instanceCount=bc||1;
+        try{r.render(fx.vapor,camera);}
+        finally{a.instanceCount=ac;b.instanceCount=bc;}
+      }else r.render(fx.vapor,camera);
     }
   }
 }

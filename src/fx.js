@@ -3,12 +3,15 @@ import { groundY } from './physics.js';
 import { initBlood, updateBlood, clearBlood, BLOOD } from './blood.js';
 import { Streaks } from './streaks.js';
 import { plumeMap } from './plume.js';
+import { firelight } from './firelight.js';
+import { snowTraces } from './snow-traces.js';
 import { indoorAt } from './indoor.js';
 
 // Effects have their own random stream. Particle counts never steer AI, aim or recoil.
 const random=mulberry32(731347);
 const rr=(a,b)=>a+(b-a)*random();
 
+const uWind=t=>Math.min(1,t*1.8);
 // Billboard particle pool rendered as one instanced quad mesh.
 class Pool {
   constructor(cap, blending, tex) {
@@ -156,7 +159,7 @@ class Pool {
       }
       const k = i * 3, dr = Math.max(0, 1 - this.drag[i] * dt);
       this.v[k] *= dr; this.v[k + 1] = this.v[k + 1] * dr - this.grav[i] * dt; this.v[k + 2] *= dr;
-      this.p[k] += this.v[k] * dt; this.p[k + 1] += this.v[k + 1] * dt; this.p[k + 2] += (this.v[k + 2] + G.v * this.wind[i]) * dt;
+      this.p[k]+=(this.v[k]+(G.crosswind||0)*this.wind[i]*.26*uWind(this.life[i]))*dt; this.p[k + 1] += this.v[k + 1] * dt; this.p[k + 2] += (this.v[k + 2] + G.v * this.wind[i]) * dt;
       this.rot[i] += this.rv[i] * dt;
       const u = this.life[i] / this.max[i];
       let a = this.a0[i] * (1 - u) * (1 - u * 0.3);
@@ -275,6 +278,7 @@ export function initFX() {
   FX.decalMesh.frustumCulled = false; FX.decalN = 0; FX.decalCount = 0;
   FX.decalMesh.count=0;
   G.scene.add(FX.decalMesh);
+  FX.snow=snowTraces();
   // Sheared, chipped fragments, with flat facets to catch the blast light.
   const bg = new THREE.BoxGeometry(1,1,1).toNonIndexed();
   const bp=bg.getAttribute('position');
@@ -298,6 +302,7 @@ export function initFX() {
     G.scene.add(l);
     FX.lights.push({l,t:1,max:.05,I:0,wind:0});
   }
+  FX.embers=firelight(FX.lights);
   initBlood(); FX.bloodPool = BLOOD.bloodPool; FX.bloodCar = BLOOD.bindCar; FX.bloodSplat = BLOOD.bloodSplat;
   G.fx = FX;
   FX.shakeCB = null;
@@ -546,10 +551,14 @@ FX.explosion = (pos,size=1,o={}) => {
     });
   }
   const floor=groundY(x,z);
+  // A shell beside a lamp head can break glass well above the snow.
+  // Keep the ground cut and its particle budget strictly terrain-bound.
+  if(G.lvl===5&&(G.survival||G.stationBattle)&&size>=.38)G.relayLighting?.shock(pos,size);
   if(o.snow!==false&&y-floor<3){
     const frozen=G.lvl!==1&&indoorAt(pos)<.1;
-    const run=G.survival;
-    const crater=run&&(run.phase==='combat'||run.phase==='prepare')&&run.battlefield?.impact(pos,size);
+    const run=G.survival||G.stationBattle;
+    if(frozen)FX.snow?.cut(x,z,Math.min(6,size*2+.32));
+    const crater=run&&['combat','prepare','station'].includes(run.phase)&&run.battlefield?.impact(pos,size);
     if(crater)frozenEjecta(x,floor,z,size,k);
     else if(y-floor<1.2*size) groundScar(pos,2.84*size,frozen?'scorch':'soot');
     const count=Math.ceil(26*k);
@@ -573,6 +582,7 @@ FX.splash = (pos, size = 1) => { // ice & water burst
 };
 
 export function updateFX(dt) {
+  FX.snow?.update(dt);
   FX.decalMesh.position.z=G.coldRoad?.riding?G.s:0;
   for(const L of FX.lights){
     if(L.t>=L.max) continue;
@@ -582,6 +592,7 @@ export function updateFX(dt) {
     const u=Math.min(1,L.t/L.max),tail=1-u;
     L.l.intensity=L.I*tail*(L.max>=.19?(.74+.26*tail):1);
   }
+  FX.embers?.resolve(dt);
   if(FX.wave.age<.26){
     FX.wave.age+=dt;
     FX.wave.p.z+=G.v*FX.wave.wind*dt;
@@ -614,6 +625,8 @@ export function updateFX(dt) {
 }
 
 export function clearFX() {
+  FX.snow?.reset(); FX.embers?.reset();
+  G.airScene=null;G.crosswind=G.storm=0;
   FX.add.clear(); FX.alpha.clear(); FX.streaks.clear();
   FX.debris.length=FX.debrisMesh.count=0;
   FX.decalN=FX.decalCount=FX.decalMesh.count=0;

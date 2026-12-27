@@ -193,7 +193,7 @@ def main():
         pcm = sum(v['bytes'] for v in measured.values()) / 2**20
         print(f'PASS nine distinct recordings, {pcm:.1f} MiB total PCM across all plays', flush=True)
 
-        ev('__sim(10, .05)')
+        ev('__sim(12.6, .05)')
         pg.locator('.watch-report [data-a=home]').click()
         pg.wait_for_function("__G.state==='title' && !__G.survival && __A.ctx.state==='suspended'")
         ev('__begin(5);__sim(.12)')

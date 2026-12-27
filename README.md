@@ -6,7 +6,7 @@
 
 **[在线游玩](https://anima720.github.io/out-in-the-cold/)**　[最新离线版](https://github.com/Anima720/out-in-the-cold/releases/latest)　[《长夜守望》更新说明](docs/LONG_WATCH.md)
 
-单文件约 61 MiB，推荐使用电脑浏览器。首次打开会预热尾声和救援镜头。进入挑战时会单独准备航母甲板，按空格可直接前往雷达站。
+单文件约 63 MiB，推荐使用电脑浏览器。首次打开会预热尾声和救援镜头。各章在载入时准备角色、装备和特效，挑战模式还会提前绘制火炮阵地、海上编队和结算界面。航母甲板序幕可按空格跳过。
 
 故事接在「Down the Rabbit Hole」结尾：Delta Force「Metal」小队留下断后，矿井坍塌，官方记录写的是三人阵亡。玩家扮演小队长睡魔（Metal 0-1），带着特拉克和格林奇从地下爬出来——他们在矿里找到了马卡洛夫的去向「ОАЗИС（绿洲）」，扒上运矿列车。大桥断裂后，他们循着维修班的灯号穿过南闸，沿冰河赶往废弃雷达站，用最后的代价把情报送到普莱斯手上，最后交接到「Dust to Dust」。现行台词见[主线](src/speech-script.js)、[南岸、冰河与联合演习](src/winter-lines.js)和[留灯人](src/north-script.js)。
 
@@ -31,11 +31,15 @@
 - 在断桥下寻找三闪灯，按 `F` 读交接单。在机房按住 `F` 操作黄柄，守住卷扬机，闸门升起后从车尾上车。
 - 在车顶按 `A` / `D` 指挥司机换道。避开红色车道，绿色抢修箱可恢复 18 点耐久。左键操作重机枪，按 `R` 转回车头。遇到全线封锁，集中射击橙色油桶。
 
-## 长夜守望
+## 长夜守望 · 曙光防线
+
+**每波必须全歼。** 敌军不会因等待而撤离，最后一个目标会显示方向和距离。进入一楼后，敌军若在无人防守时占住机房，14 秒就能夺取雷达站。回到室内与敌人交火，或让雪隼队员守在室内，可以压回占领进度。主线战役沿用原有上传目标和屋顶重机枪。
+
+站内南墙的枪架有灯光标识，小地图标出位置。走到对应挂钩前按 `F` 取枪。军费不足 80、手中 RPG 打空且仍有重装载具时，可到室内补给箱按 `F` 取一发应急火箭弹，每 18 秒可领一次。
 
 敌军会抢占木箱与矮墙，短点射后缩回，同组士兵借火力掩护从侧翼移动。击中肩臂、胸腹与腿部会产生不同的反应，奔跑的步兵中弹后可能踉跄。灯下可辨认敌军的红色臂带和雪隼队员的蓝色臂带。
 
-守住第 25 波即可完成演练。最终波从三路投入 78 名步兵、两辆 BTR、两架武装直升机、一辆运兵车和一辆越野车。开局有 200 军费。击杀、守住一波都能获得军费，支援击杀按一半赏金结算。每波间歇按 `Enter` 可提前迎敌。离开雷达站 48 米超过 10 秒或阵亡即结束挑战。
+守住第 25 波即可完成演练。最终波从三路投入 78 名步兵、两辆 BTR、两架武装直升机、一辆运兵车和一辆越野车。开局有 200 军费。击杀、守住一波都能获得军费，支援击杀按一半赏金结算。每波间歇按 `Enter` 可提前迎敌。最终清场后，三架战机在晨光中飞向山脊。按 `空格` 或 `Enter` 可直接查看战报与勋章。离开雷达站 48 米超过 10 秒或阵亡即结束挑战。
 
 按 `B` 暂停并打开战地商店。数字键 1–4 当场补给，5–0、`L`、`U`、`O` 购买支援，`J` 和 `K` 购买工事。返回战斗后，再按一次对应键呼叫支援，或按住工事键原地施工。按 `T` 标记集火目标。
 
@@ -173,6 +177,15 @@ python tools/test_watch_radio.py
 python tools/test_watch_airstrike.py
 python tools/test_watch_terrain.py
 python tools/test_survival.py --images --endurance
+python tools/test_full_clear.py --images
+python tools/test_fieldcraft.py
+python tools/test_breach.py --images
+python tools/test_weather.py --images
+python tools/test_supply.py --images
+python tools/test_foley.py
+python tools/test_daybreak.py --images
+python tools/benchmark_entry.py chapters --frames 245
+python tools/benchmark_entry.py final lastwave --quality high --width 1920 --frames 3450
 python tools/test_sortie.py --images
 python tools/playtest_train.py
 python tools/benchmark_play.py winter --width 1600 --quality high --scenes bank winch ice convoy watch designate pilot gunship assault assault_pilot assault_gunship
@@ -197,7 +210,7 @@ URL 参数：`?q=low|medium|high` 画质，`?god=1` 无敌。难度（新兵 / �
 
 - three.js（MIT）
 - 部分材质/光照思路参考 [wquguru/fable52-fps-repro](https://github.com/wquguru/fable52-fps-repro)（MIT），源码里有注明
-- 首页配乐为原创编曲，使用 OpenAI Sound 生成的钢琴和弦乐采样及游戏内敲击声。长夜守望使用 OpenAI Sound 生成的八份原创管弦音源，剪辑成九段独立配乐。原战役配乐由 Gemini 生成。当前配音使用 OpenAI Sound 和 Qwen3-TTS 的合成声线，详见[配音说明](assets/speech/README.md)。
+- 首页配乐为原创编曲，使用 OpenAI Sound 生成的钢琴和弦乐采样及游戏内敲击声。长夜守望使用 OpenAI Sound 生成的八份原创管弦音源，剪辑成九段独立配乐，交火时另有四段管弦乐短句。罐笼、交互、机械与触碰声的制作说明见[音效目录](assets/sfx/README.md)。原战役配乐由 Gemini 生成。当前配音使用 OpenAI Sound 和 Qwen3-TTS 的合成声线，详见[配音说明](assets/speech/README.md)。
 - 第一人称手部网格：WebXR Input Profiles 的 generic-hand（© 2019 Amazon，MIT 许可，见 `assets/hand/LICENSE.md`），npm 包 `@webxr-input-profiles/assets`
 - 人物模型：Microsoft Rocketbox 人物库的 Military_Male_01/02/03/04/05、Police_Male_02、Pilot_Male_02（© 2020 Microsoft，MIT 许可，见 `assets/avatars/LICENSE.md`），由 `tools/avatar_convert.js` + `tools/make_avatars.py` 转换
 - 人物动作捕捉片段：同一 Rocketbox 库的呼吸待机、走/跑、蹲姿、坐姿动画（MIT，见 `assets/motion/LICENSE.md`），由 `tools/avatar_anims.js` 转换

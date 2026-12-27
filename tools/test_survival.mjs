@@ -71,6 +71,12 @@ test('first contact waits for prep or Enter, kills count once, clear is paid onc
   assert.equal(s.kills,2);
   assert.equal(s.supportKills,1);
   for(const id of ids.slice(3))resolveEnemy(s,id,'kill');
+  // The previous 80% rule accepted four out of five. No remaining
+  // contact can time out or disappear on the Enter shortcut.
+  for(let i=0;i<150;i++)advance(s,1,true,spawn);
+  assert.equal(s.cleared,0);assert.equal(s.phase,'combat');
+  assert.equal(s.live.size,1);assert.ok(s.live.has(ids[2]));assert.equal(s.bonus,0);
+  resolveEnemy(s,ids[2],'kill');
   const earned=s.money;
   advance(s,.05,false,spawn);
   assert.equal(s.phase,'prepare');
@@ -89,11 +95,33 @@ test('no passive income or record for waiting out an entire enemy wave', () => {
   for (let i=0;i<1300;i++) {
     advance(s,.05,false,()=>{});
     for (const id of s.live.keys()) resolveEnemy(s,id,'retreat');
-    if(s.phase==='prepare')assert.ok(s.timer<=9,'reset the opening timer when a wave withdraws in full');
+    if(s.phase==='prepare')assert.equal(s.wave,0);
   }
   assert.equal(s.cleared,0);
   assert.equal(s.money,money);
-  assert.ok(s.wave<=1);
+  assert.equal(s.wave,1);assert.equal(s.live.size,5);assert.equal(s.phase,'combat');
+});
+test('neither a stale removal nor a long delay may end the 25th wave at 83/84',()=>{
+  const s=createRun();s.cleared=24;s.plan=wavePlan(25);
+  const goal=s.plan.units.length;
+  assert.equal(goal,84);
+  for(let i=0;i<goal;i++){
+    advance(s,5,true,(_,id)=>{if(id<goal)resolveEnemy(s,id,'kill');});
+  }
+  const cost=s.money,last=s.live.get(goal);
+  assert.ok(last);assert.equal(s.waveKills,83);
+  for(const cause of ['retreat','removed','expired',undefined]){
+    assert.equal(resolveEnemy(s,goal,cause),0);
+    advance(s,150,true,()=>assert.fail('extra dispatch'));
+    assert.equal(s.live.size,1);assert.equal(s.cleared,24);
+  }
+  s.live.clear();
+  advance(s,1,true,()=>assert.fail('extra dispatch'));
+  assert.equal(s.phase,'combat');assert.equal(s.money,cost);
+  s.live.set(goal,last);resolveEnemy(s,goal,'support');
+  advance(s,.1,false,()=>{});
+  assert.equal(s.phase,'victory');assert.equal(s.waveKills,84);
+  assert.equal(s.supportKills,1);assert.equal(s.cleared,25);
 });
 test('vehicle and driver share one bounty, including half credit for an assisted SUV kill',()=>{
   const s=createRun();

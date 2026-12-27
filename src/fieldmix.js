@@ -1,4 +1,5 @@
 // Keep the score and effects faders independent, including wet tails and diegetic radio sounds.
+import { changeSpace,fieldScore,stopSwell } from './battle-audio.js';
 import { G, clamp } from './core.js';
 
 const battles = new Set(['p1fight','p2fight','fight','turret','p5defend','p5jugg','p5final']);
@@ -38,6 +39,11 @@ function glide(param,value,ctx,duration) {
 export function mixMode(A,mode) {
   const f=A.field;
   if(!f) return;
+  const changing=f.mode!==mode;
+  if(changing||mode==='watch'){
+    stopSwell(A);
+    f.situation=null;f.nextSwell=0;
+  }
   f.mode=mode; f.refresh=0;
   if(!battles.has(mode)&&!calm.has(mode)) {
     f.pressure=0;
@@ -57,7 +63,7 @@ export function mixScene(A,dt,P) {
   const ctx=A.ctx;
   const space=G.lvl===1?'tunnel':A.space||'open';
   if(f.space!==space) {
-    f.space=space;
+    f.space=space;changeSpace(A,space);
     const tunnel=space==='tunnel', room=space==='room';
     glide(f.wet.gain,tunnel ? .74:room ? .34:0,ctx,.16);
     glide(f.wall.frequency,tunnel?2850:4350,ctx,.18);
@@ -66,10 +72,11 @@ export function mixScene(A,dt,P) {
   // A metal roof rolls off the wind, wheels and rotor wash. Devices in the room remain clear.
   const enclosed=space!=='open';
   for(const h of A.loops) h.cover?.(enclosed);
-  if(!battles.has(f.mode)&&!calm.has(f.mode)) return;
+  const watch=f.mode==='watch'&&G.survival?.phase==='combat';
+  if(!watch&&!battles.has(f.mode)&&!calm.has(f.mode)) return;
   let pressure=0;
   for(const e of G.enemies){
-    if(!e.h?.alive) continue;
+    if(!e.h?.alive||e.h.hidden||e.h.removed||e.h.sit) continue;
     const d=e.h.pos.distanceToSquared(P.pos);
     pressure+=.37*clamp(1-d/1300,0,1);
     if(pressure>=1) break;
@@ -78,7 +85,8 @@ export function mixScene(A,dt,P) {
   pressure=clamp(pressure+(G.t-P.lastHit<1.5 ? .36:0),0,1);
   // Fast attack, longer release. During a fight keep the mix open long enough between waves.
   f.pressure+=(pressure-f.pressure)*(pressure>f.pressure ? .33:.045);
-  const action=battles.has(f.mode);
+  const action=watch||battles.has(f.mode);
+  fieldScore(A,action,P);
   const level=(action ? .80:.71)+(action ? .32:.14)*f.pressure-.24*wounded;
   const cutoff=(action?7200:5100)+10500*f.pressure-2600*wounded;
   glide(f.level.gain,level,ctx,.21);

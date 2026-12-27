@@ -401,7 +401,7 @@ export function rideRoad(v,dt,ground) {
   rig.steer=dt&&!v.skid?damp(rig.steer,target,5,dt):target;
   const k=Math.min(1,v.v/4),jounce=k*.012*Math.sin(v.s*1.85);
   v.pos.y+=jounce;
-  const tilt=rig.steer*.063*k;
+  const tilt=rig.steer*.063*k+(rig.list||0)+.022*(v.faults?.shudder||0)*Math.sin(v.s*4.8);
   let i=0;
   for(const z of layout.axles)for(const a of sides) {
     const x=layout.tread*a,y=ground(v.pos.x+x*c+z*s,v.pos.z+z*c-x*s);

@@ -1,6 +1,7 @@
 // Sight is sampled from the current pose. AI decisions consume copies, never live player vectors.
 // A report keeps the witness's original timestamp and cannot itself be relayed.
 import { G, THREE } from './core.js';
+import { screened } from './field-screen.js';
 import { J } from './humans.js';
 import { los, groundY, rayBoxes } from './physics.js';
 
@@ -59,7 +60,8 @@ export function scanContact(e, dt, eye, range = Infinity, ignore = null, force =
   if (force || e.losT <= 0 || (e.seen && !knownContact(e))) {
     // Stagger the regular checks. A shot, or a completed peek, always gets a fresh check.
     e.losT = (ignore ? 0.16 : 0.23) + (e.h?.phase % 1 || 0) * 0.065;
-    let visible = !away && p?.alive && !e.h?.firstPose && eye.distanceToSquared(p.eye) < range * range
+    if(G.storm>.25&&G.lvl===5)range=Math.min(range,91-46*G.storm);
+    let visible = !away && p?.alive && !screened(eye,p.eye) && !e.h?.firstPose && eye.distanceToSquared(p.eye) < range * range
       && (los(eye, p.eye, ignore) ? p.eye : los(eye, p.chest, ignore) ? p.chest : null);
     // Only the station challenge installs this hook. The sighting still
     // goes through the common memory and radio rules below.

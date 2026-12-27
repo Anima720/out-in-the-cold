@@ -1,6 +1,6 @@
 import { prepareFieldArm } from './field-geometry.js';
 import { initPacing, resetScale, frameTime, fitDisplay } from './pacing.js';
-import { stage, staged, invalidateStage, needsStage, cancelPreparation } from './preflight.js';
+import { stage, staged, submitted, invalidateStage, needsStage, cancelPreparation } from './preflight.js';
 import { updateOrder } from './command.js';
 import { G, THREE, clamp, rr } from './core.js';
 import { mixScene } from './fieldmix.js';
@@ -68,6 +68,7 @@ async function boot() {
   buildDShK();
   initHUD();
   addEventListener('resize', applyRes);
+  canvas.addEventListener('webglcontextrestored',applyRes);
   G.onLockChange = (locked) => { if (!locked && G.state === 'play' && !G.paused) pause(true); };
   G.onRetry = (k, step) => { HUD.hideMenu(); begin(k, step); };
   G.saveCk = (k) => { if (window.__ready && CHECKPOINT.has(k)) save('ck', k); };
@@ -225,7 +226,7 @@ function replayFilm(which){
 
 function begin(k,step,keysOnly=false) {
   if (!CHECKPOINT.has(k)&&k!==NORTH&&k!==SURVIVAL) return;
-  cancelPreparation();
+  invalidateStage();
   leaveExtras();
   clearInput();
   if (G.cineRestore) G.cineRestore();
@@ -261,7 +262,7 @@ let clackAcc = 0;
 function ambience(dt) {
   if (!A.on) return;
   mixScene(A,dt,P);
-  if (G.lvl !== 2) { A.trainLoop.setVol(0); A.windLoop.setVol(G.lvl === 1 ? 0.04 : A.space === 'room' ? .13 : .30); A.windLoop.setRate(G.lvl === 1 ? 0.6 : 0.95); return; }
+  if (G.lvl !== 2) { A.trainLoop.setVol(0); A.windLoop.setVol(G.lvl === 1 || A.space==='tunnel' ? 0.04 : A.space === 'room' ? .13 : .30+.15*(G.storm||0)); A.windLoop.setRate(G.lvl === 1 ? 0.6 : 0.95+.13*(G.storm||0)); return; }
   const v = G.v;
   const dRear = Math.max(0, P.pos.z - 32, -70 - P.pos.z);
   const near = clamp(1 - dRear / 160, 0, 1);
@@ -314,7 +315,10 @@ function tick(rdt, render) {
   }
   updateHUD(rdt);
   updateListener(G.camera);
-  if (render && !G.stillFrame && !needsStage()) {
+  // The report has a static camera and no actors. Keep one clean frame
+  // under the DOM and redraw it only when the drawing buffer changes.
+  const report=G.survival&&(G.state==='end'||G.state==='fail')?G.survival:null;
+  if (render && !report?.presented && !G.stillFrame && !needsStage()) {
     if (PP.composer) renderPost(rdt, G.state === 'play' ? clamp(1 - P.health / 60, 0, 1) : 0, G.state === 'play' ? clamp((1 - G.timeScale) * 1.3, 0, 1) : 0);
     else {
       const r = G.renderer;
@@ -326,10 +330,12 @@ function tick(rdt, render) {
       G.survival?.wing?.renderPass?.(G.renderer);
       G.survival?.battery?.render(G.renderer);
     }
+    if(report)report.presented=true;
   }
   endFrame();
 }
 function applyRes() {
+  if(G.survival)G.survival.presented=false;
   const r=G.renderer;
   resizePost(fitDisplay(r,Q));
   onResize();
@@ -353,13 +359,14 @@ function frame(now) {
     }
     const loading = stage(WP);
     if (loading === 1) return;
-    if (loading === -1) { clearInput(); rdt = 0; }
+    if (loading < 0) { clearInput(); rdt = 0; }
     else frameTime(raw);
     if (window.__freeze) rdt = 0;
     G.real += rdt;
     tick(rdt, true);
     if (needsStage()) return;
-    if (loading === -1) { staged(); last = performance.now(); }
+    if (loading === -1) { submitted(); return; }
+    if (loading === -2) { staged(); last = performance.now(); }
     window.__frames = (window.__frames || 0) + 1;
   }
   catch (e) { console.error(e); window.__errors = window.__errors || []; window.__errors.push(String(e && e.stack || e)); }

@@ -2,6 +2,7 @@
 // linking during a live attack. Resources belong to one station, not a flight.
 import { G, THREE as T } from './core.js';
 import { makeAvatar } from './avatars.js';
+import { primeDetail } from './actor-detail.js';
 import { HR } from './humans.js';
 import { bikeRig } from './relief-bike.js';
 import { standbyLift } from './relief-flight.js';
@@ -18,7 +19,7 @@ export function airStage(){
   const landscape=new T.Group();
   landscape.name='Station • air operations';
   let cockpit,horizon,prepared=false,submitted=false,disposed=false;
-  let lift,clouds,vehicles=[];
+  let lift,clouds,vehicles=[],beam;
   const precache=[
     ()=>bikeRig(),()=>roadRig('suv'),()=>roadRig('truck'),()=>carrier(),
     ()=>({group:buildHindHeli()})
@@ -45,13 +46,16 @@ export function airStage(){
   function traverse(visit){
     // The first wave has no live actors at stage time. Include both
     // factions and the instanced arm variant without spawning a soldier.
-    for(const [variant,team,name] of [[0,'ru',''],[1,'ru',''],[2,'ru',''],['mm03','us','雪隼1号'],['jugg','jg','']]){
+    for(const [variant,team,name] of [[0,'ru',''],[1,'ru',''],[2,'ru',''],['jugg','jg',''],
+      [1,'us','雪隼1号'],[2,'us','雪隼2号'],[0,'us','雪隼3号']]){
       const sample=makeAvatar(variant,team,name);
       if(sample){
-        try{sample.mesh.traverse(visit);}finally{sample.dispose();}
+        try{primeDetail(sample);sample.mesh.traverse(visit);}finally{sample.dispose();}
       }
     }
     for(const mesh of HR.f.ru.weapons)visit(mesh);
+    beam??=new T.Mesh(new T.CylinderGeometry(1,1,1,6),new T.MeshBasicMaterial({toneMapped:false}));
+    visit(beam);
     for(const v of vehicles)v.group.traverse(visit);
     landscape.traverse(visit);
     lift?.traverse(visit);
@@ -86,6 +90,7 @@ export function airStage(){
   function dispose(){
     if(disposed)return;
     disposed=true;detach();
+    if(beam){beam.geometry.dispose();beam.material.dispose();beam=null;}
     horizon?.dispose();cockpit?.dispose();clouds?.dispose();lift?.dispose();
     releaseVehicles();
     horizon=cockpit=null;

@@ -11,9 +11,10 @@ const ceiling=[[-4,3.86,0,4.3,5.1],[0,3.86,0,6.2,5.6],[4,3.86,0,4.3,5.1]];
 
 // First-person weapons have a separate scene. Evaluate the actual lamp
 // cones at the user's hands and blend their directions in world space.
-export function sampleWorkLight(x,y,z,out){
+export function sampleWorkLight(x,y,z,out,grid){
   let power=0;
   out.set(0,0,0);
+  if(grid&&!grid.power.value){out.y=1;return 0;}
   const inside=Math.abs(x)<7.86&&Math.abs(z)<4.89&&y<4.18;
   for(const [lx,ly,lz,energy,r] of (inside?ceiling:bulbs)){
     if(!inside&&(z*lz<0||y>4.26))continue;
@@ -23,7 +24,9 @@ export function sampleWorkLight(x,y,z,out){
     const k=weight/Math.sqrt(d2+.0001);
     out.x+=dx*k;out.y+=dy*k;out.z+=dz*k;power+=weight;
   }
-  if(!inside)for(const [lx,lz,h,tx,tz,r] of lamps){
+  if(!inside)for(let i=0;i<lamps.length;i++){
+    if(grid&&!grid.pools.value[i].w)continue;
+    const [lx,lz,h,tx,tz,r]=lamps[i];
     const t=1-y/h;
     if(t<=0)continue;
     const dx=lx-x,dy=h-y,dz=lz-z,ax=tx-lx,az=tz-lz;
@@ -154,7 +157,7 @@ function lanes(base){
       `)
       .replace('#include <aomap_fragment>',`
         #include <aomap_fragment>
-        float beamN=(worn.g*.628+lanes.a*.465)*(1.-.71*max(worn.r,lanes.b))*(.97+.27*salt);
+        float beamN=(worn.g*.628+lanes.a*.465)*circuit*(1.-.71*max(worn.r,lanes.b))*(.97+.27*salt);
         vec3 tungsten=vec3(.497,.233,.058);
         reflectedLight.indirectDiffuse+=tungsten*beamN*spillPower*diffuseColor.rgb;
         reflectedLight.indirectSpecular+=tungsten*beamN*spillPower*groove*.052;
@@ -171,7 +174,7 @@ export function nightApron(station){
   // sacks as well as the masonry. The outlying towers use the baked mask.
   for(const [x,y,z,energy,radius] of bulbs){
     const bulb=new T.PointLight(0xffbc79,energy,radius,1.78);
-    bulb.position.set(x,y,z);group.add(bulb);
+    bulb.userData.power=energy;bulb.position.set(x,y,z);group.add(bulb);
   }
   return {group,day:station.ground.material,snow:lanes(station.ground.material)};
 }

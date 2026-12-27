@@ -1,3 +1,4 @@
+import { combatLog } from './watch-ribbons.js';
 import { read, save } from './preferences.js';
 
 // A file or offline build can still keep a session record through preferences.js.
@@ -15,7 +16,8 @@ export function survivalBest() {
 }
 export function saveRecord(s) {
   const r=survivalBest();
-  if (s.cleared<r.wave || s.cleared===r.wave && s.kills<=r.kills) return false;
+  const faster=s.cleared===FINAL_WAVE&&s.kills===r.kills&&Math.floor(s.time)<r.time;
+  if (s.cleared<r.wave || s.cleared===r.wave && s.kills<=r.kills&&!faster) return false;
   save(RECORD, JSON.stringify({wave:s.cleared, kills:s.kills, time:Math.floor(s.time)}));
   return true;
 }
@@ -98,9 +100,10 @@ export const preparationSeconds=cleared=>cleared===FINAL_WAVE-1?20:cleared?Math.
 export function createRun() {
   return {
     phase:'prepare', time:0, timer:preparationSeconds(0), wave:0, cleared:0, plan:wavePlan(1),
-    serial:0, sent:0, live:new Map(), waveTime:0, waveKills:0, kills:0, supportKills:0,
+    feats:combatLog(),serial:0, sent:0, live:new Map(), waveTime:0, waveKills:0, kills:0, supportKills:0,
     money:200, earned:0, spent:0, armor:0, maxArmor:80, bonus:0, stock:{}, cool:{}, squad:[], transports:[],
     absorb(amount) {
+      if(amount>0&&this.phase==='combat')this.feats.hurt=true;
       const stopped=Math.min(this.armor,amount*.7);
       this.armor-=stopped;
       return amount-stopped;
@@ -113,9 +116,11 @@ function pay(s,amount) {
 }
 export function resolveEnemy(s,id,cause) {
   if (s.phase!=='combat' || !s.live.has(id)) return 0;
+  if(cause!=='kill'&&cause!=='support')return 0;
   const unit=s.live.get(id);
   s.live.delete(id);
-  if (cause==='retreat') return 0;
+  if(unit.role==='hind')s.feats.air++;
+  if(unit.role==='btr')s.feats.armor++;
   s.kills++; s.waveKills++;
   if (cause==='support') s.supportKills++;
   return pay(s,unit.bounty*(cause==='support'?.5:1));
@@ -126,7 +131,7 @@ export function advance(s,dt,skip,spawn) {
   for(const key in s.cool) s.cool[key]=Math.max(0,s.cool[key]-dt);
   if (s.phase==='prepare') {
     if (!skip && s.timer>0) return;
-    s.wave=s.cleared+1; s.phase='combat'; s.sent=0;
+    s.wave=s.cleared+1; s.phase='combat'; s.sent=0;s.feats.hurt=false;
     s.timer=0; s.waveTime=0; s.waveKills=0; s.bonus=0;
   }
   s.waveTime+=dt;
@@ -138,20 +143,20 @@ export function advance(s,dt,skip,spawn) {
     spawn(unit,id);
     return;
   }
-  if (s.live.size) return;
-  // An inaccessible actor can withdraw without yielding money. A completely
-  // unattended wave neither pays, advances the record, nor builds up a queue.
-  if (s.waveKills) {
-    s.cleared=s.wave;
-    s.bonus=pay(s, Math.round(bonus*s.waveKills/units.length));
-    if(s.cleared===FINAL_WAVE){
-      s.phase='victory'; s.timer=0;
-      return;
-    }
-    s.plan=wavePlan(s.cleared+1);
+  // An absent actor, a late callback and an empty world are all distinct
+  // from a confirmed elimination. Require the complete dispatch ledger.
+  if(s.sent!==units.length||s.live.size||s.waveKills!==units.length)return;
+  const f=s.feats;
+  if(f.hurt)f.run=0;
+  else {f.clean++;f.run++;f.streak=Math.max(f.streak,f.run);}
+  s.cleared=s.wave;
+  s.bonus=pay(s,bonus);
+  if(s.cleared===FINAL_WAVE){
+    s.phase='victory';s.timer=0;
+    return;
   }
-  s.phase='prepare';
-  s.timer=preparationSeconds(s.cleared);
+  s.plan=wavePlan(s.cleared+1);
+  s.phase='prepare';s.timer=preparationSeconds(s.cleared);
 }
 
 export const SHOP = [

@@ -188,7 +188,8 @@ export function batteryFilm(kind,spec){
     }finally{r.setRenderTarget(target);}
     r.compile(panel,flat);
   }
-  function start(){G.hud.root.append(label);}
+  function hide(){label.remove();}
+  function start(){captured=-1;label.hidden=true;G.hud.root.append(label);}
   function render(r,t){
     const hide=G.paused||G.state!=='play'||input.rmb||input.waiting||G.survival?.building;
     label.hidden=!!hide;
@@ -213,6 +214,5 @@ export function batteryFilm(kind,spec){
     }
   }
   function dispose(){label.remove();rig.dispose?.();kit.dispose();}
-  if(G.paused)prime(G.renderer);
-  return {start,render,dispose};
+  return {start,render,hide,prime,dispose};
 }

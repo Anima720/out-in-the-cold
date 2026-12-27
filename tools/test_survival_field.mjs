@@ -96,11 +96,17 @@ try {
   const stuck=G.enemies[0];
   assert.ok(requestToken(stuck));
   for(let i=0;i<60*68;i++){ G.t+=dt; updateField(s,dt); }
-  assert.equal(stuck.h.removed,true); assert.equal(s.live.size,0);
-  assert.equal(stuck.h.hidden,true,'aircraft must release their lock on departing infantry');
-  assert.equal(TOK.n,0); assert.equal(s.kills,0); assert.equal(s.earned,0);
-  assert.equal(G.enemies.length,0);
-  console.log('PASS stranded contacts release tokens and withdraw without cash or corpses');
+  assert.ok(!stuck.h.removed&&!stuck.h.hidden&&stuck.h.alive);
+  assert.ok(s.live.has(stuck.watch.id)&&stuck.watch.attempts>1);
+  assert.equal(TOK.n,0);assert.equal(s.kills,0);assert.equal(s.earned,0);
+  assert.equal(G.enemies.length,1);
+  stuck.h.pos.y=-31;stuck.h.hp=19;updateField(s,dt);
+  assert.ok(Number.isFinite(stuck.h.pos.y)&&stuck.h.pos.y>-10);
+  stuck.h.remove();updateField(s,dt);
+  const rescued=G.enemies[0];
+  assert.ok(rescued!==stuck&&rescued.h.hp===19&&rescued.watch.id===stuck.watch.id);
+  assert.equal(s.live.size,1);assert.equal(s.earned,0);
+  console.log('PASS stranded soldiers re-route, missing transforms and slots retain their original ticket and health');
 
   reset(); tick();
   const seen=G.enemies[0];

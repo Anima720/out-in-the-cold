@@ -1,4 +1,5 @@
 import { fitDisplay } from './pacing.js';
+import { airMass } from './whiteout.js';
 import { WorldScene } from './active-groups.js';
 import { makePost14, SPAN_DISTANCE, triples } from './track14.js';
 import { G, THREE, mulberry32, clamp, smooth, damp } from './core.js';
@@ -247,10 +248,10 @@ function makeSnow(count) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false,
     name:'Snowfall',
-    uniforms: { uOffset: { value: new THREE.Vector3() }, uSway: { value: 0 }, uCam: { value: new THREE.Vector3() }, uBox: { value: box }, uSize: { value: 0.09 }, uPx: { value: G.renderer?.domElement?.height ?? innerHeight }, uAlpha: { value: 0.9 }, ...IN.u },
+    uniforms: { uOffset: { value: new THREE.Vector3() }, uSway: { value: 0 }, uCam: { value: new THREE.Vector3() }, uBox: { value: box }, uSize: { value: 0.078 }, uStorm:{value:0},uVelocity:{value:new THREE.Vector3()}, uPx: { value: G.renderer?.domElement?.height ?? innerHeight }, uAlpha: { value: 0.9 }, ...IN.u },
     vertexShader: `
       uniform vec3 uOffset; uniform vec3 uCam; uniform vec3 uBox; uniform float uSize; uniform float uPx, uSway;
-      attribute float aRnd; varying float vA;${IN_GLSL}
+      attribute float aRnd; varying float vA; varying vec3 vSweep; uniform vec3 uVelocity;uniform float uStorm;${IN_GLSL}
       void main(){
         vec3 p = position + uOffset;
         p.x += sin(aRnd*61.0 + uSway)*0.7;
@@ -260,21 +261,28 @@ function makeSnow(count) {
         gl_Position = projectionMatrix * mv;
         float dist = -mv.z;
         float size = uSize*uPx*(.45+aRnd)/max(dist,.3);
-        gl_PointSize = clamp(size,1.6,max(1.6,uPx*.024));
+        vec2 motion=(mat3(viewMatrix)*uVelocity).xy;
+        float velocity=length(motion);
+        float line=1.+(.22+uStorm)*smoothstep(2.,13.,velocity)*(.9+.87*aRnd);
+        vSweep=vec3(motion/max(.03,velocity),line);
+        if(velocity<.03)vSweep.xy=vec2(1.,0.);
+        gl_PointSize=clamp(size*line,1.6,max(1.6,uPx*.027));
         // Fade at all wrap planes, including the closer ceiling and sides.
         // Spread subpixel flakes while preserving their integrated opacity.
         vec2 edge=abs(relative.xy)/uBox.xy;
-        float coverage=min(1.,size/gl_PointSize);
+        float coverage=min(1.,size*line/gl_PointSize)/sqrt(line);
         vA=coverage*coverage*(1.-smoothstep(.43,.5,max(edge.x,edge.y)))
           *(1.-smoothstep(uBox.z*.28,uBox.z*.5,length(relative)))*smoothstep(.45,1.65,dist);
         if(vA>0. && uInN>0)vA*=1.-smoothstep(.02,.3,indoorK(p));
         if(vA<.001)gl_Position=vec4(2.,2.,2.,1.);
       }`,
     fragmentShader: `
-      uniform float uAlpha,uNight; varying float vA;
+      uniform float uAlpha,uNight; varying float vA;varying vec3 vSweep;
       void main(){
         vec2 c=gl_PointCoord-.5;
-        float a=(1.-smoothstep(.05,.5,length(c*vec2(.94,1.13))))*vA*uAlpha;
+        c.y=-c.y;
+        vec2 oriented=vec2(dot(c,vSweep.xy),dot(c,vec2(-vSweep.y,vSweep.x))*vSweep.z);
+        float a=(1.-smoothstep(.05,.5,length(oriented*vec2(.94,1.13))))*vA*uAlpha;
         if(a<.005)discard;
         gl_FragColor=vec4(mix(vec3(.84,.9,.97),vec3(.21,.32,.46),uNight),a);
       }`,
@@ -333,13 +341,17 @@ function makeDrift() {
     fog:true,color:0xdce7f3,side:THREE.DoubleSide,forceSinglePass:true});
   m.onBeforeCompile=sh=>{
     sh.uniforms.flow={value:flow};
-    sh.vertexShader='attribute vec3 root;uniform vec2 flow;varying float wake;\n'+sh.vertexShader
+    sh.uniforms.whiteout=W.snow.material.uniforms.uStorm;
+    sh.vertexShader='attribute vec3 root;uniform vec2 flow;uniform float whiteout;varying float wake;\n'+sh.vertexShader
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         vec2 size=vec2(88.,104.);
         vec2 centre=mod(root.xy+flow*vec2(root.z,1.)-cameraPosition.xz+size*.5,size)-size*.5;
         transformed.xz+=centre+cameraPosition.xz;
+        transformed.y*=1.+whiteout*(.7+root.z);
         wake=(1.-smoothstep(30.,42.,length(centre)))*smoothstep(1.5,7.,distance(transformed.xz,cameraPosition.xz));`);
-    sh.fragmentShader='varying float wake;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.a*=wake;');
+    sh.fragmentShader='varying float wake;\n'+sh.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+      vec2 tuft=abs(vMapUv-.5)*2.;
+      diffuseColor.a*=wake*(1.-smoothstep(.46,.98,max(tuft.x,tuft.y)))*.64;`);
   };
   m.customProgramCacheKey=()=>'spindrift';
   indoorClip(m);
@@ -719,14 +731,17 @@ export function updateWorld(dt) {
   }
   // fog
   W.fogDensity = damp(W.fogDensity, W.fogTarget, 0.5, dt);
-  G.scene.fog.density = W.fogDensity;
+  const gust=airMass(dt,W.snowWind);
+  const storm=G.sortie?0:G.storm;
+  G.scene.fog.density=W.fogDensity+(G.lvl===5?.0046:.0015)*storm;
   // snow
   const cam = G.camera;
   // A long swell and shorter gusts. Snow is integrated in the train frame.
-  const gust = .85 + .34*Math.sin(G.t*.56) + .24*Math.sin(G.t*1.46);
   W.crystals.value=1-.84*smooth(Math.abs(G.v)/13);
-  W.snowOffset.x += W.snowWind.x * dt * (G.lvl === 3 ? 2.2 : 1.25) * gust;
-  W.snow.material.uniforms.uAlpha.value = .42 + .27*gust;
+  W.snowOffset.x+=G.crosswind*dt;
+  W.snow.material.uniforms.uAlpha.value=.47+.28*gust+.32*storm;
+  W.snow.material.uniforms.uStorm.value=storm;
+  W.snow.material.uniforms.uVelocity.value.set(G.crosswind,W.snowWind.y,W.snowWind.z+G.v);
   W.snowOffset.y += W.snowWind.y * dt;
   W.snowOffset.z += (G.v + W.snowWind.z) * dt;
   W.snowOffset.x %= 70; W.snowOffset.y %= 36; W.snowOffset.z %= 110;
@@ -748,9 +763,9 @@ export function updateWorld(dt) {
   }
   if (W.drift) for (const d of W.drift) {
     const flow=d.userData.flow;
-    flow.x+=dt*(W.snowWind.x*.6+1.6);flow.y+=dt*(G.v+1.7);
-    d.material.opacity=(.28+fogK*.17)*(G.north ? .55 : 1);
-    d.material.color.set(G.north?0x9caec3:0xdce7f3);
+    flow.x+=dt*G.crosswind*.77;flow.y+=dt*(G.v+W.snowWind.z+.42);
+    d.material.opacity=(.25+fogK*.14+.42*storm)*(G.north ? .55 : 1);
+    d.material.color.set(G.north?0x9caec3:G.survival?0xbad2ee:0xdce7f3);
   }
   IN.cam = IN.boxes.length ? indoorAt(cam.position) : 0;
   // falling mid span

@@ -75,3 +75,9 @@ Regenerate with `python3 -I tools/make_steps.py <dir holding partial clones of o
 
 The four new effects `railbed0`, `rotorcraft0`, `windowpane0` and `knockcode0` were generated with OpenAI Sound.
 Their sources and loop preparation are documented in [signal-audio.md](../signal-audio.md).
+
+## Dawn defense and campaign interactions
+
+The new mechanical and contact effects were generated with OpenAI Sound. [mix_foley.py](../../tools/mix_foley.py) cuts 31 effects including the lift gate, travel bell, tension, brake, roller impacts and five padded loops. [foley.js](../../src/foley.js) defines playback windows and fallbacks. The cage motor and passing roller sounds track lift motion.
+
+[mix_front.py](../../tools/mix_front.py) cuts the engine stall and two flypast effects, plus four separate orchestral accents in the music directory. Both scripts take the corresponding dry WAV source directory and use FFmpeg and NumPy. Published builds use the MP3 files in the repository directly. The original masters are kept outside the release.

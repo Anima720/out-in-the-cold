@@ -4,6 +4,7 @@ import { installVoices, voiceBank, speak, fieldCall, followVoices } from './voic
 import { prefs } from './preferences.js';
 import { installMix, mixMode } from './fieldmix.js';
 import { watchTrack, watchBank } from './watch-score.js';
+import { createFieldSound,obstruction,propagate,resetPressure } from './battle-audio.js';
 import { G, clamp, THREE } from './core.js';
 
 // Synthesized fallback banks are immediately usable while the packaged recordings decode.
@@ -56,6 +57,8 @@ function useBank(ctx) {
   return bank;
 }
 
+import { isFoley, prepareFoley, installFoley } from './foley.js';
+
 export function bytes64(b64) {
   if (Uint8Array.fromBase64) return Uint8Array.fromBase64(b64).buffer;
   const bin=atob(b64), a=new Uint8Array(bin.length);
@@ -73,16 +76,20 @@ const REC_G = 0.75; // recorded shots are peak-normalised, energy in a short tra
 // o.self: the player's own gun (centred, with mechanics); otherwise o.pos (or a far-away default) gets distance treatment
 export function gunShot(cls, o = {}) {
   if (!A.on || !A.gun) return null;
-  const C = GUNS[cls] || GUNS.ak, B = A.gun[cls] || A.gun.ak, ctx = A.ctx, t0 = ctx.currentTime + (o.delay || 0);
+  const C = GUNS[cls] || GUNS.ak, B = A.gun[cls] || A.gun.ak, ctx = A.ctx;
   const self = !!o.self, slow = o.noSlow ? 1 : Math.max(0.35, G.timeScale ** 0.5), vol = o.vol ?? 1, sp = A.space || 'open';
   const d = self ? 0 : o.pos && A.lpos ? o.pos.distanceTo(A.lpos) : 90;
   if (!Number.isFinite(d) || (!self && A.voices > 70 && d > 25)) return null;
+  const t0=ctx.currentTime+(o.delay||0)+(!self&&o.pos?propagate(A,o.pos,d):0);
+  const behind=!self&&obstruction(A,o.pos,d);
   const rate = (o.rate || 1) * (1 + (Math.random() * 2 - 1) * 0.03) * slow;
   const pk = ctx.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 700 + Math.random() * 2800; pk.Q.value = 0.8; pk.gain.value = (Math.random() * 2 - 1) * 3;
   let out = pk, lpf = 0;
-  if (!self) { lpf = o.lp || clamp(15000 * Math.exp(-d / 38), 650, 15000) * (sp === 'open' ? 1 : 0.8); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = lpf; lp.Q.value = 0.6; pk.connect(lp); out = lp; }
+  if (!self) { lpf = o.lp || clamp(15000 * Math.exp(-d / 38), 650, 15000) * (sp === 'open' ? 1 : 0.8); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; if(behind)lpf=Math.min(lpf,1320); lp.frequency.value = lpf; lp.Q.value = 0.6; pk.connect(lp); out = lp; }
   if (o.pos) { const p = panner(o.pos, o.ref || 6, o.roll ?? 1); out.connect(p); out = p; }
+  if(behind)out=chainLoss(out,.52);
   out.connect(A.sfx);
+  if(A.acoustics&&o.rev!==0&&sp!=='tunnel')out.connect(A.acoustics.ridge);
   if (o.rev !== 0) out.connect(gain(self ? 0.07 : (o.rev ?? 0.3) * 0.6, A.revSend));
   const cg = B.g ? B.g * REC_G : CLOSE_G, cr = rate * (B.r || 1);
   if (self) {
@@ -121,6 +128,7 @@ export function footstep(surf, o = {}) {
   A.voices++; A.nSteps = (A.nSteps || 0) + (o.pos ? 1000 : 1); s.onended = () => { A.voices--; }; s.start(ctx.currentTime + (o.delay || 0));
 }
 
+function chainLoss(node,v){ const g=gain(v); node.connect(g); return g; }
 function gain(v, dest) { const g = A.ctx.createGain(); g.gain.value = v; if (dest) g.connect(dest); return g; }
 
 // Gain after ducking so blast recovery and voice fades respect both sliders.
@@ -160,9 +168,11 @@ export function initAudio() {
   A.rev.buffer = ir;
   A.revOut = gain(0.28, A.fxLevel); A.rev.connect(A.revOut);
   A.revSend = gain(1, A.rev);
+  createFieldSound(A);
   installMix(A);
   A.prepared = !!cached;
   Object.assign(A,useBank(ctx));
+  prepareFoley(A);
   initMusic();
   A.on = true;
   return true;
@@ -203,7 +213,15 @@ export function play(name, o = {}) {
   const ctx = A.ctx, src = ctx.createBufferSource();
   src.buffer = buf;
   src.playbackRate.value = (o.rate || 1) * (1 + (o.vary ?? 0.04) * (Math.random() * 2 - 1)) * (o.noSlow ? 1 : Math.max(0.35, G.timeScale ** 0.5));
+  const farReport=o.pos&&A.lpos&&['explosion','crash_big','tear'].includes(name);
+  const d=farReport?A.lpos.distanceTo(o.pos):0;
+  if(!Number.isFinite(d))return null;
+  const delay=o.delay??(farReport?propagate(A,o.pos,d):0);
   let node = src;
+  if(farReport&&obstruction(A,o.pos,d)){
+    const oc=ctx.createBiquadFilter();oc.type='lowpass';oc.Q.value=.48;
+    oc.frequency.value=1140;node.connect(oc);node=chainLoss(oc,.71);
+  }
   if (o.lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; node.connect(f); node = f; }
   if (o.pos && A.lpos) { // air absorption: far crashes and blasts arrive as a dull boom, not a full-range copy at lower volume
     const dd = A.lpos.distanceTo(o.pos);
@@ -212,10 +230,11 @@ export function play(name, o = {}) {
   const g = gain(o.vol ?? 1); node.connect(g); node = g;
   if (o.pos) { const p = panner(o.pos, o.ref || 5, o.roll ?? 1); node.connect(p); node = p; }
   node.connect(o.bus || A.sfx);
+  if(farReport&&A.acoustics&&o.rev!==0&&A.space!=='tunnel')node.connect(A.acoustics.ridge);
   if (o.rev !== 0) { const s = gain(o.rev ?? 0.3, A.revSend); node.connect(s); }
   A.voices++;
   src.onended = () => { A.voices--; };
-  src.start(ctx.currentTime + (o.delay || 0));
+  src.start(ctx.currentTime + delay);
   return src;
 }
 
@@ -231,7 +250,7 @@ export function loop(name, o = {}) {
   const ctx = A.ctx;
   const g = gain(0); let node = g;
   let filter=null, covered=null;
-  if (['wind','heli','track'].includes(name)) {
+  if (['wind','heli','track','sled','train','blaze'].includes(name)) {
     filter=ctx.createBiquadFilter(); filter.type='lowpass';filter.Q.value=.6;
     filter.frequency.value=19500; node.connect(filter); node=filter;
   }
@@ -269,7 +288,7 @@ export function loop(name, o = {}) {
   A.loops.add(h);
   return h;
 }
-export function stopAllLoops() { A.stopVoice?.(); for (const h of [...A.loops]) h.stop(); }
+export function stopAllLoops() { resetPressure(A); A.stopVoice?.(); for (const h of [...A.loops]) h.stop(); }
 
 export function updateListener(cam) {
   if (!A.on) return;
@@ -387,7 +406,7 @@ export async function loadSFX(map) {
   if (!A.on || !map || !A.gun) return 0;
   const got = {}, raw = {};
   await Promise.all(Object.entries(map).map(async ([id, b64]) => {
-    try { const b = await A.ctx.decodeAudioData(bytes64(b64)); if (/^(wind|railbed|rotorcraft|knockcode|windowpane)/.test(id)) raw[id] = b; else got[id] = trimLead(b); }
+    try { const b = await A.ctx.decodeAudioData(bytes64(b64)); if (isFoley(id)||/^(wind|railbed|rotorcraft|knockcode|windowpane|stall|flypast|overhead)/.test(id)) raw[id] = b; else got[id] = trimLead(b); }
     catch (e) { console.warn('sfx decode failed', id); }
   }));
   const pre = (p) => Object.keys(got).filter((k) => k.startsWith(p) && /^\d+$/.test(k.slice(p.length))).sort().map((k) => got[k]);
@@ -412,12 +431,14 @@ export async function loadSFX(map) {
     const w = raw.wind_rec0; w._loop = [0.15, 24.15]; A.b.wind = w;
     if (A.windLoop && A.windLoop.swap) A.windLoop.swap(w, 0.8);
   }
-  // The track bed belongs only to the moving train. The shaft and generator retain their motor.
+  installFoley(A,raw);
+  // Train tracks, freight hoist, road engines and rotor wash are independent.
   for (const [name,buf] of [['track',raw.railbed0],['heli',raw.rotorcraft0]]) {
     if (!buf || buf.duration < 4.65) continue;
     buf._loop=[.15,4.65]; A.b[name]=buf;
     for (const h of A.loops) if(h.name===name) h.swap(buf,.44);
   }
+  for(const name of ['stall','flypast','overhead'])if(raw[name+'0'])A.b[name]=raw[name+'0'];
   if(raw.windowpane0) A.b.glass=raw.windowpane0;
   if(raw.knockcode0) A.b.knocks=raw.knockcode0;
   A.recorded = Object.keys(got).length + Object.keys(raw).length;
@@ -431,7 +452,9 @@ export async function loadMusic(map) {
   await Promise.all(Object.entries(map).map(async ([id, b64]) => {
     if(id.startsWith('WATCH_'))return;
     try {
-      A.cues[id] = await A.ctx.decodeAudioData(bytes64(b64)); n++;
+      const buf=await A.ctx.decodeAudioData(bytes64(b64));
+      if(id.startsWith('SWELL_'))(A.stings??={})[id.substring(6)]=buf;
+      else {A.cues[id]=buf;n++;}
     } catch (e) { console.warn('music decode failed', id); }
   }));
   A.musicReady=true;

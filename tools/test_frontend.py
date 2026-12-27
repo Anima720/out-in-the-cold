@@ -95,12 +95,21 @@ def main():
         ev('__begin(4);__sim(.2)')
         frame()
         assert ev("!document.querySelector('.obj.on') && !__G.hud.mk")
-        ev('__begin(20);__sim(1); __begin(20);__sim(.1)')
+        # The motor starts only after the gate, bolt and three bells. A
+        # restart in mid-ascent must silence it until the new lift departs.
+        ambience="[...__A.loops].map(h=>h.name).sort()"
+        ev('__begin(20);__sim(5.1)')
         frame()
-        assert ev("__A.loops.size===3"),ev('__A.loops.size')
+        assert ev(ambience)==['hoist','track','wind'],ev(ambience)
+        ev('__begin(20);__sim(.1)')
+        frame()
+        assert ev(ambience)==['track','wind'],ev(ambience)
+        ev('__sim(4.7)')
+        frame()
+        assert ev(ambience)==['hoist','track','wind'],ev(ambience)
         ev('__begin(10);__sim(.1)')
         frame()
-        assert ev("__A.loops.size===2")
+        assert ev(ambience)==['track','wind'],ev(ambience)
         print('PASS responsive menu, reload/continue, HUD cleanup and ambience lifecycle', flush=True)
         browser.close()
 

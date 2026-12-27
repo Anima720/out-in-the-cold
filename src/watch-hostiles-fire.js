@@ -1,6 +1,7 @@
 // Slow fire control, live line-of-sight on every shot. The radar station
 // walls, mobile hulls and built defences block both acquisition and fire.
 import { G, THREE as T, V3, clamp, angDiff, damp, yawOf } from './core.js';
+import { screened } from './field-screen.js';
 import { J } from './humans.js';
 import { rayBoxes, rayGround, rayShields } from './physics.js';
 import { shootAtPlayer } from './combat.js';
@@ -11,7 +12,7 @@ const inverse=new T.Matrix4();
 function exposed(v,origin,point,object){
   toward.subVectors(point,origin);
   const range=toward.length();
-  if(range<1||range>137)return false;
+  if(range<1||range>137||screened(origin,point))return false;
   toward.divideScalar(range);
   if(!v.air&&(toward.y>.674||toward.y<-.37))return false;
   const hit=rayBoxes(origin,toward,range-.09,true,false,v);
@@ -88,6 +89,10 @@ function shootOther(v,lock){
 
 export function engage(s,v,dt){
   const turret=v.rig?.turret,barrel=v.rig?.barrel;
+  if(v.faults?.breakTime>0){
+    if(barrel)barrel.rotation.x=damp(barrel.rotation.x,-.225,3.7,dt);
+    v.lock=null;v.burst=0;return;
+  }
   if(v.air)pivot.set(0,-.73,-5.55).applyMatrix4(v.group.matrixWorld);
   else pivot.set(0,.347,0).applyMatrix4(turret.matrixWorld);
   v.scan=(v.scan||0)-dt;
@@ -107,7 +112,7 @@ export function engage(s,v,dt){
   }else{
     offset.transformDirection(inverse.copy(v.group.matrixWorld).invert());
     const bearing=yawOf(offset),elevation=Math.asin(clamp(offset.y,-1,1));
-    turret.rotation.y+=clamp(angDiff(turret.rotation.y,bearing),-dt*1.53,dt*1.53);
+    turret.rotation.y+=clamp(angDiff(turret.rotation.y,bearing),-dt*(v.faults?.turret?.63:1.53),dt*(v.faults?.turret?.63:1.53));
     barrel.rotation.x=damp(barrel.rotation.x,clamp(elevation,-.39,.74),8,dt);
     barrel.position.z=damp(barrel.position.z,-.636,22,dt);
     turret.updateMatrixWorld(true);

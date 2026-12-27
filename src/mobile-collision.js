@@ -152,6 +152,11 @@ export function detachBody(owner) {
   if (i>=0) bodies.splice(i,1);
   owner.collider = null;
 }
+// Visual wheel tracks follow only vehicles already in the collision world.
+export function visitRunningGear(visit){
+  for(const b of bodies)if(visible(b)&&!b.owner.dead&&
+    (b.kind==='truck'||b.kind==='suv'||b.kind==='btr'||b.owner.type==='bike'))visit(b.owner);
+}
 export function clearBodies() {
   for (const b of bodies) b.owner.collider=null;
   bodies.length=0;

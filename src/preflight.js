@@ -1,13 +1,21 @@
 import { prepareFieldArm } from './field-geometry.js';
+import { visitLoadouts } from './carried-arms.js';
+import { primeDetail } from './actor-detail.js';
 // Compile the exact lighting / skinning permutations together. Calling render() first
 // forces the driver to wait for each link in turn. No simulated time during preparation.
 import { THREE, G } from './core.js';
 import { PP } from './post.js';
 import { W } from './world.js';
 import { sledMesh } from './snowmobile.js';
+import { screenModel } from './screen-models.js';
+import { fragShell } from './frag-model.js';
+import { HR } from './humans.js';
+import { makeAvatar } from './avatars.js';
+import { FoliageGroup } from './foliage.js';
+import { uploadSet } from './first-draw.js';
 import { stagePacing } from './pacing.js';
 
-let badge, note, job, ready;
+let badge, note, job, ready, firstDraw;
 const labels = {1:'矿井深处',3:'主井提升机',2:'运矿支线',5:'废弃雷达站',8:'北线 · 十四号道岔',30:'桥下余火 · 南岸抢修道',40:'冰河急行 · 冬季便道'};
 const resources = ['map','roughnessMap','metalnessMap','aoMap','normalMap','emissiveMap','alphaMap','bumpMap'];
 const uploaded = new WeakMap(), reflected = new WeakSet();
@@ -84,7 +92,7 @@ function caster(group,variants,obj,m,key){
 
 function launch(r, vm, key) {
   const now = performance.now();
-  const old = r.getRenderTarget(), textures = new Set(), programs = new Set(), links=[];
+  const old = r.getRenderTarget(), textures = new Set(), programs = new Set(), links=[], uploads=[];
   releaseDepth();
   function load(t){
     if(t?.isTexture && !t.isRenderTargetTexture && !t.isDepthTexture &&
@@ -96,6 +104,8 @@ function launch(r, vm, key) {
   }
   function compile(scene,cam,viewmodel=false){
     const variants=new Set(),depth=new Map(),normals=new Set();
+    const batch=uploadSet(scene,cam);
+    if(G.state==='play'&&r.render)uploads.push(batch);
     const flat=new THREE.Group(),casters=new THREE.Group(),lights=new THREE.Group();
     let shadow=false;
     if(!viewmodel && r.shadowMap.enabled){
@@ -109,7 +119,7 @@ function launch(r, vm, key) {
     }
     const ao=!viewmodel&&PP.gtao?.enabled&&PP.gtao.normalMaterial;
     const visit=obj=>{
-      if(!obj.material||!obj.geometry)return;
+      if(!obj?.material||!obj.geometry)return;
       const key=vertexVariant(obj);
       const mats=Array.isArray(obj.material)?obj.material:[obj.material];
       for(const m of mats){
@@ -123,25 +133,60 @@ function launch(r, vm, key) {
         }
       }
     };
-    if(viewmodel)scene.traverse(visit);
+    const loadModel=o=>{batch.add(o);visit(o);};
+    if(viewmodel)scene.traverse(loadModel);
     else{
       clearSurfaces();
       scene.traverseVisible(obj=>{
         visit(obj);
+        // Visibility in a reused forest belongs to the previous camera.
+        // Pre-link both ranges, including trunks outside a ground-level
+        // frustum which will first enter view during a flight.
+        if(obj instanceof FoliageGroup)for(const batch of obj.batches)
+          for(const mesh of batch.meshes)if(!mesh.visible)visit(mesh);
         if((obj.material===W.mat.snow || obj.userData.snowSurface) && !obj.castShadow && obj.geometry.index?.count>48000)
           PP.scene.addSurface(obj);
       });
       // The first anonymous soldier can start outside accessory range.
       // Include its skinned close-up kit before an encounter brings it in.
-      for(const h of G.humans)if(h.av?.detail && !h.av.detail.visible)visit(h.av.detail);
+      // The first close-up on the moving train can belong to a named
+      // passenger left outside the original camera frustum. Pre-draw all
+      // bodies in this mission, including hidden attachments and faces.
+      for(const h of G.humans)if(h.av?.mesh)h.av.mesh.traverse(loadModel);
+      // The thrown grenade is drawn under world lights, not the arm camera.
+      // Anonymous soldiers use different clothing and normal maps from the
+      // named squad. The first sight of a raider must not link those variants.
+      if(G.state==='play'&&G.lvl!==8&&r.render){
+        for(const part of [fragShell(),screenModel('smoke'),screenModel('stun')]){
+          const prop=new THREE.Mesh(...part);
+          prop.castShadow=true;loadModel(prop);
+        }
+        loadModel(scene.getObjectByName('Loose weapon contacts'));
+        for(const o of [G.fx?.tracerMesh,G.fx?.debrisMesh,G.fx?.decalMesh,G.fx?.snow?.mesh])loadModel(o);
+        if(G.lvl===5)loadModel(scene.getObjectByName('Watch / ground contacts'));
+        visitLoadouts(loadModel);
+        for(const f of Object.values(HR.f))for(const part of f.weapons)loadModel(part);
+        if(!G.survival){
+          const types=G.lvl===5?[0,1,2,'jugg']:[0,1,2];
+          for(const type of types){
+            const av=makeAvatar(type,type==='jugg'?'jg':'ru','');
+            if(av)try{primeDetail(av);av.mesh.traverse(loadModel);}finally{av.dispose();}
+          }
+        }
+        // Pre-link the visible outdoor snow even if we begin inside.
+        visit(W.snow);
+        for(const d of W.drift||[])visit(d);
+      }
       // Adjacent track cells start behind the fog. Junction traffic and
       // the aircraft stay hidden until the signal, in the same chapter.
       if(W.root.visible)W.root.traverse(visit);
-      G.survival?.flightRig?.traverse(visit);
-      G.survival?.battlefield?.traverse?.(visit);
-      G.survival?.wing?.traverse?.(visit);
-      if (G.lvl === 2 || G.lvl === 5 || G.lvl === 40) sledMesh().traverse(visit);
-      G.coldRoad?.warmPursuit?.(visit);
+      if(G.lvl===5)G.relayColumn?.node.traverse(loadModel);
+      G.survival?.flightRig?.traverse(loadModel);
+      G.survival?.battlefield?.traverse?.(loadModel);
+      G.stationBattle?.battlefield?.traverse?.(loadModel);
+      G.survival?.wing?.traverse?.(loadModel);
+      if (G.lvl === 2 || G.lvl === 5 || G.lvl === 40) sledMesh().traverse(loadModel);
+      G.coldRoad?.warmPursuit?.(loadModel);
       if(G.north?.zone==='rail'){
         scene.getObjectByName('north-junction')?.traverse(visit);
         for(const h of G.north.jumpers||[])h.av?.mesh.traverse(visit);
@@ -187,7 +232,7 @@ function launch(r, vm, key) {
   } finally {
     r.setRenderTarget(old);
   }
-  return { key, textures:[...textures], programs, links, started:now };
+  return { key, textures:[...textures], programs, links, uploads, started:now };
 }
 
 function clearSurfaces(){
@@ -269,6 +314,12 @@ function discardFence(){
 // the abandoned links before their WebGL programs are deleted. This is
 // never on the normal frame or loading path.
 export function cancelPreparation(){
+  if(firstDraw){
+    if(firstDraw.fence)G.renderer.getContext().deleteSync(firstDraw.fence);
+    firstDraw=null;
+    if(badge)badge.hidden=true;
+    ready=null;
+  }
   if(!job)return;
   if(job.programs?.size){
     const gl=G.renderer.getContext();
@@ -296,8 +347,20 @@ export function needsStage() {
   return (G.state === 'play' || G.state === 'cine') && ready !== section();
 }
 
-// 1 holds the loading display. -1 draws the first fully prepared frame with dt=0.
+// 1 holds the loading display. -1 submits the frozen scene behind the
+// curtain. -2 reveals it after the GPU retires the first actual render.
 export function stage(vm) {
+  if(firstDraw){
+    if(firstDraw.key!==section())cancelPreparation();
+    else {
+      const gl=G.renderer.getContext(),f=firstDraw.fence;
+      if(f&&!gl.isContextLost()&&performance.now()-firstDraw.start<10000&&
+          gl.clientWaitSync(f,0,0)===gl.TIMEOUT_EXPIRED)return 1;
+      if(f)gl.deleteSync(f);
+      firstDraw=null;
+      return -2;
+    }
+  }
   if (!needsStage()) return 0;
   if (G.paused) { if (badge) badge.hidden = true; return 1; }
   if (!job || job.key !== section()) {
@@ -310,21 +373,26 @@ export function stage(vm) {
   if (badge.hidden) banner(true);
   const r=G.renderer;
   if (!job.programs) {
-    const flight=G.wingFilm?.prepare() || G.survival?.flightRig?.prepare(r);
+    const flight=G.wingFilm?.prepare() || G.survival?.flightRig?.prepare(r) || G.survival?.battery?.prepare(r);
     if(flight){note.textContent=flight;return 1;}
+    if(!G.wingFilm&&G.state==='play'&&G.lvl!==8){
+      const deadline=performance.now()+7;
+      while(prepareFieldArm())if(performance.now()>=deadline){
+        note.textContent='准备装备';return 1;
+      }
+    }
     note.textContent = '准备光照';
     job = launch(r, G.state==='cine'?null:vm, section());
   }
-  const deadline = performance.now()+7;
-  if(!G.wingFilm&&G.state==='play'&&G.lvl!==8){
-    while(prepareFieldArm())if(performance.now()>=deadline){
-      note.textContent='准备装备';return 1;
-    }
-  }
-  const pending=advance(r,job,deadline);
+  const pending=advance(r,job,performance.now()+7);
   if(pending){note.textContent=pending;return 1;}
   if(G.wingFilm && !deckSubmitted(r,job)){
     note.textContent='检查起飞甲板';
+    return 1;
+  }
+  if(job.uploads.length){
+    note.textContent='预渲染装备与载具';
+    job.uploads.shift().submit(r,PP.scene.rt);
     return 1;
   }
   if(G.survival?.wing?.warm&&!job.wingReady){
@@ -334,11 +402,22 @@ export function stage(vm) {
     return 1;
   }
   G.survival?.flightRig?.submit(r);
+  if(PP.scene&&!G.wingFilm)PP.scene.primeGas=true;
   ready = section(); job = null;
   return -1;
 }
 
+export function submitted(){
+  const gl=G.renderer.getContext();
+  // Compilation alone doesn't submit any geometry. Wait asynchronously for
+  // VAOs, the complete post chain, first shadow map and any deferred links.
+  firstDraw={key:section(),start:performance.now(),fence:gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)};
+  if(firstDraw.fence)gl.flush();
+  if(note)note.textContent='检查画面';
+}
+
 export function staged() {
+  G.survival?.ui?.ready?.();
   stagePacing();
   if (badge) badge.hidden = true;
 }

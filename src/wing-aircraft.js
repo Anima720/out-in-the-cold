@@ -292,6 +292,9 @@ export function buildJet(kit,{gear=false,staticModel=false}={}){
     b.tube([s*.594,.452,-6.161],[s*.842,.489,-6.459],.027,rim);
   }
   kit.finish(b,root,true);
+  // Rigid parts and their buffers can fly again in the closing formation.
+  // Keep the exhaust, rotating beacon and weapons off this attachment list.
+  const skin=gear?null:root.children.slice();
   const tuck=gear?landingGear(kit,root):null;
   const flares=staticModel?null:jetPlume(kit,root,gear);
   if(gear&&!staticModel)for(const s of LR){
@@ -316,7 +319,17 @@ export function buildJet(kit,{gear=false,staticModel=false}={}){
     flares?.(t,clamp(power,0,1));
     if(beacon)beacon.visible=(t%1.04)<.113;
   }
-  return {root,stores,animate};
+  return {root,stores,animate,skin};
+}
+
+export function buildWingman(kit,leader,number){
+  const root=new T.Group();root.name=number+' • ridge wingman';
+  for(const part of leader.skin)root.add(part.clone(false));
+  const plume=jetPlume(kit,root,false),beacon=kit.halo(root,[0,.944,.51],0xff3718,1.54);
+  return {root,animate(t,power){
+    plume(t,power);
+    beacon.visible=t%1.04<.113;
+  }};
 }
 
 function rotor(kit,parent,tail=false){

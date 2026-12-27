@@ -25,7 +25,7 @@ G.scene=new T.Scene();G.camera=new T.PerspectiveCamera();
 G.state='play';G.lvl=5;G.groundFn=ground5;
 const noop=()=>{};
 let hits=0,explosions=0;
-G.fx=new Proxy({alpha:{spawn:noop},add:{spawn:noop},explosion:()=>explosions++},
+G.fx=new Proxy({embers:{feed:noop},alpha:{spawn:noop},add:{spawn:noop},explosion:()=>explosions++},
   {get:(o,key)=>o[key]??noop});
 TX.camoRU=TX.camoUS={map:null,normalMap:null,orm:null};
 M.pWhite=new T.MeshStandardMaterial();
@@ -99,6 +99,11 @@ for(const kind of ['suv','truck']){
   assert.equal(s.kills,count);assert.ok(!s.supporting);
   advance(s,1/60,false,noop);
   assert.equal(s.phase,'prepare');
+  for(const [live,burnt] of v.rig.burnt){
+    assert.notEqual(live,burnt);
+    assert.equal(live.onBeforeCompile,burnt.onBeforeCompile);
+    assert.equal(live.customProgramCacheKey(),burnt.customProgramCacheKey());
+  }
   const materials=[...v.rig.burnt.values()];
   let released=0;
   for(const m of materials)m.addEventListener('dispose',()=>released++);
@@ -125,6 +130,52 @@ for(const kind of ['suv','truck']){
   assert.equal(s.live.size+s.kills,4);
 }
 console.log('PASS vehicle ticket, chained blast, blocked road, wreck during unloading and release');
+
+// Shoot production wheel, power pack, turret and boom hit volumes.
+function surfaceHit(v,local,dir,amount,zone,options={}){
+  const m=v.group.matrixWorld;
+  const o=V3(...local).applyMatrix4(m),d=V3(...dir).transformDirection(m);
+  const hit=v.rayTest(o,d,18);
+  assert.equal(hit?.zone,zone,v.kind+' '+hit?.zone+' expected '+zone);
+  v.hurt(amount,d,hit.part,0,{...options,point:hit.point,zone:hit.zone,bullet:true});
+}
+for(const type of ['truck','suv']){
+  const v=start(type,'west',2);step(1.24);
+  const z=v.rig.layout.axles[0];
+  surfaceHit(v,[4,.21,z],[-1,0,0],26,'wheel');
+  step(.18);
+  assert.ok(v.faults.drive<.75&&v.rig.flats.size===1&&v.rig.flats.has(1));
+  const matrix=new T.Matrix4();v.rig.wheels.getMatrixAt(1,matrix);
+  assert.ok(Math.abs(matrix.determinant()-.72)<.001);
+  surfaceHit(v,[0,type==='truck'?1.54:.89,-7],[0,0,1],153,type==='truck'?'bonnet':'frame');
+  assert.ok(v.braking&&v.faults.burn&&!v.dead);
+  step(6.1);
+  assert.ok(v.arrived&&!v.dead&&G.enemies.every(r=>!r.ride&&r.h.alive));
+  assert.equal(s.live.size,3);
+  // Simulate the dismounted soldiers clearing the danger zone.
+  for(const e of G.enemies)e.h.pos.copy(P.pos);
+  step(4);
+  assert.ok(v.dead&&v.cooked);assert.equal(s.live.size,3);assert.equal(s.kills,0);
+}
+{
+  const v=start('btr');step(6);
+  surfaceHit(v,[5,2.65,-.7],[-1,0,0],1500,'armor',{projectile:{}});
+  const shots=v.fired||0;
+  step(2.4);
+  assert.ok(v.faults.turret&&v.faults.breakTime>0&&!v.lock);
+  assert.equal(v.fired||0,shots);
+  step(1.6);assert.equal(v.faults.breakTime,0);
+  surfaceHit(v,[0,1.5,7],[0,0,-1],1500,'armor',{projectile:{}});
+  assert.ok(v.faults.drive<.5&&v.impacts===2&&v.hp===3000);
+}
+{
+  const v=start('hind','east');step(6);
+  surfaceHit(v,[4,.85,5],[-1,0,0],360,'boom');
+  step(1);
+  assert.ok(v.faults.rudder&&v.state==='break'&&!v.lock);
+  step(4);assert.equal(v.state,'strafe');
+}
+console.log('PASS tyre squeeze, emergency exit, delayed ignition, turret recovery, motor hit and tail failure');
 
 function direct(v){
   const point=v.target.h.pos;
@@ -254,12 +305,17 @@ for(const kind of ['btr','hind']){
   const v=start(kind),cash=s.money;
   step((v.air?14:16)-.2);
   assert.ok(v.active&&s.live.size===1);
-  step(.4);
-  assert.ok(!v.active&&s.live.size===0&&s.hostiles.targets.length===0);
+  step(107,.05);
+  assert.ok(v.active&&s.live.has(1)&&s.hostiles.targets.length===1&&v.collider);
+  assert.ok(v.pos.length()<90&&v.state!=='withdraw');
   assert.equal(s.kills,0);assert.equal(s.money,cash);
+  advance(s,1/60,true,noop);
+  assert.equal(s.phase,'combat');
+  assert.equal(s.cleared,0,'an ignored wave must not pay');
+  v.hurt(1e5,null,'body',0,{support:true});
+  assert.equal(s.kills,1);assert.equal(s.live.size,0);
   advance(s,1/60,false,noop);
   assert.equal(s.phase,'prepare');
-  assert.equal(s.cleared,0,'an ignored wave must not pay');
   step(14);
   assert.ok(v.removed&&!v.collider);
 }
@@ -271,7 +327,7 @@ for(const kind of ['btr','hind']){
   s.hostiles.dispose();s.hostiles.dispose();
   assert.ok(v.removed&&s.hostiles.active.length===0&&s.hostiles.targets.length===0);
 }
-console.log('PASS warning window, four friendly target types, wall occlusion, withdrawal and pause');
+console.log('PASS warning window, four friendly target types, wall occlusion, indefinite patrol and pause');
 
 // Use both live controllers. A line of sight to a target's centre has to
 // ignore its own hull, while a third party in front must still stop a shot.

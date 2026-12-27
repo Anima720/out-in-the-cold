@@ -120,7 +120,7 @@ export function updatePickups() {
     if (k.nade && WP.nades < CAP.nades) { WP.nades += 1; k.nade = 0; got.push('+1 手雷'); }
     const u = WP.ub;
     if (near && k.ub && !k.left && u && k.att && k.att.under === u.kind && u.reserve < UBCAP[u.kind]) { const n = Math.min(k.ub, UBCAP[u.kind] - u.reserve); u.reserve += n; k.ub -= n; got.push(`+${n} ${u.def.name}`); }
-    if (got.length) { play('magin', { vol: 0.45, rev: 0 }); if (HUD.toast) HUD.toast(got.join('　')); }
+    if (got.length) { play('clasp',{vol:.26,rev:.06,vary:.14}); if (HUD.toast) HUD.toast(got.join('　')); }
     if (!(WP.throwT>=0) && near && d < sd && offer(k)) { sd = d; swap = k; }
     if (!k.w && !k.pistol && !k.nade) G.pickups.splice(i, 1);
   }
@@ -132,5 +132,5 @@ export function updatePickups() {
   hold = 0; lockF = true;
   exchange(swap);
   G.pickPrompt = null;
-  play('magin', { vol: 0.6, rev: 0 }); play('rustle', { vol: 0.4, rev: 0 });
+  play('stock',{vol:.57,rev:.14}); play('sling',{vol:.27,delay:.11,rev:.1});
 }

@@ -56,6 +56,7 @@ export function startIce(r,k){
   // banner. Do not create actors, engine sounds or collision until the cue.
   let reserve=null;
   r.warmPursuit=visit=>{
+    obstacles.traverse(visit);
     hindMesh().traverse(visit);
     reserve??=roadRig('suv');
     reserve.group.traverse(visit);

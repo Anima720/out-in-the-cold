@@ -3,6 +3,9 @@
 // Only heavy fire hurts them: the roof DShK, RPG rockets, the Igla. Rifle rounds spark off and a hint says what will work.
 // A transport that loses its hp autorotates down in a smoking spin and burns; men still high on a rope fall with it.
 import { G, THREE, rr, clamp, damp, lerp, smooth, angDiff, fwdYaw, yawOf } from './core.js';
+import { loseLift,fallingPose } from './watch-spin.js';
+import { hitMechanism,machineTick,rotorPass } from './machine-damage.js';
+import { scorched } from './motor-kit.js';
 import { buildTransportHeli as mi8Mesh } from './rotorcraft.js';
 import { explodeAt, hindMesh } from './vehicles.js';
 import { attachBody, syncBody, rayBody, detachBody, travelBlocked, landingLift } from './mobile-collision.js';
@@ -55,13 +58,14 @@ class TroopHelo {
       return false;
     }
     this.hp -= dmg;
+    if(this.hp>0)hitMechanism(this,dmg,opt);
     if (Math.random() < 0.35) play('metal', { pos: this.pos, vol: 1.0, ref: 25 });
     if (this.hp <= 0) { this.crash(); return true; }
     return false;
   }
   crash() {
     if (this.dead) return;
-    this.dead = this.crashing = true; this.spin = 0.4; this.vel.multiplyScalar(0.6); this.vel.y = Math.min(this.vel.y, 1);
+    this.dead = this.crashing = true;loseLift(this,ground5);
     play('explosion', { pos: this.pos, vol: 1.6, ref: 60, roll: 0.5, rev: 0.6, prio: true });
     G.fx.explosion(this.pos.clone().add(_e.set(0.6, 1.4, 1.2)), 1.8, {});
     HUD.toast(this.label ? `${this.label}被击落！` : '运输直升机被击落！'); G.p5HeloDown?.();
@@ -73,6 +77,7 @@ class TroopHelo {
     this.t += dt; this.stT += dt;
     if (this.state === 'wait') { if (this.t < this.delay) return; this.state = 'in'; this.stT = 0; this.group.visible = true; this.snd = loop('heli', { pos: this.pos, vol: 1.5, ref: 32, roll: 0.6, rev: 0.25 }); }
     if (this.crashing) return this.crashUpdate(dt);
+    machineTick(this,dt);rotorPass(this,dt);
     let maxSp = 38, k = 0.55;
     const face = _c;
     if (this.state === 'in') {
@@ -112,7 +117,7 @@ class TroopHelo {
   }
   pose(dt) {
     this.group.position.copy(this.pos);
-    this.group.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+    this.group.rotation.set(this.pitch, this.yaw, this.roll+(this.crashing?0:this.faults?.bank||0), 'YXZ');
     this.group.updateMatrixWorld(true);
     syncBody(this,dt===0);
     this.group.userData.rotor.rotation.y += dt * 22;
@@ -177,6 +182,11 @@ class TroopHelo {
   crashUpdate(dt) {
     if (this.wreckT !== undefined) { // burning on the ground
       this.wreckT += dt;
+      if(this.wreckT>5.6)return this.remove();
+      if(this.wreckT>=this.secondary&&this.secondary<1.2){
+        this.secondary+=.42;
+        G.fx.explosion(this.pos.clone().add(V(rr(-3,3),rr(0,2),rr(-3,3))),1.1,{snow:false});
+      }
       if ((this.smokeT -= dt) <= 0 && this.wreckT < 40) {
         this.smokeT = 0.12; _e.copy(this.pos).add(_b.set(rr(-2, 2), 1.2, rr(-2, 3)));
         G.fx.smoke(_e, { size: 1.6, grow: 5, life: 5, color: 0x161514, alpha: 0.55, vy: 1.6, wind: 1 });
@@ -185,13 +195,7 @@ class TroopHelo {
       if (this.snd && this.wreckT > 1) { this.snd.stop(); this.snd = null; }
       return;
     }
-    this.t += dt;
-    this.spin = Math.min(4.2, this.spin + dt * 2.2);
-    this.yaw += this.spin * dt;
-    this.vel.y -= 8.5 * dt; this.vel.x *= 1 - dt * 0.4; this.vel.z *= 1 - dt * 0.4;
-    this.pos.addScaledVector(this.vel, dt);
-    this.roll = damp(this.roll, 0.5, 1.4, dt); this.pitch = damp(this.pitch, 0.2, 1.4, dt);
-    this.pose(dt * 0.7);
+    this.pose(fallingPose(this,dt));
     this.ropeUpdate(dt);
     this.smokeT -= dt;
     if (this.smokeT <= 0) {
@@ -200,19 +204,27 @@ class TroopHelo {
       G.fx.add.spawn(_e.x, _e.y, _e.z, rr(-1, 1), rr(0, 2), rr(-1, 1), { life: 0.35, size: 1.4, c: [1, 0.5, 0.15], alpha: 1, wind: 1 });
     }
     const lift=landingLift(this,ground5);
-    if (lift>=0) {
+    if (lift>=0||this.falling.age>=this.falling.path.seconds) {
       this.pos.y+=lift; this.vel.set(0,0,0); this.pose(0);
       this.group.userData.rotor.visible = false; // blades shed on impact
       explodeAt(this.pos.clone(), 3.4, 14, 95);
-      for (let i = 0; i < 3; i++) setTimeout(() => !this.removed && G.fx?.explosion?.(this.pos.clone().add(V(rr(-4, 4), rr(0, 3), rr(-4, 4))), 1.6, {}), 250 + i * 320);
+      this.secondary=.26;
       play('crash_big', { pos: this.pos, vol: 1.8, ref: 50, roll: 0.5, rev: 0.6 });
-      this.group.traverse((o) => { if (o.isMesh && o.material && o.material.color && !o.material.userData.charred) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.35); o.material.userData.charred = true; } });
+      this.burnt=new Map();
+      this.group.traverse(o=>{
+        if(!o.isMesh||!o.material?.color)return;
+        const m=o.material;
+        if(!this.burnt.has(m))this.burnt.set(m,scorched(m,.35));
+        o.material=this.burnt.get(m);
+      });
       this.wreckT = 0; this.smokeT = 0;
     }
   }
   remove() {
     if (this.removed) return;
-    this.removed = true; detachBody(this); G.scene.remove(this.group); for (const r of this.ropes) G.scene.remove(r);
+    this.removed = true; detachBody(this); G.scene.remove(this.group);
+    this.burnt?.forEach(m=>m.dispose());
+    for (const r of this.ropes){G.scene.remove(r);r.geometry.dispose();}
     if (this.snd) { this.snd.stop(); this.snd = null; }
     for (const r of this.onRope) if (r.rope && r.rope.st !== 'done' && r.h.alive) { r.h.remove(); const k = G.enemies.indexOf(r); if (k >= 0) G.enemies.splice(k, 1); }
     const i = HE.list.indexOf(this); if (i >= 0) HE.list.splice(i, 1);

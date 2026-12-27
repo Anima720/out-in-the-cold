@@ -141,7 +141,8 @@ for(const [x,z,w,d] of fieldworks){
   assert.ok(b&&Math.abs(b.max.y-1.32)<.001);
   assert.ok(Math.abs(supportAt(x,z,.15,1.32,.08).y-b.max.y)<.001);
 }
-const contact=group.getObjectByName('Watch / ground contacts');
+const contact=S.root.getObjectByName('Watch / ground contacts');
+assert.equal(contact.parent,S.root,'campaign needs contact shadows on the shared station');
 const walker={alive:true,pos:V3(5,0,-12),j:[]};
 walker.j[J.AL]=V3(5.13,.09,-12);walker.j[J.TL]=V3(5.14,.03,-12.2);
 walker.j[J.AR]=V3(4.87,.09,-12);walker.j[J.TR]=V3(4.86,.03,-12.2);
@@ -164,6 +165,9 @@ enter(false);
 assert.ok(!group.visible&&!G.boxes.some(b=>b.tag==='yard'));
 assert.ok(!G.boxes.some(b=>b.tag==='fieldwork')&&S.nightActive.value===0&&S.ground.material===S.apron.day);
 assert.ok(post.visible&&post.children.length===2,'missing campaign gun base or bags');
+G.stationBattle={};G.humans.push(walker);updateStation(0);
+assert.ok(contact.visible&&contact.geometry.drawRange.count===48,'campaign contact shadow on planted foot');
+G.humans.pop();G.stationBattle=null;updateStation(0);
 const platform=supportAt(1.5,-3.75,.31,4.3,.4);
 assert.ok(Math.abs(platform.y-4.55)<.001&&platform.box.mat==='concrete');
 enter(true);
@@ -175,6 +179,12 @@ console.log('PASS wreck occlusion on both flanks, campaign isolation and challen
 // Physical damage and cleanup against the same station used above.
 const s=G.survival,damage=battlefieldDamage(s),original=S.ground.geometry.index.array.slice();
 const cover=S.cover.slice(),boxes=G.boxes.slice();
+const primed=[];
+damage.traverse(m=>primed.push(m));
+const blocks=primed.find(o=>o.name==='Watch foxholes'),surface=blocks.geometry;
+assert.ok(!s.earth&&s.snowReserve.mesh===blocks&&!blocks.parent);
+assert.equal(blocks.geometry.drawRange.count,0);
+assert.ok(primed.some(o=>o.name==='Watch splinters'&&!o.parent&&!o.count));
 const hit=(x,z,size)=>damage.impact(V3(x,ground5(x,z)+.21,z),size);
 const stacks=()=>G.boxes.filter(b=>b.tag==='yardCrate').length;
 assert.equal(stacks(),4);
@@ -230,6 +240,9 @@ assert.equal(s.dug.length,1);assert.ok(ground5(hole.x,hole.z)<-.42);
 for(const m of s.earth.craters)compare(m.x,m.z);
 for(let j=0;j<20;j++)hit(-90+j*9,-82-(j%2)*22,2.45);
 assert.ok(s.earth.cells.size<=105&&s.earth.capacity<=128);
+assert.equal(s.earth.mesh.geometry,surface);
+assert.equal(s.snowReserve,null);
+assert.equal(parts,primed.find(o=>o.name==='Watch splinters'));
 damage.dispose();damage.dispose();
 assert.ok(ground5(hole.x,hole.z)<-.42,'restoring damage erased a fortification');
 assert.equal(ground5(.3,-21.4),0);assert.equal(ground5(-14.9,-69.7),hill);

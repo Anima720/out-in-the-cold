@@ -186,7 +186,7 @@ export function makeAvatar(variant, fac, name) {
   // The defenders arrive in pairs. Keep each slot's face and optics across
   // deployments, without changing the campaign's named squad or its crew.
   const slot = G.survival && fac === 'us' && /^雪隼\d+号$/.test(name) ? Number(name.slice(2,-1)) : 0;
-  const watch = !!G.survival && (!!slot || (!name && (fac === 'ru' || fac === 'jg')));
+  const watch = !!slot || (!name && (fac === 'ru' || fac === 'jg'));
   if (slot && AV.models[RU[slot % RU.length]]) variant = slot;
   const model = AV.models[typeof variant === 'string' ? variant : RU[variant % RU.length]];
   if (!model) return null;
@@ -405,7 +405,7 @@ function solve(av, h, dt, st) {
   // footing. During the ladder climb the scripted hand contacts take priority.
   const tired = av.crew && !av.operator && !av.rescuer ? (h.grips ? .24 : 1) : 0;
   const labour = tired * (.185 + .038 * Math.sin(st.ti * 3.7) + mw * .054 * Math.sin(TAU * st.ph));
-  const leanT = (h.aimT || 0) * (0.1 - aimP * 0.45) + 0.28 * st.crouchMv - (h.flinch || 0) * 0.15 - (h.recoil || 0) * 0.06 + labour + (seat?.lean || 0);
+  const leanT = (h.aimT || 0) * (0.1 - aimP * 0.45) + 0.28 * st.crouchMv - (h.flinch || 0) * 0.15 - (h.recoil || 0) * 0.06 + (h.cramp||0)*.214 + labour + (seat?.lean || 0);
   st.lean += (leanT - st.lean) * (1 - Math.exp(-10 * dt));
   const cy = st.legYaw + twist; rightYaw(cy, _cr); fwdYaw(cy, _cf);
   for (let i = 0; i < NB; i++) {
@@ -417,17 +417,17 @@ function solve(av, h, dt, st) {
     } else {
       // This rig parents both hips to its first spine joint. Take the
       // pre-bend rotation for them so the rifle lean cannot sweep the feet.
-      const parentBasis=(lean||duck||recoil)&&(i===B.LT||i===B.RT)?legBasis:Qw[p];
+      const parentBasis=(lean||duck||recoil||h.limp)&&(i===B.LT||i===B.RT)?legBasis:Qw[p];
       P[i].copy(m.bp[i]).applyQuaternion(parentBasis).add(P[p]);
       Qw[i].copy(parentBasis).multiply(m.bq[i]).multiply(_q);
       if (i === B.S || i === B.S1 || i === B.S2) {
         const k = i === B.S ? 0.3 : 0.35;
         Qw[i].premultiply(_q2.setFromAxisAngle(UP, twist * k)).premultiply(_q2.setFromAxisAngle(_cr, -st.lean * k));
-        if (lean || duck || recoil) {
+        if (lean || duck || recoil || h.limp) {
           if(i===B.S)legBasis.copy(Qw[i]);
           // Distribute the bend from the hips up. The neck counters some
           // of the roll so the aiming eye stays level with the rifle.
-          Qw[i].premultiply(_q2.setFromAxisAngle(_cf,(.556*lean+(recoil?.roll||0))*k));
+          Qw[i].premultiply(_q2.setFromAxisAngle(_cf,(.556*lean+(recoil?.roll||0)+.11*(h.limp||0))*k));
           Qw[i].premultiply(_q2.setFromAxisAngle(_cr,((recoil?.pitch||0)-.14*duck)*k));
           if(recoil)Qw[i].premultiply(_q2.setFromAxisAngle(UP,recoil.turn*k));
         }

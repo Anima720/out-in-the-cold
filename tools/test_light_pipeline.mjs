@@ -30,7 +30,7 @@ W.sky=new T.Mesh(undefined,new T.ShaderMaterial({
   uniforms:{uT:{value:0},uNight:{},uPolar:{},uFog:{}},
 }));
 W.snow={material:{uniforms:{uCam:{value:new T.Vector3()},uSway:{value:0},
-  uOffset:{value:new T.Vector3()},uAlpha:{}}}};
+  uOffset:{value:new T.Vector3()},uAlpha:{},uStorm:{value:0},uVelocity:{value:new T.Vector3()}}}};
 IN.u.uSnowCov.value=.6;
 
 // Track every attachment, including after scale/preset changes. Treat

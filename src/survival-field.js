@@ -4,6 +4,8 @@ import { G, THREE, clamp, rr } from './core.js';
 import { J } from './humans.js';
 import { Mate, releaseToken } from './ai.js';
 import { Raider, prep } from './raider.js';
+import { approachMap } from './watch-route.js';
+import { ground5 } from './station.js';
 import { clearContact } from './contact.js';
 import { resolveEnemy, reservedSeats, SQUAD_LIMIT } from './survival-rules.js';
 import { embark, updateTransports } from './relief-flight.js';
@@ -34,7 +36,7 @@ export function deployEnemy(s,u,id) {
   const [x,z]=deployment(u,s.wave);
   const heavy=u.role==='jugg', longRange=u.role==='svd'||u.role==='rpg';
   s.nearShot??=incomingShot;
-  const watch={id,unseen:0,attempts:0,check:8,findDefender,counterFire,tactics:!heavy,...sectionDuty(s,u),
+  const watch={id,unit:u,unseen:0,attempts:0,check:8,findDefender,counterFire,tactics:!heavy,...sectionDuty(s,u),
     assault:!longRange&&(u.role==='smg'||u.role==='saiga'||u.slot===0)};
   const e=new Raider(x,z,{wk:u.role,jugg:heavy,rpg:u.role==='rpg',maxTier:longRange?1:2,watch});
   watch.anchor=e.h.pos.clone();
@@ -58,10 +60,12 @@ export function deployEnemy(s,u,id) {
     onHurt(...args);
   };
   e.h.onDeath=part=>{
+    if(e.watch.replaced)return; // A stale callback cannot retire the live replacement.
     onDeath(part);
     const support=s.supporting || (e.h.downed && e.watch.teamHit);
     const cash=resolveEnemy(s,id,support?'support':'kill');
     if (cash) {
+      if(!support&&part==='head')s.feats.heads++;
       const label=support?'支援击杀':heavy?'重装兵':'击杀';
       s.receipt={label,cash,until:s.time+1.65};
     }
@@ -69,34 +73,59 @@ export function deployEnemy(s,u,id) {
   return e;
 }
 
-function withdraw(s,e) {
-  releaseToken(e); e.freeSpot(); clearContact(e); e.active=false;
-  e.h.hidden=true;
-  if (!e.h.removed) e.h.remove();
-  resolveEnemy(s,e.watch.id,'retreat');
-}
 function recover(s,e,dt) {
-  const w=e.watch, h=e.h, p=h.pos;
-  if (h.removed || !Number.isFinite(p.x+p.y+p.z) || p.y< -18) {
-    withdraw(s,e); return;
+  const w=e.watch,h=e.h,p=h.pos;
+  if(h.removed){
+    // A lost render/physics slot must never erase an enemy. Recreate only
+    // a missing actor, under its original ticket, class and remaining HP.
+    releaseToken(e);e.freeSpot();e.active=false;h.hidden=true;
+    if(s.phase==='combat'&&s.live.has(w.id)&&!w.replaced){
+      w.replaced=true;
+      const replacement=deployEnemy(s,w.unit,w.id);
+      replacement.h.hp=Math.max(1,Math.min(replacement.h.hp,h.hp||1));
+      replacement.watch.teamHit=w.teamHit;
+    }
+    return;
+  }
+  if(e.ride||h.inTransport)return;
+  if(!Number.isFinite(p.x+p.y+p.z)||p.y< -18||Math.abs(p.x)>146||Math.abs(p.z)>142){
+    // Outside the playable world after a broken physics step. A regular
+    // stalled enemy always walks, including the last defender of a post.
+    const last=w.anchor;
+    let x=last.x,z=last.z;
+    if(!Number.isFinite(x+z)||Math.abs(x)>106||Math.abs(z)>114)[x,z]=deployment(w.unit,s.wave);
+    p.set(x,ground5(x,z),z);h.vel.setScalar(0);h.firstPose=true;
+    clearContact(e);releaseToken(e);w.check=0;
   }
   if (e.downed || e.seen || G.t-e.lastSeenT<2 || e.state==='fireM') {
-    w.unseen=0; w.attempts=0; w.check=8;
+    w.unseen=0; w.attempts=w.stranded=0; w.check=8;
     w.anchor.copy(p);
     return;
   }
   w.unseen+=dt;
-  if (w.unseen>52) {
-    // A stranded survivor is never counted as a kill or paid a bounty.
-    withdraw(s,e);
-    return;
-  }
   w.check-=dt;
   if(w.check>0)return;
   const stalled=p.distanceToSquared(w.anchor)<6.25;
   w.anchor.copy(p); w.check=7;
-  if(!stalled && w.unseen<18)return;
+  w.stranded=stalled?(w.stranded||0)+1:0;
+  if(!stalled||w.order&&w.order===e.spot&&w.stranded<2)return;
   w.attempts++;
+  releaseToken(e);
+  if(w.stranded>=2&&!e.jugg){
+    // Change the route to a fixed gate, never to a hidden player. Rebuild
+    // the path graph so opened gates and shattered fieldworks are usable.
+    s.approaches=null;
+    const nav=approachMap(s),goals=[[.2,-10.3],[10.2,6.5],[-10,6.5],[.1,7.5]];
+    for(let i=0;i<goals.length;i++){
+      const [x,z]=goals[(w.id+i+w.attempts)%goals.length];
+      if(Math.hypot(p.x-x,p.z-z)<2)continue;
+      const entry={x,z,lean:0,tier:2,post:true,screen:true};
+      const path=nav.route(p,entry);
+      if(!path?.length||!e.takeSpot(entry,path))continue;
+      clearContact(e);w.order=entry;w.retryAt=Infinity;w.assignedAt=G.t;
+      w.bound=w.back=false;w.misses=w.travel=0;w.anchorWalk=p.clone();return;
+    }
+  }
   e.side=-e.side; e.detour=0; e.stkN=0;
   if (e.jugg) {
     e.repathT=0;
@@ -165,7 +194,7 @@ export function sendTeam(s,count=2,transport,kind='regular'){
       m.duty='fallen';m.goal=null;
       m.cancelWork?.();
       removeMember(s,m);
-      s.casualty={id,until:s.time+2.75};
+      s.feats.lost++;s.casualty={id,until:s.time+2.75};
       s.radio?.('fallen',{type:m.transport});
     };
     const think=defenderAI(s,m);
@@ -216,7 +245,7 @@ export function updateField(s,dt) {
     const e=G.enemies[i];
     if(!e.watch)continue;
     if(e.h.alive)recover(s,e,dt);
-    else if(s.live.has(e.watch.id))withdraw(s,e);
+    else if(s.live.has(e.watch.id))resolveEnemy(s,e.watch.id,e.watch.teamHit?'support':'kill');
     if(!e.h.alive || e.h.removed)G.enemies.splice(i,1);
   }
   // Ragdolls stay lootable briefly and use the existing body pool. Removing a

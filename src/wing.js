@@ -4,7 +4,7 @@ import { THREE as T, clamp, yawOf, smooth } from './core.js';
 import { gunshipOrbit } from './wing-patrol.js';
 import { strikeMonitor } from './wing-feed.js';
 import { aircraftKit } from './wing-kit.js';
-import { buildJet } from './wing-aircraft.js';
+import { buildJet,buildWingman } from './wing-aircraft.js';
 import { strikeEffects, targetBeacon, vaporPair } from './wing-fx.js';
 import { flightSound } from './wing-sound.js';
 
@@ -37,7 +37,14 @@ function strikePass(kit,world,parent,sound,camera,groundY,strike,effects,random)
       yawOf(velocity),-.49*smooth(turn*.49)+.09*Math.sin(t*1.36),'YXZ');
     plane.animate(t,.48+.52*smooth((t-3.05)*1.26));
   }
-  let tracked=null;
+  const escort=new T.Group();escort.name='Ridge / V formation';escort.visible=false;parent.add(escort);
+  const flight=[{aircraft:plane,side:0,wake:vapor,dist:0}];
+  for(const side of [-1,1]){
+    const aircraft=buildWingman(kit,plane,side<0?28:29);
+    escort.add(aircraft.root);
+    flight.push({aircraft,side,wake:vaporPair(kit,escort),dist:0});
+  }
+  let tracked=null,salute=false;
   function call(pos,armor){
     if(scene.visible||!valid(pos))return false;
     target.copy(pos);
@@ -68,8 +75,47 @@ function strikePass(kit,world,parent,sound,camera,groundY,strike,effects,random)
     scene.visible=true;turbine=sound.turbine();monitor.start();
     return true;
   }
+  // The same aircraft and materials, unarmed. Stop a pass still in
+  // progress so no delayed ordnance survives the end of the exercise.
+  function saluteRun(){
+    stop();
+    salute=true;
+    for(const b of loads)b.model.visible=b.store.visible=false;
+    mark.root.visible=false;scene.visible=true;
+    escort.visible=true;elapsed=0;
+    for(const f of flight)f.engine=sound.turbine();
+    flyHome(0);
+  }
+  function flyHome(dt){
+    const prev=elapsed;
+    elapsed+=dt;
+    // Cross above the roof and climb toward the pass. Offset each wing
+    // by more than a wingspan. All three follow the same curved centreline.
+    const course=.177,dx=Math.sin(course),dz=-Math.cos(course);
+    const envelope=smooth(elapsed*.64)*smooth((7.83-elapsed)*.64);
+    for(const f of flight){
+      const {aircraft,side}=f;
+      const u=elapsed-2.58-(side?.357:0);
+      const offset=side*(19.4+.59*smooth(u*.63));
+      const d=u*54.2,lift=Math.max(0,u-.31);
+      const altitude=26.7+.057*d+1.43*lift*lift+(side?-.92:1.8);
+      const slope=.057+2.86*lift/54.2,roll=-.12*smooth(u*.47);
+      const root=aircraft.root;
+      root.position.set(-3.12+d*dx-offset*dz,altitude+side*.37*Math.sin(elapsed*1.8),-6.1+d*dz+offset*dx);
+      root.rotation.set(Math.atan(slope),-course,roll+.034*side*Math.sin(u*2.13),'YXZ');
+      aircraft.animate(elapsed+side*.283+.34,.79+.174*smooth(u+.18)+side*.018);
+      f.wake(root,elapsed,.45*envelope,51+Math.max(0,u)*5.41);
+      const dist=root.position.distanceTo(camera.position);
+      const shift=dt?clamp((f.dist-dist)/(dt*343),-.27,.27):0;
+      f.engine?.set(camera,root.position,(side?.63:.81)*envelope,.993+shift+.035*side,41);
+      f.dist=dist;
+    }
+    if(prev<2.49&&elapsed>=2.49)sound.cue('flypast',{pos:plane.root.position,vol:.44,rate:.88,ref:26});
+    if(elapsed>=7.85)stop();
+  }
   function update(dt){
     if(!scene.visible)return;
+    if(salute)return flyHome(dt);
     const prev=elapsed;
     elapsed+=dt;
     place(elapsed);
@@ -111,14 +157,18 @@ function strikePass(kit,world,parent,sound,camera,groundY,strike,effects,random)
     }
     if(elapsed>=PASS-1e-7)stop();
   }
-  function stop(){tracked=null;scene.visible=false;turbine?.stop();turbine=null;}
+  function stop(){
+    tracked=null;escort.visible=scene.visible=salute=false;turbine?.stop();turbine=null;
+    for(const f of flight){f.engine?.stop();f.engine=null;}
+  }
   function render(renderer,escort){
+    if(salute)return;
     if(scene.visible)monitor.render(renderer,elapsed);
     else if(escort)monitor.render(renderer,escort.entry,escort.group);
   }
   function warm(renderer){monitor.warm(renderer,parent);}
   function dispose(){stop();monitor.dispose();}
-  return {call,update,dispose,render,warm,get active(){return scene.visible;}};
+  return {stop,saluteRun,call,update,dispose,render,warm,get active(){return scene.visible;}};
 }
 
 export function createAirWing({scene,camera,getTargets=()=>[],strike,groundY=()=>0,center=new T.Vector3(0,0,-20),random=Math.random,radio}){
@@ -130,12 +180,14 @@ export function createAirWing({scene,camera,getTargets=()=>[],strike,groundY=()=
   scene.add(group);
   let paused=false,disposed=false;
   return {
+    standDown(){if(!disposed)jet.stop();},
+    flyover(){if(!disposed&&!paused)jet.saluteRun();},
     get jetActive(){return jet.active;},
     get heloActive(){return helo.active;},
     get helo(){return helo.unit;},
     // Include hidden aircraft in the station's parallel shader compilation.
     traverse(visit){if(!disposed)group.traverse(visit);},
-    warm(renderer){if(!disposed&&!jet.active&&!helo.active)jet.warm(renderer);},
+    warm(renderer){if(!disposed&&!jet.active&&!helo.active){sound.prepare();jet.warm(renderer);}},
     callStrike(pos,armor){return !disposed&&!paused&&jet.call(pos,armor);},
     renderPass(renderer){if(!disposed&&!paused)jet.render(renderer,helo.unit);},
     callHelo(seconds){return !disposed&&!paused&&helo.call(seconds);},

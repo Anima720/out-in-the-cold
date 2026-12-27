@@ -67,7 +67,7 @@ function scan(n,dt){
   P.yaw=-n.bearing;
   P.pitch=damp(P.pitch,Math.atan2(R.dish.y-P.pos.y-1.62,Math.hypot(R.dish.x-P.pos.x,R.dish.z-P.pos.z)),4.3,dt);
   n.vision=damp(n.vision,42-17*strength,4,dt);
-  if((n.tones-=dt)<=0){play('ui',{vol:.13+.14*strength,rev:0,rate:.69+.77*strength});n.tones=1.21-strength*.97;}
+  if((n.tones-=dt)<=0){play('beacon',{vol:.13+.14*strength,rev:0,rate:.69+.77*strength});n.tones=1.21-strength*.97;}
   const hint=n.dialT>6?target>n.bearing?'　向右偏转 →':'　← 向左偏转':'';
   dial(`方位　${heading}°　　信号　${Math.round(strength*100)}%`,ok?'收到脉冲　·　按住 <kbd>F</kbd> 记录方位':`<kbd>A</kbd> <kbd>D</kbd> 转动天线${hint}`,strength);
   if(hold(dt,ok,'KeyF',.94)){
@@ -123,7 +123,7 @@ export function summitStep(n,dt){
       const want=n.crank%2?'KeyD':'KeyA';
       if(hit(want)){
         n.crank++;n.strike=.24;
-        play('clack',{vol:.36,rate:.91+n.crank*.03});
+        play('ratchet',{vol:.33,rate:1.19+n.crank*.03});
       }
       n.mast=damp(n.mast,n.crank/8,8,dt);
       dial(`手摇绞盘　${n.crank} / 8`,`交替按键　·　下一下 <kbd>${n.crank%2?'D':'A'}</kbd>`,n.mast);
@@ -134,7 +134,7 @@ export function summitStep(n,dt){
       const i=n.beacons,p=R.beacons[i],at=near(p,2.74);
       prompt(at?`按 <kbd>B</kbd> 点亮引航灯　${code(i)}`:null);
       if(at&&hit('KeyB')){
-        strike(p);n.beacons++;play('ui',{vol:.48,rate:.94+.16*n.beacons});
+        strike(p);n.beacons++;play('breaker',{vol:.48,rate:.94+.07*n.beacons});
         if(i===0)talk('N_S15');
         if(i===1)talk(n.detour?'N_S21':'N_S22');
         if(i===2)talk('N_S16');
@@ -153,7 +153,7 @@ export function summitStep(n,dt){
       const at=near(R.radio,2.7);
       prompt(at?`按 <kbd>B</kbd> 回三声　${code(n.knocks)}`:null);
       if(at&&hit('KeyB')){
-        play('ui',{vol:.54,rate:1.07});n.strike=.3;n.knocks++;
+        play('tap',{vol:.49,rate:1.33});n.strike=.3;n.knocks++;
         if(n.knocks===3){
           objective('transmit','把东站方位和山口灯号发给搜救台',R.radio,'电键');
           talk('N_S18');

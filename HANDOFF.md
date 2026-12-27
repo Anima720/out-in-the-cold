@@ -2,6 +2,14 @@
 
 发布分支为 `v6-sandman`。[更新说明](docs/LONG_WATCH.md)收录两章战役、雷达站演习和空中支援的实机截图、价格与操作。`npm ci` 后执行 `npm run build`，`dist/index.html` 即离线版，开局 200 军费。
 
+## 曙光防线
+
+- `src/survival-rules.js` 逐个登记当波目标。必须全部出场、活动目标归零、当波击杀等于计划数量，才能发放一次奖励。撤退、计时结束、清空对象或按回车都没有击杀权限。越野车和卡车的驾驶员下车后沿用原始编号。第 25 波全歼 84 个目标才进入天明镜头，整场共 691 个目标。
+- `tools/test_full_clear.py` 在实机中分别留下步兵、BTR、米－24 等待 126 秒，检查回车、末敌方向、坐标恢复、应急补给和单次结算。另测司机阵亡后追踪车内乘员、下车后接续标记和对象重建后的过期回调。`tools/test_breach.py` 覆盖南门、占领和夺回、翻越与换弹。`tools/test_fieldcraft.py` 验证烟雾阻断观察、背身减轻闪光和掩护换弹。
+- `src/watch-daybreak.js` 按出场数触发烟幕、停电和最后突击，`wing.js` 以三架实景战机组成无挂弹编队。用 `python tools/test_daybreak.py --images` 检查三机飞行方向、结束跳过和战役复原。该用例隔离镜头，完整击杀另见 `test_watch_finale.py`。勋章独立保存在 `watch_ribbons_v1`。
+- 两种模式共用枪架位置和提示、步兵战术、受击与机械损伤。主线按剧情上传，雷达站不计 14 秒占领，屋顶机枪仍可用。`test_supply.py`、`test_weather.py` 分别检查两种模式的枪架、脚印、灯具、断电、弹坑和切换恢复。
+- `src/foley.js` 安装动作和循环机件的声源。`tools/test_foley.py` 验证罐笼运行和发电机交互。`tools/test_frontend.py` 检查升井中途重开时先停电机，等铃响三次、钢缆张紧后再启动。原始声音不参与构建。新素材的重制入口见 `tools/mix_foley.py` 和 `tools/mix_front.py`。旧版冬季声音仍用 `tools/mix_signal.py`。
+- `src/preflight.js`、`first-draw.js` 预热模型、材质、后处理和动态网格。必须保留首帧异步栅栏和被前一个镜头裁掉的树干。`tools/benchmark_entry.py` 输出本地真实浏览器的帧间隔、程序链接和上传记录。建议用 `python tools/benchmark_entry.py phases --frames 245` 检查所有入口，另跑 `python tools/benchmark_entry.py ending lastwave --quality high --width 1920 --frames 3450`。后者直接载入第 25 波，分批快速击杀，保留死亡、车辆残骸与天明演出。
 - 「雪线交火」的步兵站位、实际枪线与交替掩护见 `src/watch-cover.js`、`watch-route.js`、`watch-section.js`。受击和迈步恢复见 `watch-reaction.js`、`watch-stumble.js`。`node tools/test_watch_cover.mjs` 检验真实站区碰撞与战术。`python tools/test_watch_reaction.py --images` 在可复现实机站位中检查受击、探身、足底和跑动失衡。
 - 挑战模式移除固定屋顶机枪，主线保留。`tools/test_survival.py` 在两个模式间切换并检查枪架与碰撞。`tools/test_watch_hostiles.mjs` 覆盖 BTR 6000、米-24 2800 生命值以及重武器直击。`tools/test_survival_relief.mjs` 检查特种兵的有限盾牌耐久与破盾后行为。
 - `assets/music/WATCH_*.mp3` 收录九段挑战配乐。只缓存当前和下一段解码数据。`python tools/test_watch_music.py` 检查实机播放、波次切换、暂停、音量和切回战役。
@@ -9,7 +17,7 @@
 - `U` 和字母 `O` 进入战术地图，确认后消耗库存。按住 `Z` 放大三维炮击镜头。主视角、炮击和飞行共用游戏时钟。切关或重新挑战时应复原地表、木箱和碰撞体。
 - `tools/playtest_train.py` 检查断桥、南岸、冰河与雷达站的联程。`tools/test_south_prompts.py` 和 `tools/test_ice_sights.py` 检查任务交互、换道、弹痕和机枪过热。联程测试使用脚本清理步兵。
 - `tools/test_survival.py --images --endurance` 验证 12 波和地面防务。`tools/test_sortie.py --images` 覆盖 8、9、0 号空援、交接和武器。`tools/test_watch_airstrike.py` 经商店验证满血 BTR、返场在途命中与奖励。`tools/test_watch_terrain.py` 直接检查帧缓冲中的黑块和掩体碰撞。
-- `assets/speech` 保留上版全部 214 条录音，新增 71 条。`tools/test_watch_radio.py` 检查真实 Web Audio 播放、字幕、航母加载和跳过。`tools/test_watch_radio.mjs` 检查装甲和直升机出场时的口令顺序。
+- `assets/speech` 共 291 条录音，英语 247 条、俄语 44 条，含本版新增 6 条雷达站通报。`tools/test_watch_radio.py` 检查真实 Web Audio 播放、字幕、航母加载和跳过。`tools/test_watch_radio.mjs` 检查装甲和直升机出场时的口令顺序。
 - 运行 `npm test` 做逻辑回归。Linux 上的 `python tools/run_regression.py` 可串行运行全部浏览器用例。各用例也能在本机设置 `CHROME` 后单独执行。用 `tools/benchmark_play.py` 的 `assault` 系列场景复测第 12 波满编防守，帧率随显卡和浏览器变化。
 
 ## 2026-12-26 早期版本交接

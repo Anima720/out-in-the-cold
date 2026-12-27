@@ -10,12 +10,13 @@
 import { G, THREE, rr, clamp, damp, lerp, smooth, angDiff } from './core.js';
 import { attachBody, rayBody, syncBody, detachBody, travelBlocked, bumpPlayer } from './mobile-collision.js';
 import { J } from './humans.js';
+import { hitMechanism,machineTick,secondaryFire } from './machine-damage.js';
 import { explodeAt } from './vehicles.js';
 import { sledMesh, rideSled, sledSeat, sledSpray } from './snowmobile.js';
 import { chipWindow, watchCab } from './pane-damage.js';
 import { coast } from './runaway.js';
 import { roadRig, rideRoad } from './motor-vehicles.js';
-import { darken, releaseRig } from './motor-kit.js';
+import { darken, releaseRig, scorched } from './motor-kit.js';
 import { board, poseRoadPassenger, turnInSeat, throughGlass, holdCasualty } from './motor-riders.js';
 import { P } from './player.js';
 import { play, loop } from './audio.js';
@@ -113,7 +114,9 @@ class Charger {
   }
   update(dt) {
     if (this.removed) return;
+    if(this.rig)machineTick(this,dt);
     if (this.dead) {
+      secondaryFire(this,dt);
       this.burnT = (this.burnT || 0) + dt;
       if (this.burnT < 40 && Math.random() < 0.4) G.fx.smoke(_e.set(0, 1.6, 0).applyMatrix4(this.group.matrixWorld), { size: 1.4, grow: 4, life: 4, color: 0x161514, alpha: 0.5, vy: 2, wind: 1 });
       if (this.burnT < 25 && Math.random() < 0.5) { _e.set(rr(-0.8, 0.8), 1.2, rr(-1.5, 1.5)).applyMatrix4(this.group.matrixWorld); G.fx.add.spawn(_e.x, _e.y, _e.z, 0, rr(1, 2.5), 0, { life: 0.35, size: 0.9, c: [1, 0.5, 0.15], alpha: 1 }); }
@@ -123,7 +126,7 @@ class Charger {
     if (this.braking) return coast(this,dt);
     const k = this.k, c = this.curve, tx = this.tan.x, tz = this.tan.z;
     // target speed: brake for the parking spot, slow for bends (chord to a point 9 m ahead), never ram a vehicle ahead
-    let vt = Math.min(this.vmax, Math.sqrt(2 * k.brake * Math.max(0, this.L - this.s - 0.3)) + 0.6);
+    let vt = Math.min(this.vmax*(this.faults?.drive||1), Math.sqrt(2 * k.brake * Math.max(0, this.L - this.s - 0.3)) + 0.6);
     c.getPoint(c.getUtoTmapping(Math.min(1, (this.s + 9) / this.L)), _c1); _c1.sub(this.pos).setY(0);
     const cl = _c1.length(); if (cl > 2) vt *= clamp(((_c1.x * tx + _c1.z * tz) / cl - 0.55) / 0.4, 0.3, 1);
     for (let i = 0; i < A.veh.length; i++) {
@@ -200,7 +203,15 @@ class Charger {
     explodeAt(c, this.k.boom[0], this.k.boom[1], 80);
     this.arrived = true; this.driver = this.cabDriver = null;
     if (this.rig) darken(this.rig);
-    else this.group.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.25); if (o.material.emissive) o.material.emissiveIntensity = 0; } });
+    else {
+      this.burnt=new Map();
+      this.group.traverse(o=>{
+        if(!o.isMesh||!o.material?.color)return;
+        const m=o.material;
+        if(!this.burnt.has(m))this.burnt.set(m,scorched(m,.25));
+        o.material=this.burnt.get(m);
+      });
+    }
     syncBody(this);
     G.p5Vehicle?.(this);
   }
@@ -209,6 +220,7 @@ class Charger {
     if(opts?.zone==='glass') chipWindow(this,opts.point,dir,false);
     this.hp-=dmg;
     if(this.hp<=0){this.wreck();return true;}
+    hitMechanism(this,dmg,opts);
     return false;
   }
   rayTest(o, d, max, occupant) {
@@ -218,6 +230,7 @@ class Charger {
     if (this.removed) return;
     this.removed = true; G.scene.remove(this.group); this.snd.stop();
     releaseRig(this.rig); this.cabDriver = null;
+    this.burnt?.forEach(m=>m.dispose());
     detachBody(this); this.col=[];
     for (const r of this.pax) if (r.ride.st !== 'done') {
       if (!r.h.removed) r.h.remove();

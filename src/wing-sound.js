@@ -133,5 +133,6 @@ export function flightSound(){
     shots.clear();
     gate?.disconnect();
   }
-  return {cue,bed,turbine,sea,pause,dispose};
+  function prepare(){if(ctx&&!disposed)engineNoise(ctx);}
+  return {cue,bed,turbine,sea,pause,dispose,prepare};
 }

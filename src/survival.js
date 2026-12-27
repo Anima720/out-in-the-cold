@@ -2,6 +2,8 @@
 // and HUD passes. No story checkpoint is loaded, saved or replayed here.
 import { G, THREE, reseed } from './core.js';
 import { D, clearDialogue } from './director.js';
+import { award } from './watch-ribbons.js';
+import { prepareDawn,closingWave,standDown,daybreak,endDawn } from './watch-daybreak.js';
 import { W } from './world.js';
 import { P } from './player.js';
 import { S, updateStation, ground5, setUplink } from './station.js';
@@ -24,6 +26,8 @@ import { watchRadio } from './watch-radio.js';
 import { createAirWing } from './wing.js';
 import { advance, bestTarget, callSupport, createRun, saveRecord, SHOP, shopStatus, SQUAD_LIMIT } from './survival-rules.js';
 import { clearSquad, deployEnemy, fireSupport, sendTeam, takeWatch, updateField } from './survival-field.js';
+import { nearestSlot,canTake,rackChoice } from './rack-guide.js';
+import { secureStation } from './watch-breach.js';
 import { watchHUD, watchReport } from './survival-ui.js';
 
 export const SURVIVAL=90;
@@ -104,7 +108,7 @@ export function startSurvival() {
       s.strike(p,r,d,payload);
     },
   });
-  s.net=watchRadio(s);s.radio=s.net.announce;
+  s.net=watchRadio(s);s.radio=s.net.announce;prepareDawn(s);
   lightStation(s);
   HUD.hideMenu(); HUD.root.classList.remove('letterbox');
   HUD.show(true); HUD.fade(0,0);
@@ -122,12 +126,12 @@ function detachRun(){
   G.sortie?.stop();
   s.net.dispose();
   s.incoming=null;
-  s.flightRig.dispose();
-  s.battery.clear();
+  endDawn(s);s.flightRig.dispose();
+  s.battery.dispose();
   s.battlefield?.dispose();s.engineer.dispose();
   s.hostiles.dispose();
   clearSquad(s);
-  saveRecord(s);
+  award(s);saveRecord(s);
   s.ui.dispose(); s.wing.dispose();
   if(HUD.menu.classList.contains('watch-overlay'))HUD.hideMenu();
   s.live.clear();
@@ -169,16 +173,17 @@ function victory(s){
   G.sortie?.stop();
   s.record=saveRecord(s)||s.record;
   s.incoming=null;s.battery.clear();s.engineer.cancel();s.relief?.finish();
-  s.debrief=0;
+  s.debrief=0;standDown(s);
   input.enabled=false;
   clearDialogue();HUD.setThreat(null);HUD.setPrompt(null);HUD.show(false);
   s.radio('victory');s.net.update(.001);
   watchMusic('victory',s.wave);
 }
 function endScreen(s){
+  endDawn(s);
   G.state=s.phase==='victory'?'end':'fail'; input.enabled=false;
   releaseLock();
-  s.net.dispose();s.battery.clear();s.wing.dispose();
+  s.net.dispose();s.battery.dispose();s.wing.dispose();
   s.hostiles.dispose();s.battlefield?.dispose();s.engineer.dispose();clearSquad(s);
   clearPickups();clear5();s.live.clear();
   watchReport(s);
@@ -221,7 +226,7 @@ function sendSupport(s,n,point) {
     return s.wing.callStrike(p,armor);
   });
   if(dispatched){
-    play('ui',{vol:.5,rev:0,rate:1.35});
+    play('push',{vol:.43,rev:.05,rate:1.12});
     if(item.manual){
       G.otherPrompt=false; s.marked=null;
       HUD.setThreat(null); HUD.setPrompt(null);
@@ -234,34 +239,48 @@ function sendSupport(s,n,point) {
   }else HUD.toast('暂时无法呼叫 · 支援次数已保留');
 }
 
+// A living heavy cannot time out. If its last pursuer is broke and out
+// of reserve ammunition, keep the run winnable at the indoor crate.
+function drySupply(s){
+  if(s.phase!=='combat'||s.money>=SHOP[0].price)return;
+  const rpg=WP.st.rpg,gun=WP.st[WP.prim],pistol=WP.st.pistol;
+  if(WP.launch==='rpg'&&!rpg.ammo&&!rpg.reserve&&s.hostiles.active.some(v=>v.air||v.kind==='btr'))return 'rpg';
+  if(!gun.ammo&&!gun.reserve&&!pistol.ammo&&!pistol.reserve&&s.cleared<s.crateAt)return WP.prim;
+}
 function stationEquipment(s) {
   let prompt=null;
   if(!P.mounted && WP.throwT<0){
     const near=(pos,r)=>P.pos.distanceToSquared(pos)<r*r;
     if(near(S.ammoPos,1.25)){
       const def=WDEF[WP.prim], gun=WP.st[WP.prim];
-      if(s.cleared<s.crateAt)prompt='补给箱 · 再守住 '+(s.crateAt-s.cleared)+' 波后补充';
+      const last=drySupply(s);
+      if(last){
+        const wait=Math.ceil((s.spareAt||0)-s.time);
+        prompt=wait>0?'应急补给　·　'+wait+' 秒后可领':
+          '按 <kbd>F</kbd> 领取应急'+(last==='rpg'?'火箭弹一发':'主武器弹匣一个');
+        if(wait<=0&&hit('KeyF')){
+          WP.st[last].reserve=WDEF[last].mag;s.spareAt=s.time+18;
+          play('ammo',{vol:.68,rev:.14,rate:.89});
+          HUD.toast('已领取应急弹药　·　按 R 装填');
+        }
+      }else if(s.cleared<s.crateAt)prompt='补给箱 · 再守住 '+(s.crateAt-s.cleared)+' 波后补充';
       else if(gun.reserve>=def.reserve)prompt='补给箱 · 主武器备弹已满';
       else {
         prompt='按 <kbd>F</kbd> 领取一个主武器弹匣';
         if(hit('KeyF')){
           gun.reserve=Math.min(def.reserve,gun.reserve+def.mag);
           s.crateAt=s.cleared+2;
-          play('magin',{vol:.55,rev:0});
+          play('ammo',{vol:.68,rev:.13,rate:1.2});
         }
       }
     }else{
-      let rack=null, d=.91;
-      for(const r of S.rack){
-        const distance=P.pos.distanceTo(r.pos);
-        if(distance<d){ d=distance; rack=r; }
-      }
-      // An empty slot must not silently grant the weapon beside it.
-      if(rack&&rack.id!==WP.prim&&rack.id!==WP.launch&&!s.claimed.has(rack.id)){
-        prompt='按 <kbd>F</kbd> 领取 '+WDEF[rack.id].name+' · 本局限一次';
+      const rack=nearestSlot(S.rack,P.pos);
+      if(rack&&canTake(rack.id,WP,s.claimed)){
+        prompt=rackChoice(WDEF[rack.id].name,true);
         if(hit('KeyF')){
           s.claimed.add(rack.id); giveWeapon(rack.id);
-          play('magin',{vol:.55,rev:0});
+          HUD.toast('已领取 '+WDEF[rack.id].name);
+          play('stock',{vol:.68,rev:.13});
         }
       }
     }
@@ -275,10 +294,24 @@ function identifyThreat(s) {
   const last=s.phase==='combat' && s.sent===s.plan.units.length && s.live.size<=2;
   const marked=s.hostiles.targets.find(e=>e.vehicle.air||e.role==='btr') ??
     G.enemies.find(e=>e.h.alive && e.jugg) ??
-    (last ? s.targets().find(e=>e.h.alive&&!e.h.hidden) : null);
-  if(s.marked===marked)return;
-  s.marked=marked;
-  HUD.setThreat(marked?.h.pos || null,marked?.label||(marked?.jugg?'重装兵':'残敌'));
+    (last ? s.targets().find(e=>e.h.alive&&!e.h.hidden) ??
+      G.enemies.find(e=>e.ride&&e.h.alive&&!e.h.removed&&s.live.has(e.watch?.id)) : null);
+  if(last&&s.live.size){
+    const supply=drySupply(s);
+    if(supply&&s.spareNotice!==s.wave){
+      s.spareNotice=s.wave;
+      HUD.toast('弹药耗尽　·　室内补给箱可领应急弹药');
+    }
+  }
+  // A passenger can be the final survivor after a driver is killed. The
+  // actor keeps its ticket and position reference when it reaches the road.
+  const only=last&&s.live.size===1;
+  const name=marked?.ride?'车上乘员':marked?.h.downed?'倒地敌兵':
+    only&&marked?.role==='btr'?'BTR':only&&marked?.role==='hind'?'米-24':
+    marked?.label||(marked?.jugg?'重装兵':'残敌');
+  if(s.marked===marked&&s.only===only&&s.markedName===name)return;
+  s.marked=marked;s.only=only;s.markedName=name;
+  HUD.setThreat(marked?.h.pos||null,only?'最后目标 · '+name:name);
 }
 
 export function updateSurvival(dt,rdt){
@@ -291,10 +324,9 @@ export function updateSurvival(dt,rdt){
   }
   if(s.phase==='victory'){
     s.debrief+=rdt;
-    s.net.update(dt);s.hostiles.update(dt);s.wing.update(dt);
-    // Let the final radio call and any aircraft already spinning out finish.
-    if(s.debrief>4.65&&(!s.hostiles.crashing&&!(s.wing.heloActive&&!s.wing.helo)||s.debrief>8))
-      endScreen(s);
+    const done=daybreak(s);
+    s.net.update(dt);s.hostiles.update(dt);s.wing.update(dt);updateStation(dt);
+    if(done)endScreen(s);
     return;
   }
   updateStation(dt);
@@ -315,24 +347,28 @@ export function updateSurvival(dt,rdt){
   s.hostiles.update(dt);
   if(s.phase==='dead')return;
   updateField(s,dt);
+  if(secureStation(s,dt,P)){endRun(s);return;}
   const was=s.phase;
   const skip=hit('Enter')||hit('NumpadEnter');
   if(s.sweepAt!=null&&(skip||s.timer<=dt||s.time>=s.sweepAt))sweep(s);
   advance(s,dt,skip,s.spawn);
   if(s.phase==='victory'){victory(s);return;}
+  closingWave(s);
   if(G.sortie && s.phase==='prepare')s.timer=Math.min(s.timer,3);
   if(s.phase!==was){
     if(s.phase==='prepare'){
       s.battery.clear();
       s.sweepAt=s.time+Math.max(2,s.timer-2);
-      if(s.waveKills)s.radio('clear');
-      s.record=saveRecord(s)||s.record;
+      s.post=null;
+      if(s.bonus)s.radio('clear');
+      award(s);s.record=saveRecord(s)||s.record;
       watchMusic('prep',s.cleared+1); play('ui',{vol:.45,rate:1.34,rev:0});
       W.fogTarget=.0128;
     } else {
+      if(s.plan.final){A.preloadVoice?.('W_WIN');A.preloadVoice?.('W_SUN');}
       s.radio('wave');
       watchMusic('combat',s.wave);
-      play('lock',{vol:.4,rate:.8,rev:0});
+      play('snap',{vol:.37,rate:.92,rev:.13});
       W.fogTarget=.0128+Math.min(.0045,s.plan.tempo*.0013);
     }
   }

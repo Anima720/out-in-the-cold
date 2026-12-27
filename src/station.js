@@ -18,6 +18,7 @@ import { stairRail, radarTruss, crateStack, firingLine } from './station-yard.js
 import { perimeterFence, watchPerimeter } from './station-perimeter.js';
 import { stationRock } from './station-rock.js';
 import { nightApron } from './station-night.js';
+import { ridgeColumn } from './ridge-column.js';
 import { groundContacts } from './station-shadows.js';
 
 export const S = { built: false, cols: [], cover: [], root: null, lights: [], powered: false };
@@ -35,7 +36,7 @@ const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t 
 
 // ---------- terrain ----------
 export function ground5(x, z) {
-  const disturbed=G.survival?.earth?.surface(x,z);
+  const disturbed=(G.survival||G.stationBattle)?.earth?.surface(x,z);
   if(disturbed!==undefined)return disturbed;
   const dOut = Math.hypot(Math.max(Math.abs(x) - 33, 0), Math.max(-z - 33, 0), Math.max(z - 30, 0));
   const k = sstep(0, 16, dOut);
@@ -444,8 +445,10 @@ export function stationColliders() {
     S.perimeter=watchPerimeter(S.mats,ground5);
     S.root.add(S.perimeter.root);
     S.apron=nightApron(S);
-    S.refreshContacts=groundContacts(S.perimeter.root,ground5);
   }
+  S.refreshContacts??=groundContacts(S.root,ground5);
+  S.column??=ridgeColumn(S.root,ground5);S.column.node.visible=false;
+  G.relayColumn=S.column;
   if (S.perimeter) S.perimeter.root.visible=!!G.survival;
   S.refreshContacts?.(null);
   if (S.apron) S.ground.material=G.survival?S.apron.snow:S.apron.day;
@@ -458,6 +461,7 @@ export function stationColliders() {
     if(stack){stack.root.visible=true;b.stack=stack;}
   }
   if (G.survival) for(const col of S.perimeter.cols)addBox(...col);
+  G.relayLighting=S.lampGrid;S.lampGrid?.reset(addBox);
   for (const p of S.panes || []) { p.mesh.visible = true; p.box = addBox(...p.col, 'glass', 'glass'); p.box.pane = p; } // every restart: whole panes
   for (const c of S.cover) c.used = null;
 }
@@ -527,7 +531,8 @@ export function stationInterior(){
 export function setPower(on) {
   S.powered = on;
   S.stationSpill.value=on?1:0;
-  if(S.apron)S.apron.group.visible=!!on;
+  S.lampGrid?.refresh();
+  if(S.apron)for(const bulb of S.apron.group.children)bulb.intensity=on?bulb.userData.power:0;
   S.mats.light.emissiveIntensity = on ? 5 : 0;
   S.mats.screen.emissiveIntensity = on ? 2.2 : 0;
   S.lamp.intensity = on ? 10.5 : 0;
@@ -537,7 +542,7 @@ export function setPower(on) {
 export function updateStation(dt) {
   S.forest?.userData.refresh(G.camera.position.x,G.camera.position.z);
   if (!S.built) return;
-  if(G.survival)S.refreshContacts?.(G.survival);
+  S.refreshContacts?.(G.survival||G.stationBattle);
   updateRack(S.rack);
   if (S.powered) S.radar.rotation.y += dt * 1.1;
   S.instruments(dt, S.powered, S.uplink, S.dish);
@@ -563,4 +568,7 @@ export function updateStation(dt) {
   }
 }
 
-export function hideStation() { if (S.root) S.root.visible = false; }
+export function hideStation() {
+  if (S.root) S.root.visible = false;
+  G.relayColumn=G.relayLighting=null;
+}

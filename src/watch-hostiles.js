@@ -11,6 +11,7 @@ import { explodeAt } from './vehicles.js';
 import { resolveEnemy } from './survival-rules.js';
 import { roadColumn } from './watch-hostiles-road.js';
 import { gunship } from './watch-hostiles-air.js';
+import { hitMechanism,machineTick,secondaryFire,rotorPass } from './machine-damage.js';
 import { engage } from './watch-hostiles-fire.js';
 
 const specs={
@@ -63,8 +64,10 @@ export function createHostiles(s){
     };
     const proxy=v.target={h,watch,vehicle:v,label:k.label,role:kind,active:true,
       get state(){return v.state;}};
-    const mark=V3(),last=V3();
+    const mark=V3(),last=V3(),lastVel=V3();
+    if(air)v.accel=V3();
     const controller=air?gunship(s,v):roadColumn(s,v,unit,fleet);
+    let lastDistance=0,lastYaw=v.yaw,lastPitch=v.pitch,lastRoll=v.roll;
     v.controller=controller;
     v.group.name='Long Watch / '+kind+' '+id;
     center();
@@ -110,6 +113,7 @@ export function createHostiles(s){
         wreck(opts.support||s.supporting);
         return true;
       }
+      hitMechanism(v,damage,opts);
       if(armor && ((v.impacts===1&&!v.rig.impact.visible)||(prev>k.hp*.5&&v.hp<=k.hp*.5))){
         scar(v.rig,opts.point);
         play('metal',{pos:v.pos,ref:12,vol:.86});
@@ -147,7 +151,7 @@ export function createHostiles(s){
     }
     function release(){
       if(v.removed)return;
-      retire('retreat');
+      retire();
       v.removed=h.removed=true;
       v.visible=false;
       detachBody(v);
@@ -171,14 +175,30 @@ export function createHostiles(s){
     }
     function step(dt){
       v.t+=dt;
+      if(!v.dead)machineTick(v,dt);
       if(!v.dead){
         controller.move(dt);
         if(v.removed)return;
-        if(!Number.isFinite(v.pos.lengthSq()))return release();
+        if(!Number.isFinite(v.pos.lengthSq()+v.yaw+v.pitch+v.roll)){
+          // A broken transform is not a kill. Restore the last good
+          // waypoint and keep the same health, collision body and credit.
+          v.pos.copy(last);v.yaw=lastYaw;v.pitch=lastPitch;v.roll=lastRoll;
+          if(!air){v.s=lastDistance;v.v=0;}
+          v.group.position.copy(last);v.group.rotation.set(v.pitch,v.yaw,v.roll,'YXZ');
+          v.group.updateMatrixWorld(true);syncBody(v,true);
+        }
+        lastYaw=v.yaw;lastPitch=v.pitch;lastRoll=v.roll;lastDistance=v.s||0;
+        if(air)lastVel.copy(v.vel);
         v.vel.subVectors(v.pos,last).multiplyScalar(1/dt);last.copy(v.pos);
+        if(air&&v.t>dt){
+          lastVel.subVectors(v.vel,lastVel).multiplyScalar(1/dt).clampLength(0,18);
+          v.accel.lerp(lastVel,1-Math.exp(-dt*9));
+        }
         center();
+        if(air)rotorPass(v,dt);
         if((air||armor)&&v.active&&v.t>=v.activeAt)engage(s,v,dt);
       }
+      if(v.dead)secondaryFire(v,dt);
       if(v.dead&&(v.age+=dt)>(air?(v.sweepOnLanding?1.5:3.8):10))return release();
       if(v.hp<=.52*k.hp)smoke(dt);
     }
@@ -223,7 +243,7 @@ export function createHostiles(s){
     for(const v of [...fleet]){
       if(v.active)continue;
       if(v.crashing){ v.sweepOnLanding=true; continue; }
-      if(v.dead||!v.air&&v.state!=='withdraw')v.dispose();
+      if(v.dead||!v.air)v.dispose();
     }
   }
   return {spawn,update,strike,pause,dispose,sweep,active,targets,

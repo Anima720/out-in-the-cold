@@ -1,3 +1,5 @@
+import { prefs } from './preferences.js';
+import { RACK,drawRackPin } from './rack-guide.js';
 import { watchContacts } from './watch-radar.js';
 import { clearOrder } from './command.js';
 import { resetSignal } from './signals.js';
@@ -14,6 +16,9 @@ export const HUD = {};
 export function initHUD() {
   const ui = document.getElementById('ui');
   HUD.root = ui;
+  const haze=HUD.pressure=$('div','shock-haze',ui);
+  haze.hidden=true;
+  haze.style.cssText='position:absolute;inset:0;pointer-events:none';
   HUD.vign = $('div', 'vign', ui);
   HUD.blood = $('div', 'blood', ui);
   HUD.slow = $('div', 'slowmo', ui);
@@ -42,6 +47,8 @@ export function initHUD() {
   HUD.ammo = $('div', 'ammo', ui, '<div class="am-n"><b>30</b><span>/ 270</span></div><div class="am-bar"></div><div class="am-w">AK-74M</div><div class="am-g"></div><div class="heat"><i></i></div>');
   HUD.amBar = HUD.ammo.querySelector('.am-bar');
   HUD.amG = HUD.ammo.querySelector('.am-g');
+  HUD.stunHint=$('div','stun-alert',ui,'闪光弹　·　背身');
+  HUD.stunHint.hidden=true;
   HUD.nadeInd = [0, 1, 2].map(() => $('div', 'nadeind', ui, '<i></i><span>▲</span>'));
   HUD.amN = HUD.ammo.querySelector('b'); HUD.amR = HUD.ammo.querySelector('span'); HUD.amW = HUD.ammo.querySelector('.am-w');
   HUD.heat = HUD.ammo.querySelector('.heat'); HUD.heatI = HUD.heat.querySelector('i');
@@ -189,6 +196,16 @@ function showCharge(value, danger = false) {
 
 export function updateHUD(dt) {
   const P = G.player;
+  const q=G.concussion,veil=HUD.pressure;
+  if(q&&G.t>=q.start&&G.t-q.start<q.span&&!G.sortie&&G.state==='play'){
+    veil.hidden=false;
+    const u=(G.t-q.start)/q.span;
+    if(veil.current!==q){
+      veil.current=q;
+      veil.style.background=q.flash?'radial-gradient(ellipse,#fff7d9,#aaa294)':'radial-gradient(ellipse,transparent 20%,#291b13 88%)';
+    }
+    veil.style.opacity=String((1-u)**2*q.amount*(q.flash?.57:.5)*clamp(prefs.shake/100,0,1));
+  }else if(!veil.hidden){veil.hidden=true;veil.current=null;}
   // Use the game clock: pause preserves reading time, and __sim expires cards just like normal play.
   if (!G.paused) {
     if (HUD._objT > 0 && (HUD._objT -= dt) <= 0) HUD.obj.classList.remove('flash');
@@ -237,9 +254,9 @@ export function updateHUD(dt) {
   // grenade danger indicators (enemy grenades nearby)
   const charge = G.state === 'play' && !G.paused && !G.north && P.alive && !P.downed && !P.mounted
     ? WP.throwCharge : null;
-  let gi = 0, dangerAbove = false;
+  let gi = 0, dangerAbove = false, stun=false;
   for (const n of NADES) {
-    if (n.owner === 'player' || gi >= 3) continue;
+    if (n.owner === 'player' || n.utility==='smoke' || gi >= 3) continue;
     const dx = n.pos.x - P.pos.x, dz = n.pos.z - P.pos.z, d = Math.hypot(dx, dz);
     if (d > 10) continue;
     const ang = Math.atan2(-dx, -dz) - P.yaw;
@@ -247,10 +264,14 @@ export function updateHUD(dt) {
     if (Number.isFinite(charge) && d < 9 && Math.cos(ang) > .36) dangerAbove = true;
     const el = HUD.nadeInd[gi++];
     el.style.opacity = '1';
+    const flash=n.utility==='stun';
+    el.classList.toggle('stun',flash);
+    if(flash&&d<9&&Math.cos(ang)>.19&&n.fuse<1.54)stun=true;
     el.style.transform = `translate(-50%,-50%) rotate(${(-ang * 180) / Math.PI}deg) translateY(${-60 - d * 6}px)`;
     el.classList.toggle('close', d < 4);
   }
   for (; gi < 3; gi++) HUD.nadeInd[gi].style.opacity = '0';
+  HUD.stunHint.hidden=!stun||!!G.sortie||G.state!=='play'||!P.alive;
   showCharge(charge, dangerAbove);
   // crosshair spread
   const spr = P.mounted ? 10 : 8 + (1 - WP.adsT) * (14 + WP.bloom * 30 + (P.moving ? 10 : 0));
@@ -307,13 +328,22 @@ function updateThreat() {
   let dx = _v.x * W / 2, dy = -_v.y * H / 2;           // px from screen centre (y down)
   if (!behind) dy -= clamp(H * 0.045, 12, 22); // leave the head and torso visible below the marker
   if (behind) { dx = -dx; dy = -dy; if (Math.abs(dx) < 1 && Math.abs(dy) < 1) dy = 1; }
-  const hx = W / 2 - 78, hy = H / 2 - 70;
-  const off = behind || Math.abs(dx) > hx || Math.abs(dy) > hy;
+  const hx = Math.max(1,W / 2 - 78), hy = Math.max(1,H / 2 - 70);
+  let off = behind || Math.abs(dx) > hx || Math.abs(dy) > hy;
   if (off) { const k = Math.min(hx / Math.max(Math.abs(dx), 1e-3), hy / Math.max(Math.abs(dy), 1e-3)); dx *= k; dy *= k; }
+  // Keep the arrow along the original bearing even if a corner hides
+  // the projected target. Point outwards from the last unobstructed pixel.
+  const box=G.survival?.ui?.corners;
+  if(box&&H/2+dy<(dx<0?box.topL:box.topR)+27){
+    const end=Math.max(32,W/2-(dx<0?Math.max(box.left,(MM.width||0)+20):box.right)-30);
+    if(Math.abs(dx)>end){
+      dy*=end/Math.abs(dx);dx=Math.sign(dx)*end;off=true;
+    }
+  }
   const sx = W / 2 + dx, sy = H / 2 + dy;
   HUD.threat.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
   HUD.threat.classList.add('on'); HUD.threat.classList.toggle('off', off);
-  HUD.threat.classList.toggle('right', sx > W * 0.64);
+  HUD.threat.classList.toggle('right', sx > W * (box ? .5 : .64));
   if (off) HUD.thA.style.transform = `rotate(${Math.atan2(dx, -dy).toFixed(3)}rad)`;
   const d = Math.round(cam.position.distanceTo(th.pos));
   if (d !== th.d) { th.d = d; HUD.thS.textContent = `${th.label ? th.label + ' ' : ''}${d}米`; }
@@ -391,6 +421,12 @@ function updateMinimap(dt) {
   if (toMap(P.pos.x, P.pos.z - 1e4, P, s, c, sn, half + 1 * k, 1e9)) {
     g.fillStyle = 'rgba(8,10,12,0.75)'; g.beginPath(); g.arc(mx, my, 6.5 * k, 0, 6.283); g.fill();
     g.fillStyle = '#ebe7dc'; g.font = MM.font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('北', mx, my + 0.5 * k);
+  }
+  // Supply icon is always present on the ground. Draw threats above it.
+  if(G.lvl===5&&!G.sortie&&toMap(RACK.x,RACK.z,P,s,c,sn,half-5*k,1e9)){
+    const run=G.survival,empty=run?.claimed?.size===4;
+    const name=empty?'已领完':!run||run.phase==='prepare'?'枪架':'';
+    drawRackPin(g,mx,my,k,MM.cx,MM.cy,name,empty);
   }
   // vehicles
   for (const v of G.sleds) {

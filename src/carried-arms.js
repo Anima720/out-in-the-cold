@@ -6,7 +6,7 @@ import { canvasTex } from './geom.js';
 import { Prop } from './field-prop.js';
 import { indoor } from './indoor.js';
 import { armBounds } from './arm-bounds.js';
-import { fieldGeometry } from './field-geometry.js';
+import { fieldGeometry,eachLoadout } from './field-geometry.js';
 
 const edge=0x747a79,iron=0x30363b,black=0x171c20,poly=0x333936;
 let shared;
@@ -84,6 +84,15 @@ function knife() {
   return b.done();
 }
 
+// All three LODs share the same attributes and packed index. Upload the
+// smallest draw range, keeping one tiny instance shell for subsequent starts.
+const samples=new WeakMap();
+export function visitLoadouts(visit){
+  eachLoadout(geo=>{
+    if(!samples.has(geo))samples.set(geo,new THREE.InstancedMesh(geo,armMaterial(),1));
+    visit(samples.get(geo));
+  });
+}
 let blade;
 export function carriedArms(faction){
   return faction==='jg'?{}:{knife:blade ||= knife()};

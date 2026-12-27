@@ -77,7 +77,7 @@ export function roadColumn(s,v,unit,fleet){
   Object.assign(v,{curve,L:curve.getLength(),v:max*.93,vmax:max,tan:V3(),s:0,
     doors:rig.doors,gate:rig.gate,pitch:0,roll:0,yaw:0,at:0,
     k:{snd:['train',.45,rate]},ground:dt=>suspension(v,dt),place,arrive});
-  let team,blocked=0,paused=0,reverse=false,backstop=0,powder=0,alone=0,unseen=0;
+  let team,blocked=0,paused=0,reverse=false,backstop=0,powder=0;
   if(armor){
     const h=v.cabDriver=new Human('ru',{invuln:true});
     h.sit=seated(true);h.noWeapon=h.noCrowd=true;h.rayTest=()=>null;
@@ -109,26 +109,21 @@ export function roadColumn(s,v,unit,fleet){
       v.at+=dt;
       team.unload(dt);
       if(v.at>3&&!v.idleOff){v.snd.stop();v.idleOff=true;}
-      if(v.at>12)v.dispose();
+      if(v.at>12&&!v.pax.some(r=>r.ride&&r.h.alive&&!r.h.removed))v.dispose();
       return;
     }
     if(v.braking){v.state='skid';coast(v,dt);return;}
     if(armor){
-      const last=s.sent>=s.plan.units.length&&s.live.size<=1;
-      alone=last?alone+dt:0;
-      unseen=v.lock?0:unseen+dt;
-      // Four RPG hits require three 2.8 s reloads plus aim and flight time.
-      if(v.active&&(v.t>34||alone>16||unseen>16)){
-        v.retire('retreat');v.state='withdraw';reverse=true;paused=blocked=0;
-      }
-      if(!v.active&&(v.s<.1||blocked>1.25||v.t>45))return v.dispose();
+      // Reverse only to a nearby firing position. No elapsed time, lost
+      // contact or remaining head count can remove a live armoured car.
+      if(!v.active)return;
       if(paused>0){paused-=dt;return;}
     }
-    const stop=reverse&&v.active?backstop:reverse?0:v.L;
+    const stop=reverse?backstop:v.L;
     const brake=truck||armor?3.28:4.94;
     const remaining=Math.abs(stop-v.s);
     const speed=armor&&v.active&&v.state!=='approach'?3.36:max;
-    const wanted=Math.min(speed,Math.sqrt(2*brake*remaining)+.26)*(reverse?-1:1);
+    const wanted=Math.min(speed*(v.faults?.drive||1),Math.sqrt(2*brake*remaining)+.26)*(reverse?-1:1);
     v.v=damp(v.v,wanted,4.9,dt);
     const prev=v.s;
     v.s=clamp(prev+v.v*dt,reverse?stop:0,reverse?v.L:stop);
@@ -157,7 +152,6 @@ export function roadColumn(s,v,unit,fleet){
     if(Math.abs(stop-v.s)<.015){
       if(!armor)return arrive();
       v.v=0;
-      if(!v.active)return v.dispose();
       v.state='guard';reverse=!reverse;paused=2.4;
       backstop=Math.max(0,v.s-13);
       v.snd.setRate(.46);

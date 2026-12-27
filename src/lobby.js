@@ -4,6 +4,7 @@ import { G, DIFF, mulberry32 } from './core.js';
 import { HUD } from './hud.js';
 import { input } from './input.js';
 import { CHECKPOINT, previous, save, prefs, sliders, formatted } from './preferences.js';
+import { recordCount,ribbons } from './watch-ribbons.js';
 import { survivalBest } from './survival-rules.js';
 import { setMix } from './audio.js';
 import { showTitleTheme, updateTitleVolume } from './title-theme.js';
@@ -96,10 +97,10 @@ function challengeBrief() {
   return `<div class="watch-brief">
     <div class="watch-map"><div class="watch-scope" aria-hidden="true"><i></i><i></i><i></i></div>
       <small>联合演习　/　防区 07</small><strong>守住雷达站</strong>
-      <span>夜间防御　·　25 波演练</span></div>
+      <span>夜间防御　·　25 波演练　 /　勋章 ${recordCount()} / ${ribbons.length}</span></div>
     <div class="watch-best"><div><small>最佳守住</small><b>${wave} 波</b></div>
       <div><small>击杀</small><b>${kills}</b></div><div><small>坚守时间</small><b>${clock}</b></div></div>
-    <p>击杀和守住阵地可赚取军费。守过第 25 波总攻即胜利。留在雷达站周围 48 米内，阵亡或脱离防区 10 秒即结束挑战。</p>
+    <p>每波须全歼敌军，共 25 波。敌军独占一楼 14 秒、离开 48 米防区达 10 秒或阵亡，演练即告失败。南墙枪架按 F 取枪。</p>
     <div class="watch-keys">
       <div><kbd>B</kbd>战地商店　<kbd>J</kbd>挖掩体　<kbd>K</kbd>架哨戒机枪</div>
       <div><kbd>5</kbd>空袭　<kbd>6</kbd>普通小队　<kbd>L</kbd>特种小队</div>

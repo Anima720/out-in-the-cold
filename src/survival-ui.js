@@ -4,6 +4,7 @@ import { needsStage } from './preflight.js';
 import { HUD } from './hud.js';
 import { input, clearInput, releaseLock, requestLock } from './input.js';
 import { play, resumeAudio, suspendAudio } from './audio.js';
+import { award,ribbons,serviceRecord } from './watch-ribbons.js';
 import { SHOP, shopStatus, purchase, survivalBest, preparationSeconds, SQUAD_LIMIT, waitingSeats, fieldCount } from './survival-rules.js';
 
 const pad=n=>String(n).padStart(2,'0');
@@ -33,6 +34,7 @@ function meter(bar,fraction){
   const value=Math.round(100*fraction);
   if(bar._value!==value){bar.style.width=value+'%';bar._value=value;}
 }
+import { CAPTURE_SECONDS } from './watch-breach.js';
 const typeNames=['空袭','步兵','武直','轰炸','驾机','炮艇','工事','哨戒','盾兵','野炮','舰炮'];
 const hotkey=id=>SHOP[id-1]?.hotkey??(id%10);
 const itemId=key=>SHOP.find(item=>String(hotkey(item.id))===key)?.id;
@@ -64,7 +66,7 @@ function supportText(s,item){
 const roadName={truck:'运兵车',suv:'越野车',btr:'BTR 装甲车',hind:'武装直升机'};
 function briefing(s,wp){
   if(s.plan.final)return '最终波　·　三线合围，备好反装甲火力';
-  if(!s.cleared)return '北窗迎敌，东侧外梯通往屋顶阵地';
+  if(!s.cleared)return '每波须全歼敌军　·　守住一楼，留意后门';
   const vehicles=s.plan.units.filter(o=>o.vehicle).map(o=>o.role);
   if(!vehicles.length)return '离开火线恢复体力，按 T 指挥友军集火';
   const incoming=vehicles.map(kind=>roadName[kind]).join('、');
@@ -106,7 +108,27 @@ export function watchHUD(s,kit) {
     <section class="watch-break"><b></b><span></span></section>
     <section class="watch-border" hidden></section>`;
   HUD.root.append(root);
+  // The first raster of the ribbons, lettering and overlay can compile
+  // browser paint shaders. Submit those while the stage holds gameplay.
+  let preview=document.createElement('div');
+  preview.className='menu watch-overlay watch-warm';
+  preview.inert=true;preview.setAttribute('aria-hidden','true');
+  preview.innerHTML=reportContent(s,serviceRecord());
+  HUD.root.append(preview);
+  function ready(){preview?.remove();preview=null;}
   const el=q=>root.querySelector(q);
+  // Cache corner bounds on layout changes. The aiming pass must never
+  // force a synchronous reflow when a contact crosses a panel.
+  const wallet=el('.watch-wallet'),wave=el('.watch-wave'),keys=el('.watch-quick');
+  const corners={left:0,topL:0,right:0,topR:0};
+  const sizes=typeof ResizeObserver!=='undefined'?new ResizeObserver(()=>{
+    const a=wallet.getBoundingClientRect(),b=wave.getBoundingClientRect(),c=keys.getBoundingClientRect();
+    if(!a.width||!b.width)return;
+    corners.left=a.right;corners.topL=a.bottom;
+    corners.right=innerWidth-Math.min(b.left,c.width?c.left:b.left);
+    corners.topR=Math.max(b.bottom,c.bottom);
+  }):null;
+  for(const box of [wallet,wave,keys,root])sizes?.observe(box);
   const clockEl=el('time'), count=el('.watch-count strong'), total=el('.watch-count b');
   const waveBar=el('.watch-wave i'), detail=el('.watch-next'), money=el('.watch-money b');
   const armor=el('.watch-armor b'), armorBar=el('.watch-wallet i'), receipt=el('.watch-receipt');
@@ -151,7 +173,10 @@ export function watchHUD(s,kit) {
     set(count,s.plan.final?'终局 25':'第 '+pad(prep?s.cleared+1:s.wave)+' 波');
     root.classList.toggle('last-wave',!!s.plan.final);
     set(total,prep?'整备 '+Math.ceil(s.timer)+'″':'剩余 '+left);
-    set(detail,s.plan.name+'　·　'+(prep?'来袭 '+s.plan.units.length+' 个目标':'击杀 '+s.kills));
+    const stage=s.plan.final&&!prep?(s.close?.push?'最后突击':s.close?.gridAt?'备用电源 '+Math.ceil(s.close.gridAt-s.waveTime)+'″':s.close?.failed?'装甲合围':s.close?.smoke?'烟幕掩护':'三线总攻'):s.plan.name;
+    const cleanup=!prep&&s.sent===s.plan.units.length&&left<=3;
+    set(detail,cleanup?'全歼目标　·　已消灭 '+s.waveKills+' / '+s.plan.units.length:
+      stage+'　·　'+(prep?'来袭 '+s.plan.units.length+' 个目标':'击杀 '+s.kills));
     meter(waveBar,prep?s.timer/preparationSeconds(s.cleared):1-left/s.plan.units.length);
     set(money,String(s.money));
     set(armor,Math.ceil(s.armor)+' / '+s.maxArmor);
@@ -159,7 +184,8 @@ export function watchHUD(s,kit) {
     squadHealth();
     const paid=s.receipt;
     set(receipt,s.time<s.casualty?.until?'雪隼 '+s.casualty.id+' 号阵亡':
-      s.time<s.shieldBreak?.until?'雪隼 '+s.shieldBreak.id+' 号破盾':paid && s.time<paid.until?paid.label+' +'+paid.cash:'');
+      s.time<s.shieldBreak?.until?'雪隼 '+s.shieldBreak.id+' 号破盾':
+      s.time<s.damageNotice?.until?s.damageNotice.text:paid && s.time<paid.until?paid.label+' +'+paid.cash:'');
     for(let i=0;i<quick.length;i++){
       const row=quick[i],item=SHOP[i+4];
       set(row.lastElementChild,supportText(s,item));
@@ -176,8 +202,11 @@ export function watchHUD(s,kit) {
       const html=help+'<br><kbd>B</kbd> 整备　<kbd>Enter</kbd> 提前开始';
       if(instruction._text!==html){instruction.innerHTML=html;instruction._text=html;}
     }
-    border.hidden=!(s.outside>0);
-    if(!border.hidden)set(border,'返回雷达站　'+Math.max(0,Math.ceil(10-s.outside))+' 秒');
+    const post=s.post;
+    border.hidden=!(s.outside>0||post?.occupied);
+    if(s.outside>0)set(border,'返回雷达站　'+Math.max(0,Math.ceil(10-s.outside))+' 秒');
+    else if(post?.occupied)set(border,post.contested?'站内交火　·　清除入侵者':
+      '敌军占领中　·　返回一楼　'+Math.ceil(CAPTURE_SECONDS-post.held)+' 秒');
   }
 
   function buy(id) {
@@ -189,6 +218,7 @@ export function watchHUD(s,kit) {
       note.textContent=item.name+'　−'+status.price+(item.team?'　待命 '+waitingSeats(s,id)+' 人，返回后按 '+hotkey(id)+' 呼叫':
         item.barrage?'　交战时按 '+hotkey(id)+' 标点，再按 Enter 开火':item.deploy?'　对准地面，按住 '+item.hotkey+' 部署，松开取消':item.manual?'　返回后按 '+hotkey(id)+' 出击':id===7?'　返回后按 7 呼叫':id>=5?'　战斗中按 '+hotkey(id)+' 呼叫':'　已补给');
       note.classList.remove('refused');
+      s.kitSound=['','ammo','medic','clasp','stock'][id]||'push';
       refreshStore();
       render();
     } else {
@@ -218,7 +248,7 @@ export function watchHUD(s,kit) {
     input.keyLook=s.keyLook;
     if(s.capture && !s.keyLook)requestLock();
     resumeAudio(); s.wing.pause(false);
-    play('ui',{rate:1.16,vol:.32,rev:0});
+    play(s.kitSound||'push',{rate:1.16,vol:s.kitSound?.51:.32,rev:.04});s.kitSound=null;
   }
   let mapKeys;
   function designate(item,launch){
@@ -299,29 +329,52 @@ export function watchHUD(s,kit) {
     }
   }
   addEventListener('keydown',keydown,true);
-  return { render, openShop, designate, dispose(){
+  return { render, openShop, designate, corners, ready, dispose(){
+    ready();sizes?.disconnect();
     removeEventListener('keydown',keydown,true);
     if(s.shopping){HUD.hideMenu();G.paused=false;}
     root.remove();
   }};
 }
 
-export function watchReport(s) {
-  const best=survivalBest();
+function reportContent(s,archive) {
+  const best=survivalBest(),f=s.feats;
+  const earned=ribbons.map(([name,rule],i)=>{
+    const bit=1<<i,won=f.medals&bit,active=archive.medals&bit;
+    const state=f.first&bit?'首次获得':won?'本轮获得':active?'已获得':'尚未获得';
+    return `<div class="${won?'won':active?'held':'locked'}" title="${state} · ${rule}">
+      <i aria-hidden="true"></i><div><b>${name}</b>${f.first&bit?'<em>新</em>':''}<span>${rule}</span></div></div>`;
+  }).join('');
+  const total=ribbons.filter((_,i)=>archive.medals&(1<<i)).length;
   const metric=(name,n)=>'<div><span>'+name+'</span><b>'+n+'</b></div>';
-  HUD.showMenu('watch-overlay',`
+  return `
     <article class="watch-report" role="dialog" aria-labelledby="watch-report-title" aria-modal="true">
       <header><div><small>长夜守望　 /　雷达站</small>
-        <h2 id="watch-report-title">${s.phase==='victory'?'演练胜利':s.outside>=10?'阵地失守':'守望结束'}</h2></div>
+        <h2 id="watch-report-title">${s.phase==='victory'?'演练胜利':s.overrun?'雷达站被攻占':s.outside>=10?'阵地失守':'守望结束'}</h2></div>
         <div class="watch-funds">${s.record?'刷新纪录':'最佳纪录'} <b>${pad(best.wave)}</b> 波</div></header>
       <div class="watch-stats">
         ${metric('守住波次',pad(s.cleared))}${metric('坚守时间',clock(s.time))}
         ${metric('累计击杀',s.kills)}${metric('支援击杀',s.supportKills)}
       </div>
+      <div class="watch-log">
+        ${metric('击落武直',f.air)}${metric('摧毁 BTR',f.armor)}${metric('个人爆头',f.heads)}
+        ${metric('夺回一楼',f.retakes)}${metric('连续无伤',f.streak+' 波')}${metric('友军阵亡',f.lost)}
+      </div>
+      <div class="watch-awards">
+        <h3>演练勋章　${total} / ${ribbons.length}
+          <small>${f.personal.length?'刷新个人纪录　'+f.personal.join('、'):'金色标记本轮获得的勋章'}</small>
+        </h3>
+        <div>${earned}</div>
+      </div>
       <p>${s.phase==='victory'?'25 波全数守住　 /　 ':''}获得军费 ${s.earned}　 /　 消耗 ${s.spent}　 /　 ${G.diff.name}</p>
       <footer><button data-a="home">返回标题</button>
         <button data-a="retry">重新挑战</button></footer>
-    </article>`,{
+    </article>`;
+}
+
+export function watchReport(s){
+  s.ui.ready();
+  HUD.showMenu('watch-overlay',reportContent(s,award(s)),{
     '[data-a=home]':()=>G.showTitle(),
     '[data-a=retry]':()=>G.onRetry(90),
   });
