@@ -32,7 +32,7 @@ function footprint(s,p,d){
     // Keep the south doorway, stairs, west passage, supply road, parking
     // bays and rope landing clear even while those vehicles are absent.
     if(Math.hypot(x,z)>45||rect(p,0,0,10.75+hx,6.05+hz)||
-       rect(p,0,6.9,3.1+hx,2.3+hz)||rect(p,0,-11.05,5.22+hx,1.88+hz)||
+       z+hz>4.6&&Math.abs(x)<3.1+hx||rect(p,0,-11.05,5.22+hx,1.88+hz)||
        z-hz< -12.6&&Math.abs(x)<4.25+hx)return null;
   }
   const y=roof?4.3:groundY(x,z),lo=y+.08,hi=y+1.8;

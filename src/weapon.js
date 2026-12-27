@@ -469,7 +469,7 @@ function hitResult(hit, dir, dmg, force, heavy = false) {
     if (!heavy && e.armor && !e.faction) dmg *= e.armor;                 // vehicles: rifle rounds do a fraction; the DShK does full damage
     if (e.isHelo && !heavy) { e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point }); G.fx.impact(hit.point, hit.normal, 'metal'); return 0; } // armour: sparks + hint, no hit marker
     const killed = e.hurt(dmg, dir, hit.part, hit.joint, { force, point: hit.point, heavy, zone: hit.zone });
-    G.fx.impact(hit.point, hit.normal, e.faction ? 'flesh' : hit.zone==='glass' ? 'glass' : 'metal');
+    if(!e.inTransport)G.fx.impact(hit.point, hit.normal, e.faction ? 'flesh' : hit.zone==='glass' ? 'glass' : 'metal');
     if (e.faction === 'us') return 0;
     if (e.faction || e.isSled || e.isHind || (e.isHelo && heavy)) play(killed ? 'kill' : 'hit', { vol: 0.45, rev: 0, noSlow: true });
     return killed ? 2 : 1;

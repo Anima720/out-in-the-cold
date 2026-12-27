@@ -40,6 +40,21 @@ export function watchContacts(ctx,s,project,k,yaw,t){
     if(!a.dead&&a.group?.visible&&a.t>=0)mark(a.group.position,a.type,a.group.rotation.y);
   }
   for(const c of s.sentries)mark(c.pos,'sentry',0,false,c.hp/c.maxHp);
+  // Clockwise amber countdown on the next incoming shell, using the
+  // same projection and edge clamp as any other contact.
+  for(const order of s.battery?.missions||[]){
+    const shell=order.shells[order.next];
+    if(!shell)continue;
+    const pt=project(shell.pos);
+    if(!pt)continue;
+    const {x,y}=pt,r=(pt.edge?5.5:8)*k;
+    ctx.strokeStyle='#ffd37b';ctx.lineWidth=1.6*k;
+    ctx.beginPath();
+    ctx.arc(x,y,r,-Math.PI/2,Math.PI*(2*Math.min(1,(shell.at-order.t)/1.5)-.5));
+    ctx.stroke();ctx.beginPath();
+    ctx.moveTo(x-r*.61,y);ctx.lineTo(x+r*.61,y);
+    ctx.moveTo(x,y-r*.61);ctx.lineTo(x,y+r*.61);ctx.stroke();
+  }
   const heli=s.wing.helo;
   if(heli?.alive)mark(heli.pos,'heli',0,false,heli.hp/heli.maxHp);
   for(const v of s.hostiles.active)mark(v.pos,v.kind,v.yaw,true,v.hp/v.maxHp);

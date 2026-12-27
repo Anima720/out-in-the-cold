@@ -69,7 +69,7 @@ for(const kind of ['suv','truck'])for(const lane of ['west','east','north']){
   assert.equal(hit?.ent===h,true,'windshield must expose seated driver');
   assert.equal(hit.part,'head');
   assert.ok(h.hurt(65,dir,hit.part,hit.joint,{point:hit.point}));
-  assert.ok(v.rig.fractures?.length&&v.braking);
+  assert.ok(h.inTransport&&v.rig.fractures?.length&&v.braking);
   assert.equal(s.kills,1);assert.equal(s.live.size,2);assert.equal(s.money-cash,160);
   const initial=v.pos.clone(),heading=v.yaw;
   step(.58);assert.equal(v.state,'skid');
@@ -77,7 +77,7 @@ for(const kind of ['suv','truck'])for(const lane of ['west','east','north']){
   assert.ok(v.arrived&&v.v===0&&initial.distanceTo(v.pos)>6&&initial.distanceTo(v.pos)<19);
   assert.ok(Math.abs(v.yaw-heading)>.05,'disabled car did not veer');
   assert.equal(G.enemies.length,2);
-  assert.ok(G.enemies.every(e=>e.active&&!e.ride&&!e.h.sit&&!e.h.noCrowd&&e.h.alive));
+  assert.ok(G.enemies.every(e=>e.active&&!e.ride&&!e.h.inTransport&&!e.h.sit&&!e.h.noCrowd&&e.h.alive));
   assert.equal(s.hostiles.targets.length,0);
   for(const r of G.enemies)r.h.pos.set(0,1,0);
   // Move their actual capsules as well, beyond the secondary blast radius.
@@ -195,7 +195,9 @@ console.log('PASS air ordnance one-hit kills, single reward, edge splash and mov
   assert.equal(s.hostiles.targets.length,0);
   step(.54);
   assert.ok(v.crashing&&v.pos.y<altitude&&Math.abs(v.yaw-heading)>.14);
-  step(3.7);assert.ok(v.dead&&!v.crashing&&v.state==='wreck'&&explosions>=2);
+  step(3.7);assert.ok(v.crashing&&Math.abs(v.yaw-heading)>Math.PI);
+  step(3.25);assert.ok(Math.hypot(v.pos.x,v.pos.z)>55);
+  assert.ok(v.dead&&!v.crashing&&v.state==='wreck'&&explosions>=2);
   assert.ok(Math.abs(landingLift(v,ground5))<.02,'wreck suspended in air');
   step(11);assert.ok(v.removed&&!v.collider&&!v.group.parent);
 }
@@ -260,7 +262,7 @@ for(const kind of ['btr','hind']){
   for(let j=0;j<60*24;j++){step(1/60);wing.update(1/60);}
   assert.ok(attacks>0&&v.hp<v.maxHp,'escort failed to fire through target proxy');
   assert.ok(helo.hp>0&&helo.hp<helo.maxHp&&v.fired>0,'enemy failed to engage escort');
-  if(v.air)assert.ok(v.dead&&s.kills===1&&s.supportKills===1);
+  if(v.air){step(7.5);assert.ok(v.dead&&s.kills===1&&s.supportKills===1);}
   wing.dispose();
 }
 console.log('PASS two-way combat between live air support and BTR or Mi-24');

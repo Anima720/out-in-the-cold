@@ -114,12 +114,12 @@ void main(){
 }
 `;
 
-export function buildOcean(kit,scene){
+export function buildOcean(kit,scene,gunline=false){
   const rnd=mulberry32(31767),data=Uint8Array.from({length:128*128*4},()=>rnd()*256);
   const field=kit.own(new T.DataTexture(data,128,128));
   field.wrapS=field.wrapT=T.RepeatWrapping;
   field.minFilter=field.magFilter=T.LinearFilter;field.needsUpdate=true;
-  const moon=new T.Vector3(.236,.269,-.945).normalize();
+  const moon=(gunline?new T.Vector3(-.62,.135,.79):new T.Vector3(.236,.269,-.945)).normalize();
   const uniforms={grains:{value:field},moon:{value:moon},seconds:{value:0}};
   const dome=new T.Mesh(kit.own(new T.SphereGeometry(3630,28,15)),kit.own(new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,uniforms,
@@ -135,10 +135,12 @@ export function buildOcean(kit,scene){
   sea.name='swell and bow wake';scene.add(sea);
   scene.fog=new T.FogExp2(0x3e5471,.00223);
   scene.background=new T.Color(0x3e5471);
+  if(gunline)scene.fog.density=.00142;
   const light=new T.DirectionalLight(0xa4d6ff,2.41);
   light.position.copy(moon);light.position.y+=.17;
   const rim=new T.DirectionalLight(0xffbc81,1.29);
   rim.position.set(-.66,.248,.85);
+  if(gunline)rim.position.set(.86,.47,-.38);
   const work=new T.PointLight(0xffbb78,99,19,2);
   work.position.set(5.63,5.15,-7.07);
   const thrust=new T.PointLight(0xff7230,0,14,2);

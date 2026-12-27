@@ -443,7 +443,7 @@ function bounds(a,m,out=swept) {
 function checks(b,other,m,parts) {
   for (const p of b.parts) {
     if (!overlaps(bounds(p,m),other)) continue;
-    if (!parts) { if (sweepBoxes(p,asWall(other),m)) return true; }
+    if (!parts) { if (other.hull ? other.hull.swept(p,m) : sweepBoxes(p,asWall(other),m)) return true; }
     else for (const q of parts) if (overlaps(swept,q) && sweepBoxes(p,q,m)) return true;
   }
   return false;

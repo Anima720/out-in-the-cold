@@ -1,6 +1,7 @@
 // An escort stays on station until brought down. Each purchase gets a new
 // damage receiver, so an old projectile cannot damage its replacement.
 import { THREE as T, clamp, yawOf, angDiff, smooth } from './core.js';
+import { spinOut } from './watch-spin.js';
 import { los } from './physics.js';
 import { buildGunship } from './wing-aircraft.js';
 
@@ -55,7 +56,7 @@ export function gunshipOrbit(kit,parent,sound,camera,groundY,center,getTargets,s
   }
   let rotor=null,elapsed=0,envelope=0,angle=0,direction=1;
   let lock=null,scan=0,nextFire=0,burst=0,flash=0;
-  let unit=null,spin=0,fall=0,wobble=0,puff=0,scorch=0,lastImpact=-1;
+  let crash,heading,bank,tilt,unit=null,spin=0,fall=0,wobble=0,puff=0,scorch=0,lastImpact=-1;
   const aim=vec(),probe=vec(),travel=vec(),facing=vec(),engine=vec(),inertia=vec();
   function call(legacySeconds){
     if(root.visible||legacySeconds!==undefined&&!(legacySeconds>=0))return false;
@@ -63,7 +64,7 @@ export function gunshipOrbit(kit,parent,sound,camera,groundY,center,getTargets,s
     spin=fall=wobble=puff=scorch=0;lastImpact=-1;
     angle=random()<.5?-.786:Math.PI+.786;direction=angle<0?-1:1;
     const escort={
-      pos:vec(),vel:vec(),hp:maxHp,maxHp,alive:true,group:root,
+      pos:vec(),vel:vec(),entry:0,hp:maxHp,maxHp,alive:true,group:root,
       hurt(damage,dir){return hurt(escort,damage,dir);}
     };
     unit=escort;
@@ -89,7 +90,8 @@ export function gunshipOrbit(kit,parent,sound,camera,groundY,center,getTargets,s
       escort.alive=false;
       inertia.copy(escort.vel).clampLength(0,23.4);
       if(finite(dir))inertia.addScaledVector(travel.copy(dir).normalize(),3.7);
-      inertia.y=Math.min(inertia.y,-1.77);
+      crash=spinOut(root.position,inertia,direction,groundY);
+      heading=root.rotation.y;bank=root.rotation.z;tilt=root.rotation.x;
       unit=null;lock=null;flash=0;pool.visible=false;
       craft.animate(elapsed,aim,false,false,spin,false);
       effects.burst(root.position,true);
@@ -106,7 +108,7 @@ export function gunshipOrbit(kit,parent,sound,camera,groundY,center,getTargets,s
     const x=center.x+r*(53+6.1*Math.sin(elapsed*.462))*Math.cos(a),z=center.z+r*45.5*Math.sin(a);
     root.position.set(x,Math.max(groundY(x,z)+24,center.y+38.5+3.46*Math.sin(.81*elapsed))+13*inbound,z);
     if(dt)unit.vel.subVectors(root.position,unit.pos).multiplyScalar(1/dt);
-    unit.pos.copy(root.position);
+    unit.pos.copy(root.position);unit.entry=elapsed;
     facing.subVectors(lock?aim:center,root.position);
     const yaw=yawOf(facing);
     root.rotation.set(-.168-.097*Math.sin(elapsed*.99)-.068*inbound+wobble*Math.sin(elapsed*29),
@@ -172,17 +174,17 @@ export function gunshipOrbit(kit,parent,sound,camera,groundY,center,getTargets,s
     }
   }
   function descend(dt){
-    fall+=dt;inertia.x*=Math.exp(-.278*dt);inertia.z*=Math.exp(-.278*dt);
-    inertia.y-=9.81*dt;root.position.addScaledVector(inertia,dt);
-    root.rotation.y+=direction*(.943+1.371*fall)*dt;
-    root.rotation.z+=direction*(.778+.422*fall)*dt;
-    root.rotation.x-=dt*(.381+.411*Math.sin(fall*2.41));
-    const speed=Math.max(.187,1-.308*fall);
+    fall+=dt;
+    travel.copy(root.position);
+    const state=crash.sample(fall,root.position),speed=state.rate;
+    inertia.subVectors(root.position,travel).multiplyScalar(1/dt);
+    root.rotation.set(tilt*(1-smooth(fall))+state.pitch,heading+state.spin,
+      bank*(1-smooth(fall))+state.bank,'YXZ');
     spin+=speed*dt;
     craft.animate(elapsed,aim,false,false,spin,false);
     rotor?.set(.98*Math.sqrt(speed),speed,root.position);
     const floor=groundY(root.position.x,root.position.z);
-    if(root.position.y<=floor+1.186||fall>=5.3){
+    if(root.position.y<=floor+1.186||fall>=crash.seconds){
       probe.copy(root.position);probe.y=floor+.493;
       effects.burst(probe,true);
       sound.cue('explosion',{pos:probe,vol:1.49,ref:46,rate:.742,

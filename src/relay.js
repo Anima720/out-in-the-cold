@@ -1,7 +1,7 @@
 // Instruments for the station. The same state feeds the HUD, the guarded send key and these displays.
 import { G, THREE, mulberry32 } from './core.js';
 import { canvasTex } from './geom.js';
-import { beam, block, cable, face, sign } from './industry.js';
+import { block, cable, face, sign } from './industry.js';
 
 const PI=Math.PI;
 function trace(x, points) {
@@ -92,8 +92,11 @@ function interior(b, root) {
     for(const s of [-1,1]) block(b,x,1.995,s*4.619,.15,3.65,.146);
   }
   for(const z of [-4.64,4.64]){
-    block(b,0,.24,z,15.42,.18,.09,'paint',0x314746);
-    block(b,0,.75,z,15.42,.044,.025,'paint',0x8f492b);
+    // End both rails flush with the jambs. The door opens inward.
+    for(const [a,c] of z>0?[[-7.71,-1.05],[1.05,7.71]]:[[-7.71,7.71]]){
+      block(b,(a+c)/2,.24,z,c-a,.18,.13,'paint',0x314746);
+      block(b,(a+c)/2,.75,z+.049*Math.sign(z),c-a,.044,.025,'paint',0x8f492b);
+    }
     for(let j=0;j<3;j++) b.cyl(0,3.28+j*.095,z,.031,.031,15.4,'steel',j===0?0x723925:0x36393c,0,0,PI/2,6);
   }
   for(let i=0;i<3;i++) {
@@ -159,13 +162,6 @@ function exterior(b,root,h) {
   cable(b,[[-3.14,h+.33,-.07],[-2.46,h+.07,.35],[-2.49,h+.06,1.43],[-1.22,h+.06,1.53],[-1.01,h+.5,1.62]],.06);
   block(b,-.8,h+.49,1.916,.9,.12,.052,'steel',0x2f3735);
   for(let j=0;j<5;j++) block(b,-.52-j*.14,h+.49,1.957,.07,.044,.049,j===4?'pilot':'screen');
-  for(let i=0;i<6;i++){
-    const a=1.45+i*2.18,w=1.07-i*.045;
-    for(const side of [-1,1]) {
-      beam(b,[16-w,a,-13+side*w],[16+w,a+2.18,-13+side*w],.059,.055);
-      beam(b,[16+side*w,a,-13+w],[16+side*w,a+2.18,-13-w],.059,.055);
-    }
-  }
   b.cyl(16,16.31,-13,.048,.065,1.77,'steel',0x343c42);
   b.cyl(16,17.26,-13,.11,.11,.23,'beacon',0);
 }

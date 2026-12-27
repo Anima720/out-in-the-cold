@@ -35,7 +35,7 @@ def main():
           const s=__G.survival,t=s.time;
           __sim(5);return t===s.time&&s.net.count===1&&!document.querySelector('.watch-radio').hidden;
         }""")
-        assert pg.locator('[data-watch-key]').count() == 12
+        assert pg.locator('[data-watch-key]').count() == 15
         for key,price in [('0','1800'),('J','120'),('K','640')]:
             assert pg.locator(f'[data-watch-key="{key}"] .watch-cost b').inner_text() == price
         pg.keyboard.press('3')
@@ -43,8 +43,8 @@ def main():
         pg.keyboard.press('3')
         pg.keyboard.press('7')
         assert ev("__G.survival.money===40")
-        for code,key in [('Tab','1'),('ArrowRight','6'),('ArrowDown','7'),('ArrowDown','J'),
-                         ('ArrowRight','9'),('ArrowLeft','J'),('Shift+Tab','7')]:
+        for code,key in [('Tab','1'),('ArrowRight','6'),('ArrowDown','L'),('ArrowDown','K'),
+                         ('ArrowRight','8'),('ArrowLeft','K'),('Shift+Tab','L')]:
             pg.keyboard.press(code)
             focus=ev('document.activeElement.dataset.watchKey')
             assert focus==key,(code,key,focus)
@@ -98,7 +98,7 @@ def main():
         assert ev("""__G.survival.kills===5&&__G.survival.cleared===1&&
           __G.survival.money===360&&__G.survival.phase==='prepare'""")
         assert ev("JSON.parse(localStorage.getItem('tiema_survival_best')).wave===1")
-        print('PASS twelve-item shop, keyboard navigation, radio pause, armor, first wave and payouts',flush=True)
+        print('PASS fifteen-item shop, keyboard navigation, radio pause, armor, first wave and payouts',flush=True)
         # Expedite late-wave purchases in this integration test. Rule tests cover the full economy.
         ev("__G.survival.money=4000; __WP.st.m4.reserve=2; __WP.clay=0; __P.health=50")
         pg.keyboard.press('b')
@@ -337,7 +337,7 @@ def main():
             (!b.height||b.bottom<=a.top||b.top>=a.bottom);
         }""")
         capture('escort-down')
-        ev("__sim(6,.05)")
+        ev("__sim(8,.05)")
         assert ev("""!__G.survival.wing.heloActive&&!document.querySelector('.watch-warning')&&
           document.querySelector('.watch-break').getBoundingClientRect().height>0""")
         pg.keyboard.press('b')

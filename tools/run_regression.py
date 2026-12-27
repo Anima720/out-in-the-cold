@@ -29,6 +29,7 @@ CASES = {
     'lean': ['test_lean.py'],
     'watch': ['test_survival.py', '--images', '--endurance'],
     'sortie': ['test_sortie.py', '--images'],
+    'watch_finale': ['test_watch_finale.py'],
     'watch_radio': ['test_watch_radio.py'],
     'watch_airstrike': ['test_watch_airstrike.py'],
     'watch_terrain': ['test_watch_terrain.py'],

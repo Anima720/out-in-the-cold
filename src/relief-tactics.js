@@ -1,7 +1,7 @@
 import {G,V3,clamp,rr,angDiff,yawOf} from './core.js';
 import {J} from './humans.js';
 import {los,moveChar,groundY} from './physics.js';
-import {mateMelee} from './combat.js';
+import {mateMelee,mateYield,shootAt} from './combat.js';
 import {mateCustom} from './raider.js';
 import {canBuildCover,buildCover,liftedSack} from './relief-cover.js';
 import {play} from './audio.js';
@@ -17,12 +17,12 @@ const W=89;
 const xAt=i=>(i%W-44)*.5;
 const directions=[1,-1,W,-W,W+1,W-1,-W+1,-W-1];
 function mapYard(s){
-  // Extend the grid up the approach only for an emergency stop. Otherwise
-  // the first waypoint would lead straight through a rock north of the gate.
+  // Extend the grid behind the station only for an emergency stop. The
+  // route from the stopped vehicle must pass through the south gate.
   const parking=[...(s.parked||[]),...s.transports.filter(v=>v.arrived&&v.collider)];
-  const north=Math.min(103,Math.max(35,...parking.map(v=>Math.ceil(5-v.pos.z)),
-    ...s.squad.filter(m=>!m.h.sit).map(m=>Math.ceil(3-m.h.pos.z))));
-  const N=W*(2*north+33);
+  const north=35,south=Math.min(103,Math.max(16,...parking.map(v=>Math.ceil(5+v.pos.z)),
+    ...s.squad.filter(m=>!m.h.sit).map(m=>Math.ceil(3+m.h.pos.z))));
+  const N=W*(2*(north+south)+1);
   const index=(x,z)=>Math.round(x*2)+44+(Math.round(z*2)+north*2)*W;
   const zAt=i=>(Math.floor(i/W)-north*2)*.5;
   const blocked=new Uint8Array(N),posts=new Map();
@@ -32,7 +32,7 @@ function mapYard(s){
   for(const b of [...G.boxes,...parking.map(v=>({enabled:true,min:v.collider.min,max:v.collider.max}))]){
     if(!b.enabled||b.inv)continue;
     const x0=Math.max(-21.5,b.min.x-.39),x1=Math.min(21.5,b.max.x+.39);
-    const z0=Math.max(-north+.5,b.min.z-.39),z1=Math.min(15.5,b.max.z+.39);
+    const z0=Math.max(-north+.5,b.min.z-.39),z1=Math.min(south-.5,b.max.z+.39);
     if(x1<x0||z1<z0)continue;
     const y=groundY((x0+x1)/2,(z0+z1)/2);
     if(b.min.y>y+1.8||b.max.y<=y+.3)continue;
@@ -64,7 +64,7 @@ function mapYard(s){
     for(const [x,z] of [[1.5,-2],[3,0],[5.5,1.5],[1.5,2.5]])post(s*x,z,'shelter');
   }
   function flood(p){
-    const origin=index(clamp(p.x,-21,21),clamp(p.z,1-north,15));
+    const origin=index(clamp(p.x,-21,21),clamp(p.z,1-north,south-1));
     let start=origin;
     if(blocked[origin]){
       start=directions.map(d=>origin+d).find(i=>!blocked[i]);
@@ -152,13 +152,13 @@ function destination(s,m,mark){
     const lane=s.plan.units[Math.min(s.sent,s.plan.units.length-1)].lane;
     aim.set(lane==='north'?0:lane==='east'?35:-35,1.46,lane==='north'?-37:-14);
   }
-  const choices=[];
+  const choices=[],elite=m.kind==='elite',point=m.weapon==='pistol';
   for(const post of nav.posts){
     if(nav.parent[post.i]===-1)continue;
     if(m.wounded?post.kind!=='shelter':post.kind==='shelter')continue;
     if(s.squad.some(o=>o!==m&&o.goal&&distance(post,o.goal)<1.23))continue;
     let score=nav.cost[post.i]*.21;
-    if(post.kind==='open')score+=6;
+    if(post.kind==='open')score+=elite?-1:6;
     if(post.kind==='window'&&!m.wounded)score+=h.hp<60?-3:2;
     if(distance(post,G.player.pos)<1.4)score+=36;
     if(!m.wounded&&reserved(s,post))score+=47;
@@ -169,6 +169,18 @@ function destination(s,m,mark){
       const d=distance(post,aim);
       score+=Math.max(0,7-d)*2+Math.max(0,d-31)*.43;
       score+=Math.abs((post.x-aim.x)*.1)+rr(0,.6);
+      if(elite){
+        // The point man screens the station, the automatic weapon holds
+        // an offset lane behind him. Both can fight away from sandbags.
+        score+=Math.abs(d-(point?13:23))*(point?.8:.54);
+        if(post.kind==='window')score+=12;
+        for(const peer of s.squad){
+          if(peer===m||peer.kind!=='elite'||!peer.goal||peer.wounded)continue;
+          const x=peer.goal.x-aim.x,z=peer.goal.z-aim.z;
+          const width=Math.abs((post.x-aim.x)*z-(post.z-aim.z)*x)/Math.max(1,d);
+          score+=Math.max(0,3-width)*2.5;
+        }
+      }
     }
     choices.push({post,score});
   }
@@ -179,11 +191,11 @@ function destination(s,m,mark){
     let value=score;
     test.set(post.x,y+1.58,post.z);
     if(!m.wounded&&!los(test,aim))value+=mark?34:14;
-    if(!los(test.setY(y+.88),aim))value-=m.wounded?8:5;
+    if(!los(test.setY(y+.88),aim))value-=m.wounded?8:elite?1:5;
     for(const e of G.enemies){
       if(!e.h.alive||e.h.hidden||e.h.firstPose||distance(e.h.pos,post)>24)continue;
       if(distance(e.h.pos,post)<4)value+=14;
-      if(los(test,e.h.j[J.Ne]))value+=m.wounded?9:1.4;
+      if(los(test,e.h.j[J.Ne]))value+=m.wounded?9:elite?.4:1.4;
     }
     if(value<best){best=value;goal=post;}
   }
@@ -295,9 +307,78 @@ function fireDiscipline(m){
   };
 }
 
+const stepAside=(h,dt)=>moveChar(h,dt,false);
+function shieldTeam(m){
+  const h=m.h,auto=m.weapon==='mp5',capacity=auto?30:8;
+  const target=V3(),ray=V3(),muzzle=V3();
+  m.mag=capacity;m.fireT=.16;m.reloadT=0;
+  // Check both the eye and the actual muzzle. A cached contact across a
+  // corner, or a partner stepping across the bore, must interrupt a burst.
+  m.fireAt=(neck,dt,moving=false)=>{
+    target.copy(neck);target.y-=.121;
+    h.aim.subVectors(target,h.j[J.SR]).normalize();
+    const turn=angDiff(h.yaw,yawOf(h.aim));
+    h.yaw+=clamp(turn,-8*dt,8*dt);
+    h.aimTarget=m.reloadT>0?.28:1;
+    if(dt<=0||m.reloadT>0||m.fireT>0||Math.abs(turn)>.15||h.aimT<.76)return;
+    // The service pistol's bore sits above the palm axis. MP5 W1 is
+    // already at the tip of the three-lug muzzle.
+    muzzle.copy(h.j[J.W1]);
+    if(!auto)muzzle.addScaledVector(h.weaponUp,.058+.0212*.95);
+    ray.subVectors(target,muzzle);
+    const range=ray.length();
+    if(range<.35||range>(auto?42:32))return;
+    ray.divideScalar(range);
+    const blocked=!los(muzzle,target)||G.mates.some(({h:ally})=>ally!==h&&ally.alive&&!ally.hidden&&
+      !ally.firstPose&&(ally.rayTest(muzzle,ray,range)||ally.shield?.covers(target,muzzle)));
+    if(blocked){
+      m.fireT=.12;
+      if(!moving){m.blockedPost=m.goal;m.nextChoice=0;}
+      return;
+    }
+    const marked=m.mark&&m.tgtE===m.mark;
+    // Short weapons dominate the yard. Riflemen retain a distinct role
+    // against distant marksmen on the ridge beyond the forward fence.
+    const falloff=clamp((range-(auto?17:13))/(auto?25:19),0,1);
+    const spread=(clamp((moving?.25:.173)/range,.004,.024)+.009*falloff)*(marked?.68:1);
+    if(!m.burst)m.burst=auto?(range<19||marked?5:3):1;
+    shootAt(h,muzzle,target,{dmg:(auto?30:46)*(1-.35*falloff),skip:'us',spread,hitChance:(auto?.78:.86)-.12*falloff,
+      snd:auto?'smg_far':'pistol_far',rate:auto?1.04:.96,vol:auto?.68:.73,
+      tracer:auto?.51:.28,flash:auto?.71:.93,by:m});
+    h.recoil=1;
+    m.fireT=--m.burst>0?.075:auto?rr(.42,.72):rr(.28,.43);
+    if(--m.mag===0){
+      m.burst=0;m.reloadT=auto?1.91:1.46;
+      play('magout',{pos:h.pos,vol:.47,ref:4});
+    }
+  };
+  return (dt,moving)=>{
+    if(!moving){
+      h.vel.x=h.vel.z=0;
+      if(!mateYield(m,dt,stepAside))moveChar(h,dt,false);
+    }
+    if(m.reloadT>0){
+      m.reloadT=Math.max(0,m.reloadT-dt);
+      if(!m.reloadT){m.mag=capacity;play('magin',{pos:h.pos,vol:.47,ref:4});}
+    }
+    m.fireT=Math.max(0,m.fireT-dt);
+    const neck=m.pickTarget();
+    if(neck&&m.tgtE&&!m.tgtE.h.hidden&&!m.tgtE.h.firstPose&&los(h.j[J.Hc],neck)){
+      h.crouchT=m.reloadT>0?.96:moving?.29:.42;
+      m.fireAt(neck,dt,moving);
+    }else{
+      m.burst=0;
+      const yaw=moving?yawOf(h.vel):m.yaw0;
+      h.aim.set(-Math.sin(yaw),-.12,-Math.cos(yaw)).normalize();
+      h.yaw+=clamp(angDiff(h.yaw,yaw),-7*dt,7*dt);
+      h.crouchT=moving?.22:.6;h.aimTarget=.5;
+    }
+  };
+}
+
 export function defenderAI(s,m){
-  const h=m.h,defend=mateCustom(m);
-  fireDiscipline(m);
+  const h=m.h,elite=m.kind==='elite',defend=elite?shieldTeam(m):mateCustom(m);
+  if(!elite)fireDiscipline(m);
   m.p5='defend';m.cs='crouch';m.ct=.17;m.yaw0=0;m.nextChoice=0;
   m.cancelWork=(finished=false)=>{
     if(!m.work)return;
@@ -319,7 +400,7 @@ export function defenderAI(s,m){
     m.shelteredAt=null;
   };
   return dt=>{
-    if(!h.alive||h.removed||s.phase==='dead'||m.duty==='aboard'||m.duty==='rope'||
+    if(!h.alive||h.removed||s.phase==='dead'||s.phase==='victory'||m.duty==='aboard'||m.duty==='rope'||
        m.duty==='riding'||m.duty==='dismount')return;
     if(m.duty==='landing'&&(m.landTime-=dt)>0)return;
     m.workAt??=G.t+2.4;
@@ -335,11 +416,11 @@ export function defenderAI(s,m){
       m.yieldAt=G.t+.36;
       if(reserved(s,h.pos)){m.nextChoice=0;m.workAt=G.t+1.8;}
     }
-    if(!m.work&&!marked&&!advancing&&m.goal)chooseWork(s,m);
+    if(!elite&&!m.work&&!marked&&!advancing&&m.goal)chooseWork(s,m);
     if(!m.work&&(!m.goal||m.mark!==marked||m.wounded&&m.goal.kind!=='shelter'||
       G.t>=m.nextChoice&&(!advancing||m.hitUntil>G.t||m.blockedPost))){
       destination(s,m,marked);
-      m.nextChoice=G.t+rr(2.1,3.75);
+      m.nextChoice=G.t+(elite?rr(1.35,2.25):rr(2.1,3.75));
     }
     const p=h.pos;
     if(m.route?.length&&distance(p,m.route[0])<.125)m.route.shift();
@@ -351,14 +432,15 @@ export function defenderAI(s,m){
       defend(dt);return;
     }
     m.duty=m.wounded?'wounded':'move';
-    if(!m.wounded&&mateMelee(m,dt)){moveChar(h,dt,false);return;}
+    if(!elite&&!m.wounded&&mateMelee(m,dt)){moveChar(h,dt,false);return;}
     if(G.t>m.checkStep){
       if(distance(p,m.lastStep)<.45){m.blockedPost=m.goal;m.nextChoice=0;}
       m.lastStep.copy(p);m.checkStep=G.t+.93;
     }
     const d=distance(p,wp);
-    const speed=Math.min(m.wounded?3.35:4.52,d/Math.max(.001,dt));
+    const speed=Math.min(m.wounded?3.35:elite&&m.tgtE?3.16:4.52,d/Math.max(.001,dt));
     h.vel.x=(wp.x-p.x)*speed/d;h.vel.z=(wp.z-p.z)*speed/d;
+    if(elite){defend(dt,true);moveChar(h,dt,false);return;}
     h.crouchT=m.wounded?.87:.24;h.aimTarget=.31;
     h.aim.set(h.vel.x,-.27,h.vel.z).normalize();
     h.yaw+=clamp(angDiff(h.yaw,yawOf(h.aim)),-dt*7,dt*7);

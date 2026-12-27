@@ -1,11 +1,11 @@
 // Real characters, flight rigs, mobile poses, collision, shots, melee and explosions.
 import assert from 'node:assert/strict';
-import {AI,enemyFire,enemyMelee} from '../src/combat.js';
+import {AI,enemyFire,enemyMelee,shootAt,shootAtPlayer} from '../src/combat.js';
 import {scanContact} from '../src/contact.js';
 import {G,THREE,V3,mulberry32,reseed} from '../src/core.js';
 import {P} from '../src/player.js';
 import {TX} from '../src/mats.js';
-import {J,MS,initHumans,clearHumans} from '../src/humans.js';
+import {J,MS,initHumans,clearHumans,updateHumans} from '../src/humans.js';
 import {S,ground5,stationTerrain} from '../src/station.js';
 import {addBox,los,raycast,rayGround,supportAt,moveChar} from '../src/physics.js';
 import {insideBody} from '../src/mobile-collision.js';
@@ -255,12 +255,12 @@ assert.deepEqual(s.transports.map(f=>f.type),['heli','bike','suv']);
 assert.equal(s.squad.length,6);
 const [heli,bike,suv]=s.transports;
 for(const v of [bike,suv]){
-  assert.ok(v.group.parent&&v.group.position.z< -72);
+  assert.ok(v.group.parent&&v.group.position.z>72);
   assert.ok(v.collider&&v.passengers.length===2&&v.passengers[0].m.h.sit);
   assert.ok(v.passengers.every(p=>p.m.h.noCrowd&&p.m.h.alive&&p.m.duty==='riding'));
 }
 go(4.5);
-for(const v of [bike,suv])assert.ok(v.pos.z> -43&&v.pos.z< -17);
+for(const v of [bike,suv])assert.ok(v.pos.z<43&&v.pos.z>14&&v.vel.z<0);
 assert.ok(bike.rig.front.rotation.x!==0&&suv.rig.wheels.count===4);
 let sawDoor=false;
 for(let k=0;k<300;k++){
@@ -289,6 +289,7 @@ reset();station();
 const face=V3(0,0,-1),at=V3(8.5,0,-13);
 assert.ok(!canBuildCover(s,V3(0,0,5.9),face),'rear door obstructed');
 assert.ok(!canBuildCover(s,V3(0,0,-19),face),'north vehicle route obstructed');
+assert.ok(!canBuildCover(s,V3(1,0,22),face),'south vehicle route obstructed');
 assert.ok(!canBuildCover(s,V3(4,0,-7.3),face),'overlap with permanent cover');
 assert.ok(canBuildCover(s,at,face));
 const n=G.boxes.length,wall=buildCover(s,at,face);
@@ -302,23 +303,19 @@ wall.hurt(1e4);assert.ok(wall.dead&&!wall.group.parent&&!wall.box.enabled);
 assert.equal(G.boxes.length,n);assert.ok(los(low,low.clone().addScaledVector(face,4)));
 console.log('PASS door, vehicle and overlap exclusions; real crouch-height ballistic cover and teardown');
 
-// The real north approach dips, rises and narrows at a rock on the western
-// shoulder. Losing a driver just before or alongside it used to trap the
-// passenger on the seat or pin him against the rock on the way to the gate.
-function northGate(){
+// Use the actual south slope and the six-metre gate. A passenger left
+// outside still has to walk all the way into the station after a stop.
+function southGate(){
   reset();station();G.groundFn=ground5;
-  const y=ground5(-4,-55);
-  addBox(-5.35,y-1,-56.2,-2.65,y+1.275,-53.8,'rock');
-  addBox(-30,0,-30.06,-5,2.4,-29.94,'metal','fence');
-  addBox(5,0,-30.06,30,2.4,-29.94,'metal','fence');
-  addBox(5.5,0,-32.2,7.7,2.5,-30.2);
+  addBox(-30,0,25.94,-3,2.4,26.06,'metal','fence');
+  addBox(3,0,25.94,30,2.4,26.06,'metal','fence');
 }
 for(const type of ['bike','suv'])for(const t of [.64,1.45,1.75,2.52,4.28]){
-  northGate();assert.ok(sendTeam(s,2,type));
+  southGate();assert.ok(sendTeam(s,2,type));
   const v=s.transports[0],[driver,rider]=s.squad;
   go(t);
   if(t===2.52)for(const m of [driver,rider]){
-    const side=m===driver?1:-1;
+    const side=m===driver?-1:1;
     const from=m.h.j[J.Ne].clone().add(V3(side*4,0,0));
     const hit=raycast(from,V3(-side,0,0),10,null,{factionSkip:'ru'});
     assert.equal(hit?.ent,m.h,'shielded occupant of '+type);
@@ -337,34 +334,117 @@ for(const type of ['bike','suv'])for(const t of [.64,1.45,1.75,2.52,4.28]){
   driver.h.hurt(144,V3(1,0,0),'torso',J.P,{bullet:true});
   assert.ok(v.braking&&s.squad.length===1);
   go(23);
-  assert.ok(v.arrived&&v.pos.z<v.goal);
-  assert.ok(rider.h.alive&&!rider.h.sit&&!rider.h.noCrowd&&rider.h.pos.z> -27,
+  assert.ok(v.arrived&&v.pos.z>v.goal);
+  assert.ok(rider.h.alive&&!rider.h.sit&&!rider.h.noCrowd&&rider.h.pos.z<25,
     [type,t,rider.duty,...rider.h.pos.toArray()].join(' '));
   assert.equal(s.transports.length,0);
 }
 console.log('PASS real terrain, both seats exposed, emergency stops and walk-in after losing either driver');
 
 for(const type of ['bike','suv']){
-  northGate();P.pos.set(type==='bike'?-1.38:2.16,0,-22);
+  southGate();P.pos.set(type==='bike'?-1.48:1.15,0,22);
   for(let i=0;i<3;i++)assert.ok(sendTeam(s,2,type));
   assert.deepEqual(s.transports.map(f=>f.type),[type,type,'heli']);
   const [first,second]=s.transports;
   for(let k=0;k<500;k++){
     step();
-    if(second.group.visible)assert.ok(first.pos.z-second.pos.z>(type==='bike'?2.75:5.1),'stacked convoy');
-    assert.ok(first.pos.z<P.pos.z-(type==='bike'?1.5:2.8),'ran over the player');
+    if(second.group.visible)assert.ok(second.pos.z-first.pos.z>(type==='bike'?2.75:5.1),'stacked convoy');
+    assert.ok(first.pos.z>P.pos.z+(type==='bike'?1.5:2.8),'ran over the player');
   }
   assert.equal(s.transports.length,0);assert.equal(s.parked.length,2);
   assert.ok(s.squad.every(m=>m.h.alive&&!m.h.sit&&!m.h.noCrowd));
-  P.pos.set(0,.15,1);G.camera.position.copy(P.pos);G.camera.lookAt(0,0,-15);
+  P.pos.set(0,.15,1);G.camera.position.copy(P.pos);G.camera.lookAt(0,0,27);
   go(28);assert.equal(s.parked.length,2,'visible parked vehicles disappeared');
-  G.camera.lookAt(0,0,12);go(.4);
+  G.camera.lookAt(0,0,-15);go(.4);
   assert.equal(s.parked.length,0);assert.ok(!first.collider&&!second.collider);
   G.camera.lookAt(0,0,-15);
 }
 console.log('PASS player right of way, following distance, full bays, air fallback and off-screen retirement');
 
-northGate();assert.ok(sendTeam(s,2,'suv'));
+southGate();
+s.stock[6]=2;s.stock[13]=4;
+const handBack=takeWatch(s,20);assert.ok(handBack);handBack();
+assert.equal(s.squad.length,0,'a sortie took reserved seats');
+assert.equal(s.stock[13],4);assert.equal(s.stock[6],2);
+assert.ok(!sendTeam(s,2,'heli','typo'));
+southGate();
+assert.ok(sendTeam(s,2,'suv','elite'));
+const [automatic]=s.squad;
+assert.deepEqual(s.squad.map(m=>[m.kind,m.weapon,m.mag]),[['elite','mp5',30],['elite','pistol',8]]);
+go(2);updateHumans(dt);
+for(const m of s.squad)assert.ok(m.h.sit&&m.h.shield&&!m.h.shield.group.visible);
+go(9);
+for(const [i,m] of s.squad.entries()){
+  assert.ok(m.h.alive&&m.maxHp>100&&!m.h.sit&&!m.h.noWeapon&&!m.work);
+  m.h.pos.set(i?5.4:-5.4,0,-12);m.h.aim.set(0,0,-1);
+  m.h.vel.setScalar(0);m.h.yaw=m.h.crouch=m.h.crouchT=0;m.h.aimT=m.h.aimTarget=1;
+}
+updateHumans(dt);
+const gun=G.scene.getObjectByName('mp5_iron_@0');
+assert.ok(gun?.visible&&gun.count===1&&gun.geometry.name==='MP5');
+gun.geometry.computeBoundingBox();
+assert.ok(gun.geometry.boundingBox.max.y>.499&&gun.geometry.boundingBox.max.z>.21);
+assert.ok(G.scene.getObjectByName('pistol_iron_@1')?.visible||G.scene.getObjectByName('pistol_iron_@2')?.visible);
+let impacts=[];
+G.fx.impact=(p,n,mat)=>impacts.push(mat);
+for(const m of s.squad){
+  const h=m.h,shield=h.shield,plate=shield.group;
+  assert.ok(plate.visible&&plate.parent&&plate.getObjectByName('Ballistic shield glass'));
+  const grip=plate.localToWorld(V3(-.078,.048,.118));
+  assert.ok(grip.distanceTo(h.j[J.HL])<.01&&h.heldR.distanceTo(h.j[J.HR])<.01);
+  assert.ok(plate.worldToLocal(h.j[J.W1].clone()).x>.35,'muzzle trapped inside shield');
+  const chest=h.j[J.Ne].clone().add(V3(0,-.14,0));
+  const front=chest.clone().add(V3(0,0,-4));
+  const shot=(at,dir)=>raycast(at,dir,5,null,{factionSkip:'ru'});
+  assert.equal(shot(front,V3(0,0,1)).part,'shield');
+  assert.equal(shot(front.clone().setY(h.j[J.Hc].y),V3(0,0,1)).part,'shield','visor is armoured');
+  assert.equal(shot(front.clone().setY(.21).setX(h.pos.x-.1),V3(0,0,1)).part,'leg');
+  assert.equal(shot(chest.clone().add(V3(4,0,0)),V3(-1,0,0)).ent,h);
+  const fire=from=>shootAt(null,from,chest,{dmg:15,skip:'ru',spread:0,defendersOnly:true});
+  fire(front);assert.equal(h.hp,m.maxHp);assert.equal(impacts.at(-1),'metal');
+  fire(chest.clone().add(V3(0,0,4)));assert.equal(h.hp,m.maxHp-15);
+  h.yaw=Math.PI;h.aim.set(0,0,1);h.update(dt);
+  fire(front);assert.equal(h.hp,m.maxHp-30,'plate did not turn with the wearer');
+  h.yaw=0;h.aim.set(0,0,-1);h.update(dt);
+}
+// A successful player hit roll is intercepted if a friendly is actually
+// standing in the line of fire. Check the independently driven blast ray.
+const gunner=automatic.h,chest=gunner.j[J.Ne].clone().add(V3(0,-.12,0));
+const saved=Math.random,damage=P.damage;
+let wounds=0;
+P.damage=()=>wounds++;P.chest.copy(chest).add(V3(0,0,2));P.eye.copy(P.chest);
+Math.random=()=>.5;
+assert.equal(shootAtPlayer(chest.clone().add(V3(0,0,-4)),{pBase:.8}),false);
+assert.equal(wounds,0);assert.equal(impacts.at(-1),'metal');
+Math.random=saved;P.damage=damage;
+gunner.hp=automatic.maxHp;
+explodeAt(gunner.j[J.P].clone().add(V3(0,0,-3)),1,5,0);
+assert.ok(gunner.alive&&gunner.hp<automatic.maxHp&&gunner.hp>70);
+const plate=gunner.shield.group;
+explodeAt(gunner.j[J.P].clone().add(V3(0,0,3)),1,5,0);
+assert.ok(!gunner.alive&&!plate.parent);
+assert.ok(sendTeam(s,1,'bike','elite'));assert.equal(s.squad[0].weapon,'mp5');
+clearSquad(s);assert.ok(!G.scene.getObjectByName('Watch shield'));
+G.fx.impact=()=>{};
+console.log('PASS elite roles, paid seats, hand contacts, weapon batches, directional fire and blast protection');
+
+southGate();assert.ok(sendTeam(s,2,'heli','elite'));
+const threat=foe(-1,-31);threat.active=threat.h.invuln=true;G.order={visible:true,enemy:threat};
+const shots=s.squad.map(m=>AI.stats.mateShots[m.name]||0),reloaded=new Set();
+for(let i=0;i<550;i++){
+  step();
+  for(const m of s.squad)if(m.reloadT>0)reloaded.add(m.weapon);
+}
+const fired=s.squad.map((m,i)=>AI.stats.mateShots[m.name]-shots[i]);
+assert.ok(fired[0]>fired[1]&&fired[1]>=8,JSON.stringify(fired));
+assert.equal(reloaded.size,2);
+assert.ok(s.squad.every(m=>m.mark===threat&&!m.h.noWeapon&&!m.work&&m.goal));
+assert.notEqual(s.squad[0].goal,s.squad[1].goal);
+threat.h.invuln=false;go(3);
+assert.ok(!threat.h.alive&&s.supportKills===1&&s.kills===1);
+console.log('PASS moving cover fire, MP5 bursts, pistol shots, magazine changes, marked target and shared credit');
+
+southGate();assert.ok(sendTeam(s,2,'suv'));
 function untilBuilding(){
   for(let i=0;i<525;i++){step();if(s.builder?.work?.cover?.amount>.35)return s.builder;}
   assert.fail('crew did not begin work');
@@ -385,7 +465,7 @@ assert.equal(s.parked.length+s.transports.length+s.covers.length+G.mates.length,
 assert.ok(!G.scene.getObjectByName('Sack in hands'));
 console.log('PASS taking fire interrupts construction and leaving clears a job in progress');
 
-northGate();
+southGate();
 const calls=[];
 s.radio=(key,data)=>calls.push([key,data.type]);
 assert.ok(sendTeam(s,1,'bike'));go(9);
@@ -405,7 +485,7 @@ console.log('PASS fresh hits stop recovery without prematurely releasing a wound
 // A sentry with an ally directly in front of it must initially hold fire.
 // The ally should leave that lane, even if his current firing position has
 // better hard cover. Keeping the same post used to lock out a gun forever.
-northGate();s.sentries=[];s.targets=()=>G.enemies;
+southGate();s.sentries=[];s.targets=()=>G.enemies;
 sendTeam(s,1,'bike');s.nextWork=1e4;go(9);
 const rifleman=s.squad[0];
 rifleman.h.pos.set(-12,0,-18);rifleman.h.update(dt);
@@ -430,7 +510,7 @@ console.log('PASS deployed sentry holds fire, defender clears its lane and yield
 // Use the same coarse 560 m indexed plane as the station. Only cells under
 // the excavation are replaced, and each gameplay height must lie on the
 // actual rendered triangle rather than a second, approximate analytic pit.
-northGate();
+southGate();
 const oldGround=S.ground;
 const snow=new THREE.MeshStandardMaterial(),terrain=S.ground=stationTerrain(snow);
 const original=terrain.geometry.index.array.slice(),points=terrain.geometry.attributes.position;

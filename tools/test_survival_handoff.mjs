@@ -48,7 +48,7 @@ function reset(){
   shots=blasts=0;
   s=G.survival=createRun();
   Object.assign(s,{wave:1,phase:'combat',timer:100,engineer:{update:()=>true,blast:noop},
-    ui:{render:noop},net:{update:noop},wing:{update:noop},hostiles:{targets:[],update:noop}});
+    battery:{update:noop,clear:noop},ui:{render:noop},net:{update:noop},wing:{update:noop},hostiles:{targets:[],update:noop}});
 }
 after(()=>{reset();G.survival=null;Math.random=random;});
 function soldier(role,x=0,z=-20){

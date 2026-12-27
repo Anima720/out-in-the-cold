@@ -1,3 +1,4 @@
+import { fireMap } from './watch-fire-map.js';
 import { G } from './core.js';
 import { needsStage } from './preflight.js';
 import { HUD } from './hud.js';
@@ -19,7 +20,10 @@ const icons=[
   'M16 2l3 10 10 9v3l-10-4v4l4 4-7-1-7 1 4-4v-4L3 24v-3l10-9zM16 9v8M7 17v-5m18 5v-5',
   'M3 15l4-4h16l4-6h2l-1 11-5 2H5zM14 11l4-6h4l-2 6M13 18l5 5h4l-3-5M9 18l-5 7m8-7-6 11m18-10-4 10',
   'M5 13h22v6H5zM3 19h26v6H3zM13 13v6m7-6v6m-4 0v6M6 13l5-7m-2 0l4 3m8 4 5-7m-3 0 4 3',
-  'M4 12h11V8h9v6H4zM17 14v4h5v-4m-2 4 5 10m-5-10-1 10m0-10-7 9m8-19V4h4v4M4 10v6m1-6h6'
+  'M4 12h11V8h9v6H4zM17 14v4h5v-4m-2 4 5 10m-5-10-1 10m0-10-7 9m8-19V4h4v4M4 10v6m1-6h6',
+  'M6 6l10-3 10 3v12l-3 6-7 5-7-5-3-6zM10 9h12v5H10zM12 20l4 3 4-3',
+  'M14 16L27 4l2 3-13 12M5 18h11v4H5zM8 22l-5 6m11-6 9 5M15 25a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
+  'M2 19h28l-5 6H7zM7 19v-5h16v5m-13-5v-4h7v4M13 10V4m0 2h5m3 8 7-6m-3 7 5-4M3 28l5-1 5 1 6-1 5 1 5-1'
 ];
 const icon=id=>'<svg class="watch-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="'+icons[id-1]+'"/></svg>';
 function set(el,text) {
@@ -29,16 +33,16 @@ function meter(bar,fraction){
   const value=Math.round(100*fraction);
   if(bar._value!==value){bar.style.width=value+'%';bar._value=value;}
 }
-const typeNames=['空袭','步兵','武直','轰炸','驾机','炮艇','工事','哨戒'];
+const typeNames=['空袭','步兵','武直','轰炸','驾机','炮艇','工事','哨戒','盾兵','野炮','舰炮'];
 const hotkey=id=>SHOP[id-1]?.hotkey??(id%10);
-const itemId=key=>key==='J'?11:key==='K'?12:Number(key)||10;
+const itemId=key=>SHOP.find(item=>String(hotkey(item.id))===key)?.id;
 const duties={aboard:'机上',rope:'索降',landing:'落地',move:'机动',cover:'掩护',wounded:'回撤',shelter:'避险',riding:'乘车',dismount:'下车',recover:'休整',build:'构筑'};
 function supportText(s,item){
   const n=item.id;
-  if(n===6){
+  if(item.team){
     if(s.squad.length===SQUAD_LIMIT)return '满编';
-    if(waitingSeats(s))return '待命 '+waitingSeats(s);
-    return String(shopStatus(s,6).price);
+    if(waitingSeats(s,n))return '待命 '+waitingSeats(s,n);
+    return String(shopStatus(s,n).price);
   }
   if(item.deploy){
     if(s.stock[n])return '按住部署';
@@ -47,6 +51,10 @@ function supportText(s,item){
     if(count)return count+' / '+item.limit;
   }
   if(s.stock[n])return '就绪';
+  if(item.barrage){
+    const m=s.battery.missions.find(o=>o.kind===item.barrage);
+    if(m)return m.next?'着弹 '+m.next+'/'+m.shells.length:(m.spec.delay-m.t).toFixed(1)+' 秒';
+  }
   if(n===5 && s.wing.jetActive)return '投弹';
   if(n===7 && s.wing.heloActive)return s.wing.helo?'机体 '+Math.ceil(100*s.wing.helo.hp/s.wing.helo.maxHp)+'%':'坠落中';
   if(s.cool[n]>0)return '冷却 '+Math.ceil(s.cool[n]);
@@ -55,6 +63,7 @@ function supportText(s,item){
 
 const roadName={truck:'运兵车',suv:'越野车',btr:'BTR 装甲车',hind:'武装直升机'};
 function briefing(s,wp){
+  if(s.plan.final)return '最终波　·　三线合围，备好反装甲火力';
   if(!s.cleared)return '北窗迎敌，东侧外梯通往楼顶机枪';
   const vehicles=s.plan.units.filter(o=>o.vehicle).map(o=>o.role);
   if(!vehicles.length)return '离开火线恢复体力，按 T 指挥友军集火';
@@ -117,6 +126,8 @@ export function watchHUD(s,kit) {
       row.hidden=!m;
       if(!m)continue;
       set(hp,String(Math.ceil(m.h.hp)));
+      row.classList.toggle('elite',m.kind==='elite');
+      set(row.firstElementChild,m.kind==='elite'?'盾':String(i+1));
       set(duty,duties[m.duty]||'待命');
       meter(bar,m.h.hp/m.maxHp);
       row.classList.toggle('wounded',!!m.wounded);
@@ -130,7 +141,8 @@ export function watchHUD(s,kit) {
     const prep=s.phase==='prepare';
     const left=s.plan.units.length-s.sent+s.live.size;
     set(clockEl,clock(s.time));
-    set(count,'第 '+pad(prep?s.cleared+1:s.wave)+' 波');
+    set(count,s.plan.final?'终局 25':'第 '+pad(prep?s.cleared+1:s.wave)+' 波');
+    root.classList.toggle('last-wave',!!s.plan.final);
     set(total,prep?'整备 '+Math.ceil(s.timer)+'″':'剩余 '+left);
     set(detail,s.plan.name+'　·　'+(prep?'来袭 '+s.plan.units.length+' 个目标':'击杀 '+s.kills));
     meter(waveBar,prep?s.timer/preparationSeconds(s.cleared):1-left/s.plan.units.length);
@@ -144,12 +156,13 @@ export function watchHUD(s,kit) {
       const row=quick[i],item=SHOP[i+4];
       set(row.lastElementChild,supportText(s,item));
       row.classList.toggle('ready',!!s.stock[item.id]);
-      row.classList.toggle('active',item.id===5?s.wing.jetActive:item.id===6?s.squad.length===SQUAD_LIMIT:item.id===7?s.wing.heloActive:item.deploy&&fieldCount(s,item.id)>0);
+      row.classList.toggle('active',item.id===5?s.wing.jetActive:item.team?s.squad.length===SQUAD_LIMIT:item.id===7?s.wing.heloActive:
+        item.barrage?s.battery.missions.some(o=>o.kind===item.barrage):!!item.deploy&&fieldCount(s,item.id)>0);
       row.classList.toggle('critical',item.id===7&&s.wing.helo?.hp<s.wing.helo?.maxHp*.33);
     }
     notice.hidden=!prep || s.outside>0 || !!s.building;
     if(prep){
-      set(title,s.bonus?'守住第 '+s.cleared+' 波　军费 +'+s.bonus:'守住雷达站');
+      set(title,s.plan.final?'第 25 波　·　最终防御':s.bonus?'守住第 '+s.cleared+' 波　军费 +'+s.bonus:'守住雷达站');
       const key=s.cleared+'/'+kit.weapon.launch;
       if(briefingKey!==key){briefingKey=key;help=briefing(s,kit.weapon);}
       const html=help+'<br><kbd>B</kbd> 整备　<kbd>Enter</kbd> 提前开始';
@@ -165,8 +178,8 @@ export function watchHUD(s,kit) {
     const item=SHOP[id-1];
     const note=HUD.menu.querySelector('.watch-note');
     if (status.ok && purchase(s,id,kit)) {
-      note.textContent=item.name+'　−'+status.price+(id===6?'　待命 '+waitingSeats(s)+' 人，返回后按 6 呼叫':
-        item.deploy?'　对准地面，按住 '+item.hotkey+' 部署，松开取消':item.manual?'　返回后按 '+hotkey(id)+' 出击':id===7?'　返回后按 7 呼叫':id>=5?'　战斗中按 '+id+' 呼叫':'　已补给');
+      note.textContent=item.name+'　−'+status.price+(item.team?'　待命 '+waitingSeats(s,id)+' 人，返回后按 '+hotkey(id)+' 呼叫':
+        item.barrage?'　交战时按 '+hotkey(id)+' 标点，再按 Enter 开火':item.deploy?'　对准地面，按住 '+item.hotkey+' 部署，松开取消':item.manual?'　返回后按 '+hotkey(id)+' 出击':id===7?'　返回后按 7 呼叫':id>=5?'　战斗中按 '+hotkey(id)+' 呼叫':'　已补给');
       note.classList.remove('refused');
       refreshStore();
       render();
@@ -181,9 +194,9 @@ export function watchHUD(s,kit) {
     set(menu.querySelector('.watch-kit'),'生命 '+Math.ceil(kit.player.health)+'　护甲 '+Math.ceil(s.armor)+' / '+s.maxArmor);
     for(const button of menu.querySelectorAll('[data-watch-key]')){
       const id=itemId(button.dataset.watchKey), {ok,reason,count,price}=shopStatus(s,id,kit);
-      if(id===6){
+      if(SHOP[id-1].team){
         set(button.querySelector('.watch-cost b'),String(price));
-        set(button.querySelector('em'),(count===1?'补员 1 人':waitingSeats(s)?'待命 '+waitingSeats(s)+' 人':'机降、摩托或越野车')+' · 在场 '+s.squad.length+'/6');
+        set(button.querySelector('em'),(count===1?'补员 1 人':waitingSeats(s,id)?'待命 '+waitingSeats(s,id)+' 人':id===13?'防爆盾 · MP5 / 手枪':'机降、摩托或越野车')+' · 在场 '+s.squad.length+'/6');
       }
       button.setAttribute('aria-disabled',String(!ok));
       button.classList.toggle('stocked',!!s.stock[id]);
@@ -199,8 +212,20 @@ export function watchHUD(s,kit) {
     resumeAudio(); s.wing.pause(false);
     play('ui',{rate:1.16,vol:.32,rev:0});
   }
+  let mapKeys;
+  function designate(item,launch){
+    if(G.paused||s.shopping||G.sortie||input.waiting)return;
+    s.shopping=true; s.keyLook=input.keyLook; s.capture=input.locked;
+    G.paused=true;releaseLock();s.wing.pause(true);suspendAudio();
+    s.battery.stage(item.barrage);
+    mapKeys=fireMap(s,item,point=>{
+      mapKeys=null;closeShop();
+      if(point)launch(point);
+      else {s.battery.stage(null);HUD.toast('已取消标点 · 炮击次数保留');}
+    });
+  }
   function openShop(){
-    if(G.sortie || s.shopping || G.paused || needsStage() || input.waiting || !kit.player.alive || G.state!=='play')return;
+    if(s.phase==='victory'||G.sortie || s.shopping || G.paused || needsStage() || input.waiting || !kit.player.alive || G.state!=='play')return;
     s.engineer?.cancel();
     s.shopping=true; s.keyLook=input.keyLook; s.capture=input.locked;
     G.paused=true; releaseLock(); s.wing.pause(true); suspendAudio();
@@ -215,9 +240,9 @@ export function watchHUD(s,kit) {
         <header><div><small>长夜守望　 /　行动暂停</small><h2 id="watch-store-title">战地整备</h2></div>
           <div class="watch-funds">可用军费 <b></b><span class="watch-kit"></span></div></header>
         <div class="watch-items">
-          <section><h3>单兵装备 <span>购买后立即生效</span></h3>${SHOP.slice(0,4).map(line).join('')}</section>
-          <section><h3>阵地防卫 <span>按住 J 或 K 部署工事</span></h3>${[6,7,11,12].map(n=>line(SHOP[n-1])).join('')}</section>
-          <section><h3>空中作战 <span>出击时由友军接防</span></h3>${[5,8,9,10].map(n=>line(SHOP[n-1])).join('')}</section>
+          <section><h3>单兵整备 <span>按住 J 构筑掩体</span></h3>${[1,2,3,4,11].map(n=>line(SHOP[n-1])).join('')}</section>
+          <section><h3>地面支援 <span>炮击需手动标点</span></h3>${[6,13,12,14,15].map(n=>line(SHOP[n-1])).join('')}</section>
+          <section><h3>空中作战 <span>出击时由友军接防</span></h3>${[5,7,8,9,10].map(n=>line(SHOP[n-1])).join('')}</section>
         </div>
         <footer><div class="watch-note" role="status">按对应键购买　·　支援击杀获半额赏金</div>
           <button data-a="resume" type="button"><kbd>B</kbd> 返回阵地</button></footer>
@@ -231,7 +256,8 @@ export function watchHUD(s,kit) {
   // B is an explicit modal action. Normal prep never steals pointer lock.
   // Capturing Escape here avoids toggling the game's own pause dialog too.
   function keydown(e){
-    if(G.sortie || e.ctrlKey || e.altKey || e.metaKey || G.state!=='play')return;
+    if(mapKeys)return mapKeys(e);
+    if(s.phase==='victory'||G.sortie || e.ctrlKey || e.altKey || e.metaKey || G.state!=='play')return;
     if(e.code==='KeyB' && !G.paused && !e.repeat){
       e.preventDefault();e.stopImmediatePropagation();openShop();return;
     }
@@ -239,7 +265,7 @@ export function watchHUD(s,kit) {
     if(e.code==='KeyB'||e.code==='Escape'){
       e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)closeShop();return;
     }
-    if(/^(?:(?:Digit|Numpad)[0-9]|Key[JK])$/.test(e.code)){
+    if(/^(?:(?:Digit|Numpad)[0-9]|Key[JKLUO])$/.test(e.code)){
       e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)buy(itemId(e.code.slice(-1)));
       return;
     }
@@ -265,7 +291,7 @@ export function watchHUD(s,kit) {
     }
   }
   addEventListener('keydown',keydown,true);
-  return { render, openShop, dispose(){
+  return { render, openShop, designate, dispose(){
     removeEventListener('keydown',keydown,true);
     if(s.shopping){HUD.hideMenu();G.paused=false;}
     root.remove();
@@ -278,13 +304,13 @@ export function watchReport(s) {
   HUD.showMenu('watch-overlay',`
     <article class="watch-report" role="dialog" aria-labelledby="watch-report-title" aria-modal="true">
       <header><div><small>长夜守望　 /　雷达站</small>
-        <h2 id="watch-report-title">${s.outside>=10?'阵地失守':'守望结束'}</h2></div>
+        <h2 id="watch-report-title">${s.phase==='victory'?'演练胜利':s.outside>=10?'阵地失守':'守望结束'}</h2></div>
         <div class="watch-funds">${s.record?'刷新纪录':'最佳纪录'} <b>${pad(best.wave)}</b> 波</div></header>
       <div class="watch-stats">
         ${metric('守住波次',pad(s.cleared))}${metric('坚守时间',clock(s.time))}
         ${metric('累计击杀',s.kills)}${metric('支援击杀',s.supportKills)}
       </div>
-      <p>获得军费 ${s.earned}　 /　 消耗 ${s.spent}　 /　 ${G.diff.name}</p>
+      <p>${s.phase==='victory'?'25 波全数守住　 /　 ':''}获得军费 ${s.earned}　 /　 消耗 ${s.spent}　 /　 ${G.diff.name}</p>
       <footer><button data-a="home">返回标题</button>
         <button data-a="retry">重新挑战</button></footer>
     </article>`,{

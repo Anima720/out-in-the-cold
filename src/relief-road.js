@@ -1,4 +1,4 @@
-// North gate logistics. The two passengers ARE the reinforcements, including
+// South gate logistics. The two passengers ARE the reinforcements, including
 // the driver. They leave the parked machine behind and fight on foot.
 import {G,THREE,V3,clamp,smooth} from './core.js';
 import {loop,play} from './audio.js';
@@ -131,15 +131,15 @@ function passenger(s,v,p){
 }
 function moveRig(v,dt){
   const {rig,pos,group}=v,bike=v.type==='bike';
-  const z=pos.z,start=v.start,travel=z-start;
+  const z=pos.z,travel=v.start-z;
   const drift=bike?.14:.09;
-  pos.x=v.lane+drift*Math.sin(travel*.11)*Math.min(1,(v.goal-z)*.2);
+  pos.x=v.lane+drift*Math.sin(travel*.11)*Math.min(1,(z-v.goal)*.2);
   pos.y=groundY(pos.x,z);
   const span=bike?.78:1.55,side=bike?.18:.88;
-  v.yaw=Math.PI+.011*Math.cos(travel*.11)*Math.min(1,v.v*.17);
-  v.pitch=Math.atan2(groundY(pos.x,z+span)-groundY(pos.x,z-span),2*span);
-  v.roll=Math.atan2(groundY(pos.x-side,z)-groundY(pos.x+side,z),2*side);
-  const steering=.033*Math.sin(travel*.116)*Math.min(1,v.v*.29);
+  v.yaw=-.011*Math.cos(travel*.11)*Math.min(1,v.v*.17);
+  v.pitch=Math.atan2(groundY(pos.x,z-span)-groundY(pos.x,z+span),2*span);
+  v.roll=Math.atan2(groundY(pos.x+side,z)-groundY(pos.x-side,z),2*side);
+  const steering=-.033*Math.sin(travel*.116)*Math.min(1,v.v*.29);
   if(bike){
     rig.turn(travel,steering);
     v.roll+=steering*.81-.084*smooth((v.at-1.3)/.63);
@@ -166,21 +166,21 @@ function approach(s,v,dt){
   const gap=bike?1.79:3.03;
   const avoid=o=>{
     if(!o.alive||o.hidden||o.sit||o.removed||Math.abs(o.pos.y-p.y)>2.6)return;
-    if(Math.abs(o.pos.x-p.x)>(bike?.86:1.47)||o.pos.z<p.z)return;
-    stop=Math.min(stop,o.pos.z-gap);
+    if(Math.abs(o.pos.x-p.x)>(bike?.86:1.47)||o.pos.z>p.z)return;
+    stop=Math.max(stop,o.pos.z+gap);
   };
   avoid(G.player);G.humans.forEach(avoid);
   for(const other of [...s.parked,...s.transports]){
-    if(other===v||other.type!==v.type||other.pos.z<=p.z)continue;
-    stop=Math.min(stop,other.pos.z-gap-(bike?1.36:2.69));
+    if(other===v||other.type!==v.type||other.pos.z>=p.z)continue;
+    stop=Math.max(stop,other.pos.z+gap+(bike?1.36:2.69));
   }
-  const remain=Math.max(0,stop-p.z);
+  const remain=Math.max(0,p.z-stop);
   v.v=v.braking?Math.max(0,v.v-dt*15):Math.min(v.v+dt*5,Math.sqrt(2*7.4*remain),v.speed);
   const step=Math.min(v.v*dt,remain);
-  p.z+=step;v.s+=step;v.vel.set(0,0,v.v);
+  p.z-=step;v.s+=step;v.vel.set(0,0,-v.v);
   if(v.v<.1||remain<=.025){
     v.vel.setScalar(0);v.v=0;
-    if(stop<v.goal&&!v.braking&&(v.wait+=dt)<1.12)return;
+    if(stop>v.goal&&!v.braking&&(v.wait+=dt)<1.12)return;
     v.arrived=true;invalidateYard(s);
     play('soft',{pos:p,vol:.72,ref:9});
     return;
@@ -191,21 +191,23 @@ function approach(s,v,dt){
   if((v.trail-=dt)<=0){
     v.trail=.08;
     for(const side of bike?[0]:[-1,1]){
-      point.set(p.x+side*.84,p.y+.18,p.z-(bike?.86:1.62));
-      G.fx.smoke?.(point,{vx:side*1.6,vy:.81,vz:-2.3,size:.57,life:.8,
+      point.set(p.x+side*.84,p.y+.18,p.z+(bike?.86:1.62));
+      G.fx.smoke?.(point,{vx:side*1.6,vy:.81,vz:2.3,size:.57,life:.8,
         color:0xe2eef3,alpha:.31,grow:2.1});
     }
   }
 }
 export function driveIn(s,members,type){
   const bike=type==='bike',parked=s.parked??=[];
-  const lane=bike?-1.38:2.16,start=bike?-96:-94;
+  // The gate at z=26 is only six metres wide. Keep the bikes to the
+  // west, giving the SUV room to open both doors inside the fence.
+  const lane=bike?-1.48:1.15,start=bike?96:94;
   const prev=[...parked,...s.transports].filter(v=>v.type===type);
   if(prev.length>=2)return false;
-  const goal=bike?(prev.length?-21.81:-13.85):(prev.length?-27.67:-21.74);
+  const goal=bike?(prev.length?16.4:10.5):(prev.length?20.3:13.8);
   // A replacement may only use a bay reachable without passing through
   // the vehicle that was already there. Otherwise route the pair by air.
-  if(prev.some(o=>o.arrived&&o.pos.z<goal+(bike?3.23:5.68)))return false;
+  if(prev.some(o=>o.arrived&&o.pos.z>goal-(bike?3.23:5.68)))return false;
   const rig=bike?bikeRig():suvRig(),group=rig.group;
   group.name='Watch '+type;G.scene.add(group);
   const passengers=[],speed=bike?17.8:15.74;

@@ -444,7 +444,7 @@ function solve(av, h, dt, st) {
   if (st.arms > 0.02) {
     const fixed = !!(h.grips || (h.sit && h.sit.driver));
     const armed = !fixed && !h.sit && !h.noWeapon && !h.handL;
-    const brace = armed ? st.arms * h.aimT * smooth((.91 - Math.abs(h.aim.y)) / .39) : 0;
+    const brace = armed && !h.shield ? st.arms * h.aimT * smooth((.91 - Math.abs(h.aim.y)) / .39) : 0;
     if (brace > .001) {
       // Wrap the lead shoulder around the weapon and bring the cheek down to
       // the stock. The head still follows the original aim and hit reaction.
@@ -456,7 +456,12 @@ function solve(av, h, dt, st) {
       Qw[B.H].premultiply(_q.setFromAxisAngle(_cf, .134 * rest));
     }
     _dR.set(0, 0, 0); if (!fixed) _dR.subVectors(P[B.RU], j[J.SR]);
-    if (armed) {
+    if (armed && h.shield) {
+      // Refit both grips to the mocap shoulders. The gun must stay outside
+      // the plate, so the normal two-handed sight alignment cannot apply.
+      h.shield.pose(P[B.LU],P[B.RU],h.heldL,h.heldR);
+      _dR.setScalar(0);_right.copy(h.shield.right);
+    } else if (armed) {
       // Project the dominant eye onto the sight plane without altering the
       // muzzle direction, recoil travel or stock-to-trigger distance.
       _axis.subVectors(j[J.W1], j[J.W0]).normalize();
@@ -486,7 +491,7 @@ function solve(av, h, dt, st) {
     }
     for (const sd of [0, 1]) {
       const S = sd ? B.RU : B.LU, Ei = sd ? B.RF : B.LF, Hi = sd ? B.RH : B.LH, l1 = sd ? m.len.uaR : m.len.uaL, l2 = sd ? m.len.faR : m.len.faL;
-      const gripping = armed && (sd || h.sidearm !== 1);
+      const gripping = armed && (sd || h.sidearm !== 1 || !!h.shield);
       _jT.copy(gripping ? (sd ? h.heldR : h.heldL) : j[sd ? J.HR : J.HL]);
       if (bars) _jT.copy(sd ? seat.barR : seat.barL);
       if (!(sd === 0 && h.handL)) _jT.add(_dR);

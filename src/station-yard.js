@@ -120,10 +120,13 @@ function checkpoint(b,s,brush,power){
   lightVolume(s.root,power,heads);
   for(const side of [-1,1]){
     const x=5.196*side,far=side<0?-15:18;
-    cable(b,[[x,4.77,gateZ],[(x+far)/2,3.62,-30.04],[far,4.19,-30]],.014);
+    // Clip each feed to the lamp posts on its own side of the opening.
+    for(const [px,py,pz] of [[x,4.57,gateZ],[far,3.98,-30]])
+      block(b,px,py,pz,.252,.204,.209,'pGrey');
+    cable(b,[[x,4.57,gateZ],[(x+far)/2,3.62,-30.04],[far,3.98,-30]],.019);
     // Hinges, pin plates and a white edge on the open leaves.
     for(const y of [.38,1.89])block(b,x,y,-30.2,.21,.148,.317,'steel',dark);
-    block(b,x+side*.102,2.31,-31.54,.117,.042,3.04,'snow',0xffffff,side*.12);
+    block(b,x,2.31,-31.55,.117,.042,3.04,'snow',0xffffff);
   }
   block(b,6.6,2.701,-31.2,2.62,.074,2.63,'snow',0xffffff);
   block(b,6.6,2.278,-30.151,1.84,.431,.169,'paint',steel);
@@ -135,6 +138,51 @@ function checkpoint(b,s,brush,power){
   block(b,5.471,1.165,-31.25,.071,2.24,1.019,'paint',0x4e6262);
   for(const dz of [-.5,.5])block(b,5.427,1.165,-31.25+dz,.057,2.21,.044,'steel',dark);
   block(b,5.404,1.172,-31.532,.05,.04,.168,'steel',0xa6a8a3);
+}
+export function stairRail(b,steps,rise){
+  // Measure the rail between posts fixed to tread centres. Its landing
+  // section is level and no end projects back across the entrance.
+  const x=9.631,low=3.35,high=low-(steps-1)*.5,roof=steps*rise;
+  function upright(z,y){
+    block(b,x,y+.017,z,.127,.042,.147,'steel',dark);
+    b.cyl(x,y+.5,z,.032,.033,1,'steel',steel,0,0,0,7);
+  }
+  for(let i=0;i<steps;i++){
+    const y=(i+1)*rise;
+    if(i%2===0||i===steps-1)upright(low-i*.5,y);
+    block(b,8.986,y+.006,3.551-i*.5,1.307,.015,.069,'steel',0x957144);
+    for(const dz of [.142,.221,.293])block(b,8.966,y+.005,3.6-i*.5-dz,1.22,.013,.017,'steel',0x45484a);
+  }
+  upright(-4.56,roof);
+  for(const dy of [.529,1]){
+    beam(b,[x,rise+dy,low],[x,roof+dy,high],.06,.06,'steel',steel);
+    beam(b,[x,roof+dy,high],[x,roof+dy,-4.56],.06,.06,'steel',steel);
+  }
+}
+
+export function radarTruss(b,cols,x,z,h){
+  const point=(a,c,j)=>[x+a*(1.19-.065*j),.5+(h-.5)*j/7,z+c*(1.19-.065*j)];
+  for(const a of [-1,1])for(const c of [-1,1]){
+    const [px,,pz]=point(a,c,0);
+    beam(b,point(a,c,0),point(a,c,7),.133,.133,'steel',steel);
+    block(b,px,.558,pz,.326,.125,.326,'steel',dark);
+    block(b,px,.749,pz,.167,.327,.167,'pRust');
+    // The lattice is open through the centre. Only the four actual legs
+    // impede a person. The upper braces stay permeable to small arms.
+    cols.push([px-.083,.5,pz-.083,px+.083,2.57,pz+.083,'metal','mast']);
+    for(let i=0;i<7;i++){
+      const u=i%2?a:-a,v=i%2?c:-c;
+      if(a===1){
+        beam(b,point(-1,c,i+1),point(1,c,i+1),.077,.077,'steel',steel);
+        if(i)beam(b,point(u,c,i),point(-u,c,i+1),.059,.055,'steel',steel);
+      }
+      if(c===1){
+        beam(b,point(a,-1,i+1),point(a,1,i+1),.077,.077,'steel',steel);
+        beam(b,point(a,v,i),point(a,-v,i+1),.059,.055,'steel',steel);
+      }
+    }
+  }
+  block(b,x,h,z,1.784,.154,1.784,'pGrey');
 }
 function equipment(b){
   const rng=mulberry32(1103);
@@ -155,22 +203,19 @@ function equipment(b){
       for(const k of [-1,1])trim(side*.68+.068*k,0,1.004,.029,.08,.031,'steel',dark);
     }
   }
-  for(const [x,z] of [[-6,-12],[8,-17]]){
-    for(const i of [0,1]){
-      const a=i*.3,w=i?.8:1.2,y=i?1.6:.6;
-      function board(u,v,h,size,d,key,c){
-        block(b,x+.1*i+Math.cos(a)*u+Math.sin(a)*v,y+h,z-Math.sin(a)*u+Math.cos(a)*v,
-          size,.078,d,key,c,a);
-      }
-      board(0,0,w*.5+.028,w+.05,w+.03,'snow',0xf9fbff);
-      for(const f of [-1,1]){
-        for(const j of [-1,1]){
-          board(0,f*(w*.5+.019),j*(w*.5-.08),w,.051,'wood',0xa28b63);
-          board(f*(w*.5+.019),0,j*(w*.5-.08),.048,w,'wood',0x917e5b);
-          block(b,x+.1*i+j*Math.cos(a)*w*.346+Math.sin(a)*f*(w*.5+.049),y,
-            z-j*Math.sin(a)*w*.346+Math.cos(a)*f*(w*.5+.049),.042,w,.018,'steel',0x364342,a);
-        }
-      }
+}
+
+// Keep the trim in the same batch as its wooden core. A destroyed stack
+// leaves no floating snow caps, straps or boards.
+export function crateStack(b,x,z){
+  for(const i of [0,1]){
+    const w=i?.8:1.2,y=i?1.6:.6,cx=x+.1*i;
+    b.boxC(cx,y,z,w,w,w,'crate',0xffffff);
+    block(b,cx,y+w*.5+.028,z,w+.05,.078,w+.03,'snow',0xf9fbff);
+    for(const f of [-1,1])for(const j of [-1,1]){
+      block(b,cx,y+j*(w*.5-.08),z+f*(w*.5+.019),w,.078,.051,'wood',0xa28b63);
+      block(b,cx+f*(w*.5+.019),y+j*(w*.5-.08),z,.048,.078,w,'wood',0x917e5b);
+      block(b,cx+j*w*.346,y,z+f*(w*.5+.049),.042,w,.018,'steel',0x364342);
     }
   }
 }

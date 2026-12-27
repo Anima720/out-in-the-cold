@@ -32,7 +32,7 @@ function exercise(n,hz){
   let freeAt=0;
   // Seven seconds cover both dispatches and their captions. Keep the first
   // team alive so reserves cannot enter ahead of their ordinary turn.
-  for(let i=0;i<hz*7;i++){
+  for(let i=0;i<hz*(n===25?11:7);i++){
     const prev=s.phase;
     advance(s,dt,false,spawn);
     if(s.phase!==prev)net.announce('wave');
@@ -46,8 +46,9 @@ function exercise(n,hz){
   }
   if(opening[n])assert.deepEqual(calls,opening[n],'Wave '+n);
   const first=s.plan.units.slice(0,3).find(u=>u.vehicle);
-  if(first)assert.equal(calls[0],'W_'+first.role.toUpperCase(),'Wave '+n);
-  assert.ok(calls.some(id=>['W_NORTH','W_SIDES','W_PUSH','W_WAVE','W_ELITE'].includes(id)), 'Missing wave order '+n);
+  if(n===25)assert.equal(calls[0],'W_LAST');
+  else if(first)assert.equal(calls[0],'W_'+first.role.toUpperCase(),'Wave '+n);
+  assert.ok(calls.some(id=>['W_NORTH','W_SIDES','W_PUSH','W_WAVE','W_ELITE','W_LAST'].includes(id)), 'Missing wave order '+n);
   assert.ok(caption.hidden,'Wave end '+n);
   net.dispose();
 }

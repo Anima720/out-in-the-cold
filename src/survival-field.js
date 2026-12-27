@@ -1,15 +1,16 @@
 // Ground combat remains in Raider / Mate. This file owns only the deployment
-// schedule, team credit and lifetime of actors in an unbounded defense.
+// schedule, team credit and lifetime of actors in the 25-wave defense.
 import { G, THREE, clamp, rr } from './core.js';
 import { J } from './humans.js';
 import { Mate, releaseToken } from './ai.js';
 import { Raider, prep } from './raider.js';
 import { clearContact } from './contact.js';
-import { resolveEnemy, SQUAD_LIMIT } from './survival-rules.js';
+import { resolveEnemy, reservedSeats, SQUAD_LIMIT } from './survival-rules.js';
 import { embark, updateTransports } from './relief-flight.js';
 import { defenderAI, findDefender } from './relief-tactics.js';
 import { counterFire } from './relief-counterfire.js';
 import { clearCovers } from './relief-cover.js';
+import { issueShield } from './relief-shield.js';
 
 const approach=[[-1,-19],[2,-23],[-2,-25],[4,-12],[-3,-10],[1,-10],[-4,-21],[7,-19]];
 function enterYard(e,idx){
@@ -138,14 +139,23 @@ function removeMember(s,m){
   }
 }
 const transportTypes=['heli','bike','suv'];
-export function sendTeam(s,count=2,transport){
+export function sendTeam(s,count=2,transport,kind='regular'){
   if((s.phase!=='prepare'&&s.phase!=='combat')||!Number.isInteger(count)||count<1||count>2||
-    s.squad.length+count>SQUAD_LIMIT||transport&&!transportTypes.includes(transport))return false;
+    s.squad.length+count>SQUAD_LIMIT||transport&&!transportTypes.includes(transport)||
+    kind!=='regular'&&kind!=='elite')return false;
   const members=[];
+  // A single replacement fills the missing role. Each complete pair has
+  // one forward shield with a sidearm and one automatic weapon.
+  const pointFirst=kind==='elite'&&
+    s.squad.filter(m=>m.weapon==='mp5').length>s.squad.filter(m=>m.weapon==='pistol').length;
+  const loadout=kind==='regular'?['m4','m4']:pointFirst?['pistol','mp5']:['mp5','pistol'];
   for(let i=0;i<count;i++){
     let id=1;while(s.squad.some(m=>m.squadId===id))id++;
     const m=new Mate('雪隼'+id+'号','head_helmet',[0,0]),h=m.h;
-    m.squadId=id;m.maxHp=h.hp=100;h.invuln=false;
+    m.squadId=id;m.kind=kind;h.invuln=false;
+    m.weapon=loadout[i];
+    m.maxHp=h.hp=m.weapon==='m4'?100:m.weapon==='mp5'?165:185;
+    if(kind==='elite')issueShield(h,m.weapon);
     h.defender=true;
     prep(h);
     h.onDeath=()=>{
@@ -168,10 +178,11 @@ export function sendTeam(s,count=2,transport){
   return true;
 }
 export function takeWatch(s,duration){
-  if(s.relief || s.phase==='dead' || !Number.isFinite(duration) || duration<=0)return false;
-  // Every flight has at least one pair on duty. Existing soldiers cover
-  // the post, and survivors stay on the ground after handing control back.
-  if(s.squad.length<2)sendTeam(s,2-s.squad.length);
+  if(s.relief || s.phase==='dead' || s.phase==='victory' || !Number.isFinite(duration) || duration<=0)return false;
+  // A relief pair uses only unreserved places. It must never strand paid
+  // reinforcements in the shop when the pilot returns to the station.
+  const free=SQUAD_LIMIT-s.squad.length-reservedSeats(s);
+  if(s.squad.length<2&&free>0)sendTeam(s,Math.min(free,2-s.squad.length));
   const relief=s.relief={left:duration};
   relief.finish=()=>{if(s.relief===relief)s.relief=null;};
   return relief.finish;

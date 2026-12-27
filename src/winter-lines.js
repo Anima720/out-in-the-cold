@@ -66,4 +66,9 @@ export const WINTER_CUES=[
   ["W_COVER","FALCON","Cover’s up! Get behind it!","掩体好了！快躲进来！",true],
   ["W_ESCORT","WATCH","Friendly helicopter overhead. You’re covered.","我方武装直升机已到，正在掩护。",true],
   ["W_RED","WATCH","Our helicopter is taking heavy fire!","我方直升机遭到猛烈攻击！",true],
+  ["W_SWEEP","WATCH","Round complete. Police the battlefield.","本轮完成，打扫战场。",true],
+  ["W_LAST","WATCH","Final wave! All sectors, hold the line!","最后一波！各防区，守住阵地！",true],
+  ["W_FIELD","WATCH","Field guns ready. Rounds on the way.","野战炮就绪，炮弹已出膛。",true],
+  ["W_NAVAL","WATCH","Battleship firing. Take cover!","战列舰开火，注意隐蔽！",true],
+  ["W_WIN","WATCH","All clear. Exercise complete. Good work. Police the battlefield.","全区肃清，演练结束。干得漂亮，打扫战场。",true],
 ];

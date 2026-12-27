@@ -453,6 +453,32 @@ FX.impact = (p,n,mat) => {
   }
 };
 
+// A fast, low pressure front strips the loose powder. Denser snow plates
+// and soil leave the crater in coherent jets and then fall through the mist.
+function frozenEjecta(x,y,z,size,k){
+  const scale=Math.sqrt(size),n=Math.ceil(28*k),jets=Math.ceil(7*k);
+  for(let i=0;i<n;i++){
+    const a=6.283*i/n,ux=Math.cos(a),uz=Math.sin(a),v=rr(21,25)*scale;
+    FX.alpha.spawn(x+ux*size*.48,y+.13,z+uz*size*.48,ux*v,rr(.25,1.3),uz*v,
+      {life:rr(.57,.94),size:.42*scale,size1:3.1*scale,c:snow,alpha:.48,
+        drag:3.8,grav:.37,rv:rr(-2,2),fadeIn:.064});
+  }
+  for(let i=0;i<jets;i++){
+    const a=6.283*i/jets+rr(-.32,.32),ux=Math.cos(a),uz=Math.sin(a);
+    const speed=rr(4.8,10)*scale,rise=rr(7.8,15.7)*scale;
+    const deep=i%3!==1,tint=deep?[.087,.068,.055]:[.69,.78,.89];
+    for(let j=0;j<5;j++){
+      const f=.32+.16*j;
+      FX.alpha.spawn(x+size*ux*.31,y+.18,z+size*uz*.31,ux*speed*f,rise*f,uz*speed*f,
+        {life:rr(.86,1.7),size:.23*scale,size1:(1.97-f)*scale,c:tint,alpha:.84,
+          drag:1.58,grav:7.8*f,stretch:.31,fadeIn:.042});
+    }
+    FX.debrisBurst(new THREE.Vector3(x+ux*.37,y+.2,z+uz*.37),3,
+      {dir:{x:ux,y:rise/speed*.78,z:uz},speed,min:.051,size:scale*.24,
+        color:deep?0x554536:0xb3cbd9,life:3.17,shape:deep?null:'shard'});
+  }
+}
+
 FX.explosion = (pos,size=1,o={}) => {
   const close=G.camera.position.distanceToSquared(pos)<9*size*size;
   const k=detail(pos)*(close ? .67 : 1),wind=o.wind??.28;
@@ -503,7 +529,10 @@ FX.explosion = (pos,size=1,o={}) => {
   const floor=groundY(x,z);
   if(o.snow!==false&&y-floor<3){
     const frozen=G.lvl!==1&&indoorAt(pos)<.1;
-    if(y-floor<1.2*size) groundScar(pos,2.84*size,frozen?'scorch':'soot');
+    const run=G.survival;
+    const crater=run&&(run.phase==='combat'||run.phase==='prepare')&&run.battlefield?.impact(pos,size);
+    if(crater)frozenEjecta(x,floor,z,size,k);
+    else if(y-floor<1.2*size) groundScar(pos,2.84*size,frozen?'scorch':'soot');
     const count=Math.ceil(26*k);
     FX.alpha.spawn(x,floor+.22,z,0,.49,0,{life:1.22,size:2.3*size,grow:3.2,c:frozen?snow:gravel,alpha:.17,wind,fadeIn:.11});
     for(let i=0;i<count;i++){

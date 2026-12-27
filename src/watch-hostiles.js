@@ -130,7 +130,12 @@ export function createHostiles(s){
         controller.disable();
         center();
         // Use a copy. Blast impulses and additional hits share scratch vectors.
-        explodeAt(h.pos.clone(),k.boom,k.reach,air?45:34,{noPlayerDmg:!!G.sortie});
+        if(air){
+          // The wreck is outside the exercise area. Never send damage back
+          // through a hangar or credit another wave with a late impact.
+          G.fx.explosion(h.pos,k.boom);
+          play('explosion',{pos:h.pos,ref:46,vol:1.5,rate:.73,rev:.68});
+        }else explodeAt(h.pos.clone(),k.boom,k.reach,34,{noPlayerDmg:!!G.sortie});
       });
       if(v.rig)darken(v.rig);
       v.vel.setScalar(0);
@@ -170,7 +175,7 @@ export function createHostiles(s){
         center();
         if((air||armor)&&v.active&&v.t>=v.activeAt)engage(s,v,dt);
       }
-      if(v.dead&&(v.age+=dt)>10)return release();
+      if(v.dead&&(v.age+=dt)>(air?(v.sweepOnLanding?1.5:3.8):10))return release();
       if(v.hp<=.52*k.hp)smoke(dt);
     }
   }
@@ -194,7 +199,10 @@ export function createHostiles(s){
   }
   function update(dt){
     if(disposed||paused||s.phase==='dead'||!(dt>0))return;
-    for(let i=fleet.length-1;i>=0;i--)fleet[i].step(dt);
+    for(let i=fleet.length-1;i>=0;i--){
+      const v=fleet[i];
+      if(s.phase!=='victory'||v.crashing||v.dead)v.step(dt);
+    }
   }
   function pause(){
     if(disposed||paused)return;
@@ -206,7 +214,15 @@ export function createHostiles(s){
     disposed=true;
     while(fleet.length)fleet.at(-1).dispose();
   }
-  return {spawn,update,strike,pause,dispose,active,targets};
+  function sweep(){
+    for(const v of [...fleet]){
+      if(v.active)continue;
+      if(v.crashing){ v.sweepOnLanding=true; continue; }
+      if(v.dead||!v.air&&v.state!=='withdraw')v.dispose();
+    }
+  }
+  return {spawn,update,strike,pause,dispose,sweep,active,targets,
+    get crashing(){return fleet.some(v=>v.crashing);}};
 }
 
 const delta=V3();

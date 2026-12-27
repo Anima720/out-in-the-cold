@@ -11,9 +11,9 @@ const sides=[-1,1], iron=0x595e5b, dark=0x2e3637, nickel=0x898e89;
 // A transparent, filtered single sheet. A cutout on two sides of a thin
 // box loses whole diamonds at a distance and doubles their edges up close.
 export function stationFence(){
-  const map=canvasTex(384,296,(c,w,h)=>{
+  const map=canvasTex(384,288,(c,w,h)=>{
     c.fillStyle='black';c.fillRect(0,0,w,h);
-    c.strokeStyle='rgba(255,255,255,.58)'; c.lineWidth=2.35; c.beginPath();
+    c.strokeStyle='rgba(255,255,255,.7)'; c.lineWidth=2.45; c.beginPath();
     for(let x=-336;x<=w+336;x+=32){
       c.moveTo(x,0); c.lineTo(x+h,h);
       c.moveTo(x,0); c.lineTo(x-h,h);
@@ -21,8 +21,9 @@ export function stationFence(){
     c.stroke(); c.fillStyle='white';
     for(const y of [.5,1.2,1.9,2.35]) c.fillRect(0,h*(2.42-y)/2.32-1.65,w,3.3);
   },{repeat:false,srgb:false});
+  map.wrapS=THREE.RepeatWrapping;
   return new THREE.MeshBasicMaterial({
-    color:0x454c50,alphaMap:map,transparent:true,opacity:.79,depthWrite:false,
+    color:0x525c61,alphaMap:map,transparent:true,opacity:.87,depthWrite:false,
     side:THREE.DoubleSide,forceSinglePass:true
   });
 }
@@ -30,18 +31,33 @@ export function stationFence(){
 function frostGlass(panes){
   // Frost sits on the pane itself. It vanishes together with a broken pane.
   const glass=panes[0].mesh.material;
-  glass.map=canvasTex(192,224,(c,w,h,r)=>{
-    const g=c.createRadialGradient(96,96,18,96,96,130);
+  glass.map=canvasTex(384,448,(c,w,h,r)=>{
+    const g=c.createRadialGradient(192,192,36,192,192,260);
     g.addColorStop(0,'rgba(220,234,239,.29)');
     g.addColorStop(.6,'rgba(220,234,239,.4)');
     g.addColorStop(1,'rgba(247,250,255,.78)');
     c.fillStyle=g;c.fillRect(0,0,w,h);
-    for(let i=0;i<670;i++){
-      const x=r()*w,y=h-r()**2*17;
+    for(let i=0;i<1160;i++){
+      const x=r()*w,y=h-r()**2*32;
       c.fillStyle='rgba(225,240,248,'+(.08+.37*r())+')';
       c.fillRect(x,y,r()*2+1,1+r()**3*16);
-      if(i%3===0)c.fillRect(i%2?0:w-r()*5,r()*h,1+r()*5,2+r()**4*16);
+      if(i%3===0)c.fillRect(i%2?0:w-r()*9,r()*h,1+r()*9,2+r()**4*16);
     }
+    // Needle ice feathers inward from the gasket, leaving the firing
+    // aperture clear. The colour and extinction share a single sampler.
+    c.strokeStyle='rgba(231,245,255,.43)';c.lineWidth=.86;c.beginPath();
+    for(let i=0;i<255;i++){
+      const sx=i%2?1:-1,edge=i%3!==0;
+      const x=edge?(sx>0?0:w):w*r(),y=edge?h*r():h;
+      const a=(edge?1.36:.13)*sx+(r()-.5)*1.26,len=7+r()**3*36;
+      const dx=Math.sin(a),dy=-Math.cos(a);
+      c.moveTo(x,y);c.lineTo(x+dx*len,y+dy*len);
+      for(let j=1;j<=5;j++){
+        const t=len*j/6,u=x+t*dx,v=y+t*dy,q=(j%2?1:-1)*.78;
+        c.moveTo(u,v);c.lineTo(u+Math.sin(a+q)*len*.27,v-Math.cos(a+q)*len*.27);
+      }
+    }
+    c.stroke();
   },{repeat:false,seed:1440});
   glass.opacity=.42; glass.roughness=.13; glass.envMapIntensity=1.41;
 }
@@ -49,8 +65,12 @@ function frostGlass(panes){
 function apron(s,ground,power,builder){
   const brush=snowBrush([-43,-67,86,120],768,1024);
   const {paint,contact}=brush,r=mulberry32(6084);
-  for(const [a,b,c,d,e,f,,tag] of s.cols){
+  for(const [a,b,c,d,e,f,mat,tag] of s.cols){
     if(tag==='fence'||b>.06||e-b<.12||c>42||a>38||d< -38)continue;
+    if(mat==='rock'){
+      paint(0,(a+d)/2,(c+f)/2,(d-a)*.76,(f-c)*.76,.3,.87,0,true);
+      continue;
+    }
     contact((a+d)/2,(c+f)/2,(d-a)/2,(f-c)/2,e-b);
   }
   // A parked vehicle casts a short underbody shadow, not a square decal.
@@ -109,9 +129,72 @@ function apron(s,ground,power,builder){
 }
 
 
+// A small repeating weather layer over the scanned surfaces. Red carries
+// spalls and hairline fractures, green oxidation and blue meltwater. Wrap
+// brush strokes at the texel edges to keep the streaks continuous.
+function winterWear(){
+  return canvasTex(512,512,(c,w,h,r)=>{
+    c.fillStyle='black';c.fillRect(0,0,w,h);
+    c.globalCompositeOperation='lighter';
+    c.lineCap='round';c.lineJoin='round';
+    for(let i=0;i<112;i++){
+      const x=w*r(),y=h*r(),len=19+114*r()**2,span=3+21*r()**3;
+      const rust=i%4===0;
+      const g=c.createLinearGradient(0,0,0,len);
+      g.addColorStop(0,rust?'#00ac74':'#000066');
+      g.addColorStop(.48,rust?'#004e42':'#000039');
+      g.addColorStop(1,'#000000');
+      const runs=Array.from({length:8},()=>[(r()-.5)*span,.5+r()*2,.27+r()*.73]);
+      for(const u of [x,x+(x>w/2?-w:w)])for(const v of [y,y-h]){
+        c.save();c.translate(u,v);c.fillStyle=g;
+        for(const [off,size,scale] of runs)c.fillRect(off,0,size,len*scale);
+        c.restore();
+      }
+    }
+    for(let i=0;i<21;i++){
+      let x=61+r()*390,y=64+r()*357;
+      c.lineWidth=.38+r()*.74;c.strokeStyle='#8b0000';
+      c.beginPath();c.moveTo(x,y);
+      const vx=(r()-.5)*7,vy=(r()-.5)*6;
+      for(let j=0;j<13;j++){
+        x+=vx+5*r()-2.5;y+=vy+5*r()-2.5;
+        c.lineTo(x,y);
+        if(j%3===0){c.fillStyle='#6e0000';c.fillRect(x-1,y,2+r(),.4+r()*1.5);}
+      }
+      c.stroke();
+    }
+    c.fillStyle='#870000';
+    for(let i=0;i<3900;i++)c.fillRect(r()*w,r()*h,.4+r()**3*2,.4+r()**2);
+  },{seed:2854,srgb:false});
+}
+
+// Subtle metal oxides and rubbed edges on yard hardware and the antenna.
+// Clone locally so the moving train, weapon and vehicle finishes stay intact.
+function hardware(s,wear){
+  const mat=s.mats.steel=s.mats.steel.clone();
+  delete mat.userData.indoor;
+  mat.name='Relay station / weathered steel';
+  mat.onBeforeCompile=sh=>{
+    sh.uniforms.winterWear={value:wear};
+    sh.fragmentShader='uniform sampler2D winterWear;\n'+sh.fragmentShader
+      .replace('#include <metalnessmap_fragment>',`
+        #include <metalnessmap_fragment>
+        vec3 scaleWear=texture2D(winterWear,vMapUv*.49).rgb;
+        float oxidized=smoothstep(.12,.66,scaleWear.g+.11*scaleWear.r);
+        float polish=clamp(1.87*length(fwidth(vNormal))-.078,0.,1.)
+          *(1.-smoothstep(1.,9.,length(vViewPosition)))*(1.-scaleWear.b);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.162,.067,.026),oxidized*.73);
+        diffuseColor.rgb+=vec3(.128,.132,.138)*polish;
+        roughnessFactor=clamp(roughnessFactor+.28*oxidized-.17*polish,.26,.98);
+        metalnessFactor=mix(metalnessFactor,.075,oxidized);
+      `);
+  };
+  mat.customProgramCacheKey=()=> 'relaySteel1';
+}
+
 // One small light mask for the operations room. The original scanned concrete,
 // directional shadows and indoor daylight falloff remain active. No new lights.
-function operations(s,power){
+function operations(s,power,wear){
   const brush=snowBrush([-8.25,-5.25,16.5,10.5],512,320);
   const {paint}=brush;
   // R contact, G warm fluorescent bounce, B monitor glow, A tracked slush.
@@ -143,11 +226,12 @@ function operations(s,power){
     sh.uniforms.relayMask={value:map};
     sh.uniforms.relayRect={value:rect};
     sh.uniforms.relayPower=power;
+    sh.uniforms.winterWear={value:wear};
     sh.vertexShader='varying vec4 vBlock;\n'+sh.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\nvBlock=vec4(position,normal.y);');
     sh.fragmentShader=`
       varying vec4 vBlock;
-      uniform sampler2D relayMask;
+      uniform sampler2D relayMask,winterWear;
       uniform vec4 relayRect;
       uniform float relayPower;
       `+sh.fragmentShader
@@ -158,17 +242,28 @@ function operations(s,power){
         vec4 site=texture2D(relayMask,(vBlock.xz-relayRect.xy)*relayRect.zw)*hall;
         float baseSlab=(1.-smoothstep(.2,.62,qBlock.y))*max(0.,vBlock.w);
         float wall=hall*(1.-abs(vBlock.w));
-        float chip=.055*(diffuseColor.r-.34);
-        float enamel=wall*(1.-smoothstep(1.22,1.233,qBlock.y+chip));
+        vec3 age=texture2D(winterWear,vMapUv*.734+vec2(.17,.03)).rgb;
+        vec3 grain=texture2D(winterWear,vMapUv*1.69+vec2(.58,.32)).rgb;
+        float nearBlock=1.-smoothstep(7.,31.,length(vViewPosition));
+        float chip=.053*(diffuseColor.r-.34)+.011*(grain.r-age.b);
+        float enamel=wall*(1.-smoothstep(1.22,1.233,qBlock.y+chip))
+          *(1.-smoothstep(.19,.59,age.r+.55*grain.r));
         float band=wall*(1.-smoothstep(.021,.029,abs(qBlock.y+chip-1.299)));
         float grime=site.r*(1.-smoothstep(.12,1.04,qBlock.y));
+        float vertical=1.-abs(vBlock.w);
+        float damp=vertical*age.b*(1.-.68*hall);
+        float bleed=vertical*age.g*(1.-.75*hall);
+        float pitted=clamp(.86*age.r+.51*grain.r,0.,1.)*nearBlock;
         diffuseColor.rgb*=mix(vec3(1.025,1.,.96),vec3(.39,.615,.56),enamel);
         diffuseColor.rgb*=1.-.64*band;
         diffuseColor.rgb*=1.-.79*grime-.31*baseSlab*site.a;
+        diffuseColor.rgb*=1.-.49*pitted-.24*damp;
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.97,.54,.31),bleed);
       `)
       .replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
-        roughnessFactor=max(.37,roughnessFactor-.14*enamel-.43*baseSlab*site.a);
+        roughnessFactor=clamp(roughnessFactor-.14*enamel-.43*baseSlab*site.a
+          -.33*damp+.16*pitted,.36,1.);
       `)
       .replace('#include <aomap_fragment>',`
         #include <aomap_fragment>
@@ -176,7 +271,7 @@ function operations(s,power){
         reflectedLight.indirectDiffuse+=relayGlow*relayPower*diffuseColor.rgb;
       `);
   };
-  mat.customProgramCacheKey=()=> 'relayConcrete1';
+  mat.customProgramCacheKey=()=> 'relayConcrete2';
 }
 
 function portal(b){
@@ -304,7 +399,9 @@ function auxiliaries(b){
 export function finishStation(s,b,ground,roof){
   const power=s.stationSpill={value:0};
   apron(s,ground,power,b);
-  operations(s,power);
+  const wear=winterWear();
+  operations(s,power,wear);
+  hardware(s,wear);
   frostGlass(s.panes);
   portal(b);
   for(const side of sides)for(const x of [-4.6,0,4.6])

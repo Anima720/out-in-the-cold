@@ -53,7 +53,7 @@ const normal=()=>{const [p,q,r]=shape();return q.sub(p).cross(r.sub(p)).normaliz
 const seen=new Set(),arms=[];
 let maxBake=0;
 const start=performance.now();
-for(const key of ['ak','ak12','saiga','smg','m4','pkm','svd','pistol','rpg'])
+for(const key of ['ak','ak12','saiga','smg','mp5','m4','pkm','svd','pistol','rpg'])
  for(const optic of ['iron','reddot','holo','x2'])for(const under of [null,'gl','shotgun']) {
   const att={optic,under},fit=armBounds(key,att);
   if(seen.has(fit.id))continue;

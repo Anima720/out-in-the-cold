@@ -96,13 +96,14 @@ function challengeBrief() {
   return `<div class="watch-brief">
     <div class="watch-map"><div class="watch-scope" aria-hidden="true"><i></i><i></i><i></i></div>
       <small>联合演习　/　防区 07</small><strong>守住雷达站</strong>
-      <span>夜间防御　·　无限波次</span></div>
+      <span>夜间防御　·　25 波演练</span></div>
     <div class="watch-best"><div><small>最佳守住</small><b>${wave} 波</b></div>
       <div><small>击杀</small><b>${kills}</b></div><div><small>坚守时间</small><b>${clock}</b></div></div>
-    <p>击杀敌人和守住每一波都能赚取经费。留在雷达站周围 48 米内，阵亡或脱离防区 10 秒即结束挑战。</p>
+    <p>击杀和守住阵地可赚取军费。守过第 25 波总攻即胜利。留在雷达站周围 48 米内，阵亡或脱离防区 10 秒即结束挑战。</p>
     <div class="watch-keys">
       <div><kbd>B</kbd>战地商店　<kbd>J</kbd>挖掩体　<kbd>K</kbd>架哨戒机枪</div>
-      <div><kbd>5</kbd>空袭　<kbd>6</kbd>援军　<kbd>7</kbd>武装直升机</div>
+      <div><kbd>5</kbd>空袭　<kbd>6</kbd>普通小队　<kbd>L</kbd>特种小队</div>
+      <div><kbd>U</kbd>野炮　<kbd>O</kbd>舰炮（手动标点）　<kbd>7</kbd>武直</div>
       <div><kbd>8</kbd>选点轰炸　<kbd>9</kbd>驾驶舰载机　<kbd>0</kbd>炮艇</div>
       <div><kbd>T</kbd>标记目标　<kbd>Enter</kbd>提前迎敌</div>
     </div>

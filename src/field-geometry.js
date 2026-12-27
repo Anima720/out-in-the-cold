@@ -2,6 +2,8 @@ import {THREE as T} from './core.js';
 import {inflateSync} from 'three/examples/jsm/libs/fflate.module.js';
 import {fieldMeshes} from './field-meshes.js';
 import {armBounds} from './arm-bounds.js';
+import {makeMP5} from './relief-mp5.js';
+import {Prop} from './field-prop.js';
 
 // Rigid, compressed batches, baked from the same original parts as the
 // first-person models. No arms, reticles, camera tricks or reload duplicates.
@@ -26,6 +28,13 @@ function part(key){
 }
 
 function assemble(fit){
+  if(fit.key==='mp5'){
+    // The procedural model is small enough to share a single index
+    // range for drawing, shadow passes and the dropped-weapon mask.
+    const g=makeMP5(new Prop()),n=g.index.count;
+    g.setDrawRange(0,n);
+    return {views:[g,g,g],counts:[n,n,n],starts:[0,0,0]};
+  }
   const {key,optic,bracket,under,railZ,opticY,opticZ,opticBase,riser}=fit;
   const pieces=[];
   function include(name,y=0,z=0,scale=1,fold=0){

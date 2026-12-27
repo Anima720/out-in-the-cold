@@ -63,6 +63,9 @@ export function rayBox(o, d, b, max, outN) {
     if (t2 < tmax) tmax = t2;
     if (tmin > tmax) return -1;
   }
+  // A near miss or an origin in an empty AABB corner still needs the
+  // actual surface test. The slab test only rejects distant shapes.
+  if (b.hull) return b.hull.ray(o,d,max,outN);
   if (ax < 0) return -1;
   if (outN) { outN.set(0, 0, 0); outN.setComponent(ax, sg); }
   return tmin;
@@ -122,6 +125,17 @@ export function rayGround(o, d, max) {
   return { t, point: p, normal: new THREE.Vector3(0, 1, 0), mat: groundMat(p.x, p.z) };
 }
 
+// Some enemy guns use a player hit roll instead of the full flesh ray.
+// Even a successful roll must not pass through a defender's raised shield.
+export function rayShields(o,d,max){
+  let best=null;
+  for(const m of G.survival?.squad||[]){
+    const hit=m.h?.shield?.rayTest(o,d,max);
+    if(hit){best=hit;max=hit.t;}
+  }
+  return best;
+}
+
 // full scene raycast for bullets: boxes, ground, entities (with rayTest)
 export function raycast(o, d, max, ignore = null, opts = {}) {
   let best = null;
@@ -139,6 +153,10 @@ export function raycast(o, d, max, ignore = null, opts = {}) {
   if (hb) { best = hb; max = hb.t; }
   const hg = rayGround(o, d, max);
   if (hg) { best = hg; max = hg.t; }
+  if(G.survival&&opts.factionSkip!=='us'){
+    const shield=rayShields(o,d,max);
+    if(shield){best=shield;max=shield.t;}
+  }
   // Resolve crew first. The cab window callback uses that distance to let
   // an exposed occupant win over glass, while the bonnet remains solid.
   for (const e of G.humans) {
@@ -164,7 +182,8 @@ const _d = new THREE.Vector3();
 export function los(a, b, ignore=null) {
   _d.subVectors(b, a); const L = _d.length(); if (L < 1e-4) return true;
   _d.multiplyScalar(1 / L);
-  if(G.survival?.earth&&Math.min(a.y,b.y)<.32&&G.survival.earth.occluded(a,b))return false;
+  const earth=G.survival?.earth;
+  if(earth&&Math.min(a.y,b.y)<earth.high&&earth.occluded(a,b))return false;
   return !rayBoxes(a, _d, L - 0.05, true, false, ignore);
 }
 
@@ -174,7 +193,7 @@ export function supportAt(x, z, r, feet, maxUp) {
   for (const b of G.boxes) {
     if (!b.enabled || b.noStand) continue;
     if (x + r <= b.min.x || x - r >= b.max.x || z + r <= b.min.z || z - r >= b.max.z) continue;
-    const top = b.max.y;
+    const top = b.hull ? b.hull.height(x,z) : b.max.y;
     if (top <= feet + maxUp && top > y) { y = top; train = true; box = b; }
   }
   return supportBodies({ y, train, box },x,z,r,feet+maxUp);
@@ -192,6 +211,11 @@ export function moveChar(e, dt, isPlayer = true) {
     if ((!isPlayer && b.inv) || !blocks(b, feet, e.h, step)) continue;
     if (e.pos.z + r <= b.min.z || e.pos.z - r >= b.max.z) continue;
     if (nx + r > b.min.x && nx - r < b.max.x) {
+      if (b.hull) {
+        const dx=nx-e.pos.x, k=b.hull.slide(e.pos.x,e.pos.z,dx,0,r,feet+step);
+        if (k<1) { nx=e.pos.x+dx*k; e.vel.x=0; }
+        continue;
+      }
       if (e.pos.x <= (b.min.x + b.max.x) / 2) nx = Math.min(nx, b.min.x - r - 1e-4);
       else nx = Math.max(nx, b.max.x + r + 1e-4);
       e.vel.x = 0;
@@ -203,6 +227,11 @@ export function moveChar(e, dt, isPlayer = true) {
     if ((!isPlayer && b.inv) || !blocks(b, feet, e.h, step)) continue;
     if (nx + r <= b.min.x || nx - r >= b.max.x) continue;
     if (nz + r > b.min.z && nz - r < b.max.z) {
+      if (b.hull) {
+        const dz=nz-e.pos.z, k=b.hull.slide(nx,e.pos.z,0,dz,r,feet+step);
+        if (k<1) { nz=e.pos.z+dz*k; e.vel.z=0; }
+        continue;
+      }
       // corner slide: glancing a box edge pushes the player sideways instead of stopping dead
       if (isPlayer && Math.abs(e.vel.z) > 0.5) {
         const oL = nx + r - b.min.x, oR = b.max.x - (nx - r);
@@ -211,7 +240,8 @@ export function moveChar(e, dt, isPlayer = true) {
           let ok = true;
           for (const c of G.boxes) {
             if (c === b || !blocks(c, feet, e.h, step)) continue;
-            if (tx + r > c.min.x && tx - r < c.max.x && nz + r > c.min.z && nz - r < c.max.z) { ok = false; break; }
+            if (tx + r > c.min.x && tx - r < c.max.x && nz + r > c.min.z && nz - r < c.max.z &&
+                (!c.hull || c.hull.height(tx,nz,r)>feet+step)) { ok = false; break; }
           }
           if (ok) {
             const stepX = Math.abs(e.vel.z) * dt * 1.3;
@@ -234,6 +264,11 @@ export function moveChar(e, dt, isPlayer = true) {
     for (const b of G.boxes) {
       if ((!isPlayer && b.inv) || !blocks(b,feet,e.h,step)) continue;
       if (nx+r<=b.min.x || nx-r>=b.max.x || nz+r<=b.min.z || nz-r>=b.max.z) continue;
+      if (b.hull) {
+        const dx=nx-e.pos.x,dz=nz-e.pos.z,k=b.hull.slide(e.pos.x,e.pos.z,dx,dz,r,feet+step);
+        nx=e.pos.x+dx*k; nz=e.pos.z+dz*k;
+        continue;
+      }
       if (e.pos.x+r<=b.min.x || e.pos.x-r>=b.max.x) nx=e.pos.x;
       if (e.pos.z+r<=b.min.z || e.pos.z-r>=b.max.z) nz=e.pos.z;
     }
@@ -270,15 +305,16 @@ export function findLedge(pos, fwd, maxH = 1.8) {
     for (const b of G.boxes) {
       if (!b.enabled || b.noStand) continue;
       if (px < b.min.x || px > b.max.x || pz < b.min.z || pz > b.max.z) continue;
-      const dh = b.max.y - feet;
-      if (dh > 0.42 && dh < maxH && (!best || b.max.y > best.y)) best = { y: b.max.y, x: px, z: pz };
+      const y=b.hull ? b.hull.height(px,pz) : b.max.y, dh=y-feet;
+      if (dh > 0.42 && dh < maxH && (!best || y > best.y)) best = { y, x: px, z: pz };
     }
     if (!best) continue;
     let clear = true;
     for (const b of G.boxes) {
       if (!b.enabled || b.inv) continue;
       if (px + 0.25 < b.min.x || px - 0.25 > b.max.x || pz + 0.25 < b.min.z || pz - 0.25 > b.max.z) continue;
-      if (b.min.y < best.y + 1.5 && b.max.y > best.y + 0.04) { clear = false; break; }
+      const top=b.hull ? b.hull.height(px,pz) : b.max.y;
+      if (b.min.y < best.y + 1.5 && top > best.y + 0.04) { clear = false; break; }
     }
     if (clear && !insideBody(px,pz,.25,best.y+.04,best.y+1.5)) return best;
   }

@@ -2,7 +2,7 @@
 // walls, mobile hulls and built defences block both acquisition and fire.
 import { G, THREE as T, V3, clamp, angDiff, damp, yawOf } from './core.js';
 import { J } from './humans.js';
-import { rayBoxes, rayGround } from './physics.js';
+import { rayBoxes, rayGround, rayShields } from './physics.js';
 import { shootAtPlayer } from './combat.js';
 import { play } from './audio.js';
 
@@ -65,14 +65,17 @@ function shootOther(v,lock){
     end.z+=(rand()-.45)*2.9;
   }
   toward.subVectors(end,muzzle).normalize();
-  if(hit){
+  const wall=hit?null:rayBoxes(muzzle,toward,154,true,false,v);
+  const surface=hit?null:rayGround(muzzle,toward,wall?.t??154)||wall;
+  const shield=rayShields(muzzle,toward,hit?muzzle.distanceTo(end):surface?.t??154);
+  if(shield){
+    end.copy(shield.point);
+    G.fx.impact(end,shield.normal,shield.mat);
+  }else if(hit){
     if(human)unit.hurt(damage,toward,'torso',J.P,{bullet:true,force:3});
     else unit.hurt(damage,toward);
     G.fx.impact(end,normal.copy(toward).negate(),human?'flesh':'metal');
   }else{
-    const hit=rayBoxes(muzzle,toward,154,true,false,v);
-    const ground=rayGround(muzzle,toward,hit?.t??154);
-    const surface=ground||hit;
     end.copy(muzzle).addScaledVector(toward,surface?.t??154);
     if(surface)G.fx.impact(end,surface.normal,surface.mat);
   }

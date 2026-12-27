@@ -127,7 +127,7 @@ function bloodSplat(pos, normal, size = 0.5) {
 // automatic pools: every dead enemy gets one under its torso once the ragdoll has come to rest
 function scanCorpses(dt) {
   for (const h of G.humans) {
-    if (h.alive || h.faction === 'us' || h._bp || !h.rag || h.removed || h.hidden) continue;
+    if (h.alive || h.inTransport || h.faction === 'us' || h._bp || !h.rag || h.removed || h.hidden) continue;
     const j = h.j;
     const x = (j[J.P].x + j[J.Ne].x) / 2, y = (j[J.P].y + j[J.Ne].y) / 2, z = (j[J.P].z + j[J.Ne].z) / 2;
     if (h._bpT === undefined) { h._bpT = 0; h._bpx = x; h._bpy = y; h._bpz = z; continue; }

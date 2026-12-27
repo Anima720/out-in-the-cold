@@ -62,6 +62,9 @@ export function carryTeam(s,v,unit){
     const go=drv?.55:truck?.06+.62*ord:.3+.277*ord;
     const d=r.ride={v,ord,drv,st:'ride',ls,sx:Math.sign(ls.x),ly:cab?0:Math.sign(ls.x)*H,
       go,t:0,from:V3(),to:V3(),before:r.h.onDeath};
+    // The death callback releases h.sit before impact effects run. Keep the
+    // cabin flag until the dismount actually clears the vehicle floor.
+    r.h.inTransport=true;
     board(v,r);
     if(cab){
       v.doors[ord].t0=go-.31;
@@ -146,7 +149,7 @@ export function carryTeam(s,v,unit){
       h.vel.subVectors(d.to,d.from).multiplyScalar(1/duration);h.vel.y=0;
       if(u<1)continue;
       play('step_snow',{pos:h.pos,vol:.43,ref:6});
-      h.onDeath=d.before;h.noWeapon=false;
+      h.onDeath=d.before;h.noWeapon=false;h.inTransport=false;
       r.canDown=true;r.watch.check=8;r.watch.unseen=0;r.watch.anchor.copy(h.pos);
       handover(r);
       if(d.drv){v.retire();v.state='parked';}

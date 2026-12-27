@@ -3,6 +3,7 @@ export { GUNS };
 import { installVoices, voiceBank, speak, fieldCall, followVoices } from './voice-mix.js';
 import { prefs } from './preferences.js';
 import { installMix, mixMode } from './fieldmix.js';
+import { watchTrack, startWatchCue } from './watch-score.js';
 import { G, clamp, THREE } from './core.js';
 
 // Synthesized fallback banks are immediately usable while the packaged recordings decode.
@@ -354,7 +355,7 @@ const tails = new Set();
 export function parkScore(){
   musicMode('off');
   if(!A.on)return;
-  for(const c of tails)c.stop();
+  for(const c of tails)stopCue(c);
   const t=A.ctx.currentTime;
   for(const node of Object.values(M.layers)){
     node.gain.cancelScheduledValues(t);node.gain.setValueAtTime(0,t);
@@ -451,17 +452,26 @@ export function seekEpilogue(offset){
   if(offset>=A.cues.END_CREDITS.duration){musicMode('off');return;}
   playCue('END_CREDITS',true,offset);
 }
+function stopCue(c){
+  tails.delete(c); clearTimeout(c.timer);
+  c.stop();
+}
+function retireCue(fast){
+  if(!cue)return;
+  const c=cue,t=A.ctx.currentTime;
+  cue=null;
+  c.unschedule?.();
+  c.g.gain.cancelScheduledValues(t);
+  c.g.gain.setTargetAtTime(0,t,fast?.05:.6);
+  tails.add(c); c.timer=setTimeout(()=>stopCue(c),fast?400:4000);
+}
 function playCue(id, fast, offset) {
   // An explicit seek to zero must also restart a cue that ran ahead.
   if (offset===undefined && cue && cue.id === id && !cue.ended) return;
   offset ??= 0;
   const ctx = A.ctx, t = ctx.currentTime;
-  if (cue) {
-    const c=cue;
-    c.g.gain.cancelScheduledValues(t);c.g.gain.setTargetAtTime(0,t,fast?.05:.6);
-    tails.add(c);c.timer=setTimeout(()=>c.stop(),4000);
-  }
-  cue = null; A.scoreName=id;
+  retireCue(fast);
+  A.scoreName=id;
   const buf = id && A.cues[id]; if (!buf) return;
   const g = gain(0, A.musicCue); g.gain.setTargetAtTime(1, t, ONCE.has(id) ? 0.2 : 0.5);
   const once = ONCE.has(id), srcs = [];
@@ -475,15 +485,30 @@ function playCue(id, fast, offset) {
   };
   sched();
   const iv = once ? 0 : setInterval(sched, 250);
-  cue = { id, g, stop() { tails.delete(this); clearTimeout(this.timer); clearInterval(iv); for (const s of srcs) { try { s.stop(); } catch {} } g.disconnect(); } };
+  cue = { id, g, stop() { clearInterval(iv); for (const s of srcs) { try { s.stop(); } catch {} } g.disconnect(); } };
   if(once) {
     const active=cue;
     srcs[0].onended=()=>{active.ended=true;g.disconnect();};
   }
 }
 
+export function watchMusic(phase,wave=1){
+  if(!A.on)return;
+  const song=watchTrack(phase,wave);
+  if(cue?.id===song.id&&cue.wave===wave)return;
+  retireCue(true);
+  // A delayed loadMusic() may finish mid-wave. Neither campaign score
+  // (recordings or fallback) should start over the challenge sampler.
+  M.mode='off'; A.creditsStart=null;
+  for(const node of Object.values(M.layers))node.gain.setTargetAtTime(0,A.ctx.currentTime,.05);
+  mixMode(A,'watch');
+  cue=startWatchCue(A.ctx,A.musicCue,song,wave);
+  A.scoreName=cue.id;
+}
+
 export function musicMode(mode) {
   if (!A.on) return;
+  if(cue?.wave!=null){retireCue(true);A.scoreName=null;}
   mixMode(A,mode);
   if(mode==='credits') A.creditsStart ??= A.ctx.currentTime;
   else A.creditsStart=null;

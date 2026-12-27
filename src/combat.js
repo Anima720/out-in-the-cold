@@ -3,7 +3,7 @@
 // squad-level awareness (player pinned -> flank, suppression cooldowns) and the squad mates' callouts.
 import { G, THREE, rr, ri, clamp, yawOf, angDiff, fwdYaw, rightYaw, pick } from './core.js';
 import { J, MS } from './humans.js';
-import { raycast, rayBoxes, los, supportAt, moveChar } from './physics.js';
+import { raycast, rayBoxes, rayShields, los, supportAt, moveChar } from './physics.js';
 import { play, impactSnd } from './audio.js';
 import { NADES, lobAt, throwNade } from './grenade.js';
 import { clearContact, friendlyInLine, knownContact, operatorAway } from './contact.js';
@@ -81,12 +81,16 @@ export function shootAtPlayer(muzzle, o = {}) {
   if (P.moving) p *= 0.75; if (P.crouched) p *= 0.75; if (P.sprinting) p *= 0.6;
   if (!visChest) p *= 0.5;
   p = Math.min(p, 0.8);
-  const hitP = Math.random() < p;
+  let hitP = Math.random() < p;
   if (hitP) _st.copy(visChest ? P.chest : P.eye).add(_se.set(rr(-0.15, 0.15), rr(-0.2, 0.2), rr(-0.15, 0.15)));
   else _st.copy(visHead ? P.eye : P.chest).add(_se.set(rr(-1, 1), rr(-0.8, 1.0), rr(-1, 1)).normalize().multiplyScalar(rr(0.5, 1.6)));
   _sd.subVectors(_st, muzzle).normalize();
   let end;
-  if (hitP) {
+  const guard=hitP&&G.survival&&rayShields(muzzle,_sd,muzzle.distanceTo(_st));
+  if (guard) {
+    hitP=false;end=guard.point;
+    G.fx.impact(end,guard.normal,guard.mat);
+  } else if (hitP) {
     end = _st.clone();
     P.damage(o.dmg || 11, muzzle);
   } else {
@@ -131,7 +135,7 @@ export function shootAt(shooter, muzzle, target, o = {}) {
         const hp0 = h.ent.hp; killed = h.ent.hurt(o.dmg, _sd, h.part, h.joint, { force: 5, bullet: true });
         if (o.by && AI.dbg) AI.dbg.push([Math.round(hp0), Math.round(h.ent.hp), h.part, h.ent.alive, !!h.ent.downed, !!h.ent.invuln, !!h.ent.sit, h.ent.faction]);
       }
-      G.fx.impact(h.point, h.normal, !h.mobile&&h.ent.faction ? 'flesh' : 'metal');
+      if(!h.ent.inTransport)G.fx.impact(h.point, h.normal, !h.mobile&&h.ent.faction ? 'flesh' : 'metal');
     } else G.fx.impact(h.point, h.normal, h.mat);
   }
   if (Math.random() < (o.tracer ?? 0.35)) G.fx.tracer(muzzle, end, { start: 1, speed: 300 });
@@ -438,7 +442,11 @@ export function enemyMelee(e, dt) {
       if (d < 1.48 && dy < 1.2 && (isP ? P.alive : m.tgt.h.alive) && meleeClear(h, isP ? P : m.tgt.h)) {
         _d.subVectors(isP ? P.pos : m.tgt.h.pos, h.pos).setY(0.2).normalize();
         if (isP) { P.damage(h.meleeKind === 'knife' ? 50 : 38, h.pos); P.addShake(0.7); AI.stats.melee.enemyHits++; }
-        else { m.tgt.h.hurt(35, _d, 'torso', J.Ne, { force: 4, melee: true }); m.tgt.meleeCD = 0; AI.stats.melee.enemyOnMate = (AI.stats.melee.enemyOnMate || 0) + 1; }
+        else {
+          const guard=target.shield?.covers(h.j[J.Ne],target.j[J.Ne]);
+          target.hurt(guard?7:35,_d,'torso',J.Ne,{force:4,melee:true});
+          m.tgt.meleeCD=0;AI.stats.melee.enemyOnMate=(AI.stats.melee.enemyOnMate||0)+1;
+        }
         play('thud', { pos: h.pos, vol: 0.95, ref: 4, rev: 0.1 }); play('flesh', { pos: h.pos, vol: 0.8, ref: 4, rev: 0.1 });
       } else play('rustle', { pos: h.pos, vol: 0.6, ref: 4 });
     }

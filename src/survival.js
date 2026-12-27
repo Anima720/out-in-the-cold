@@ -9,12 +9,16 @@ import { previous } from './preferences.js';
 import { GUN_PIVOT } from './train.js';
 import { WP, WDEF, giveWeapon } from './weapon.js';
 import { HUD } from './hud.js';
-import { play, musicMode, A } from './audio.js';
+import { play, musicMode, watchMusic, A } from './audio.js';
 import { hit, input, releaseLock } from './input.js';
-import { prepareSurvivalStation, updateSurvivalMines } from './part5.js';
+import { clearBlood } from './blood.js';
+import { clearPickups } from './pickups.js';
+import { batteries } from './watch-battery.js';
+import { clear5, prepareSurvivalStation, updateSurvivalMines } from './part5.js';
 import { updateIncoming } from './sortie-weapons.js';
 import { invalidateStage } from './preflight.js';
 import { airStage } from './sortie-stage.js';
+import { battlefieldDamage } from './watch-damage.js';
 import { engineers } from './watch-engineer.js';
 import { createHostiles } from './watch-hostiles.js';
 import { watchRadio } from './watch-radio.js';
@@ -77,7 +81,9 @@ export function startSurvival() {
   s.outside=0; s.claimed=new Set(); s.crateAt=0;
   invalidateStage();s.flightRig=airStage();
   s.engineer=engineers(s);
+  s.battlefield=battlefieldDamage(s);
   s.hostiles=createHostiles(s);
+  s.battery=batteries(s,ground5);
   s.targets=()=>G.enemies.filter(e=>!e.ride&&!e.h.sit).concat(s.hostiles.targets);
   s.spawn=(unit,id)=>unit.vehicle?s.hostiles.spawn(unit,id):deployEnemy(s,unit,id);
   // A late impact or a recalled detachment belongs to exactly one defense.
@@ -92,14 +98,19 @@ export function startSurvival() {
     center:new THREE.Vector3(0,0,-20),
     getTargets:s.targets,
     radio:(code,info)=>s.radio?.(code,info),
-    strike:s.strike,
+    strike:(p,r,d,payload)=>{
+      // The autonomous wing draws its own burst. Player ordnance goes
+      // through FX.explosion instead, including rounds still in flight.
+      if(payload==='bomb')s.battlefield.impact(p,1.11);
+      s.strike(p,r,d,payload);
+    },
   });
   s.net=watchRadio(s);s.radio=s.net.announce;
   lightStation(s);
   HUD.hideMenu(); HUD.root.classList.remove('letterbox');
   HUD.show(true); HUD.fade(0,0);
   s.ui=watchHUD(s,{player:P,weapon:WP,defs:WDEF}); s.ui.render();
-  musicMode('p5calm');
+  watchMusic('prep',s.cleared+1);
 }
 export function leaveSurvival(){
   if(G.survival) G.leavePart5();
@@ -113,7 +124,8 @@ function detachRun(){
   s.net.dispose();
   s.incoming=null;
   s.flightRig.dispose();
-  s.engineer.dispose();
+  s.battery.clear();
+  s.battlefield?.dispose();s.engineer.dispose();
   s.hostiles.dispose();
   clearSquad(s);
   saveRecord(s);
@@ -131,7 +143,7 @@ function detachRun(){
   D.phase=''; D.p5=null;
 }
 function endRun(s){
-  if(s.phase==='dead' || G.survival!==s)return;
+  if(s.phase==='dead' || s.phase==='victory'|| G.survival!==s)return;
   s.phase='dead'; s.deathTime=0; s.record=saveRecord(s)||s.record;
   G.sortie?.stop();
   s.net.dispose();
@@ -145,30 +157,54 @@ function endRun(s){
   if(A.genLoop){ A.genLoop.stop(); A.genLoop=null; }
   HUD.show(false);
 }
+// Leave pickups available during the break. Sweep before dispatching the
+// next column, including when Enter or a sortie skips the countdown.
+function sweep(s){
+  s.hostiles.sweep();
+  for(const h of [...G.humans])if(!h.alive&&!h.removed)h.remove();
+  clearPickups();clearBlood();
+  s.sweepAt=null;
+}
+function victory(s){
+  G.sortie?.stop();
+  s.record=saveRecord(s)||s.record;
+  s.incoming=null;s.battery.clear();s.engineer.cancel();s.relief?.finish();
+  s.debrief=0;
+  input.enabled=false;
+  clearDialogue();HUD.setThreat(null);HUD.setPrompt(null);HUD.show(false);
+  s.radio('victory');s.net.update(.001);
+  watchMusic('victory',s.wave);
+}
 function endScreen(s){
-  G.state='fail'; input.enabled=false;
-  releaseLock(); HUD.clearScene(); watchReport(s);
+  G.state=s.phase==='victory'?'end':'fail'; input.enabled=false;
+  releaseLock();
+  s.net.dispose();s.battery.clear();s.wing.dispose();
+  s.hostiles.dispose();s.battlefield?.dispose();s.engineer.dispose();clearSquad(s);
+  clearPickups();clear5();s.live.clear();
+  watchReport(s);
 }
 
-function sendSupport(s,n) {
+function sendSupport(s,n,point) {
   const item=SHOP[n-1];
   if(G.sortie)return;
   if(s.building)return HUD.toast('先完成构筑 · 支援已保留');
   if(item.manual && (WP.throwT>=0||WP.tb?.held))return HUD.toast('先完成投掷　·　空中支援已保留');
-  if(n===6){
+  if(item.team){
     if(s.squad.length>=SQUAD_LIMIT)return HUD.toast('雪隼小队已满编 · 6 人');
-    if(!s.stock[6])return HUD.toast('按 B 购买步兵增援 · '+shopStatus(s,6).price+' 军费');
+    if(!s.stock[n])return HUD.toast('按 B 购买'+item.name+' · '+shopStatus(s,n).price+' 军费');
   }
   if(n===7&&s.wing.heloActive)return HUD.toast(s.wing.helo?'武装直升机正在掩护':'等待坠机现场清空');
   if(s.cool[n]>0)return HUD.toast(item.name+' · 冷却 '+Math.ceil(s.cool[n])+' 秒');
   if(!s.stock[n])return HUD.toast('按 B 购买'+item.name+' · '+item.price+' 军费');
-  if(s.phase!=='combat' && !item.manual && n!==6 && n!==7)return HUD.toast('已备妥 · 交战时按 '+n+' 呼叫');
-  const roster=n===6?new Set(s.squad):null;
+  if(s.phase!=='combat' && !item.manual && !item.team && n!==7)return HUD.toast('已备妥 · 交战时按 '+(item.hotkey||n)+' 呼叫');
+  if(item.barrage&&!point)return s.ui.designate(item,p=>sendSupport(s,n,p));
+  const roster=item.team?new Set(s.squad):null;
   let count=0;
   const dispatched=callSupport(s,n,order=>{
     if(order.manual)return G.launchSortie?.(s,n)===true;
-    if(n===6){count=order.count;return sendTeam(s,count);}
+    if(order.team){count=order.count;return sendTeam(s,count,undefined,order.team);}
     if(n===7)return s.wing.callHelo();
+    if(order.barrage)return s.battery.call(order.barrage,point);
     const target=bestTarget(s.targets(),G.order?.visible && G.order.enemy);
     if(!target)return false;
     // Lead advancing runners, but keep a marked shooter at the exact post.
@@ -193,7 +229,8 @@ function sendSupport(s,n) {
     }
     const ride={heli:'直升机',bike:'摩托车',suv:'越野车'}[roster&&s.squad.find(a=>!roster.has(a))?.transport]||'运输队';
     if(n===5){s.radio?.('strike');return;}
-    HUD.toast(n===6?ride+'在途 · 增援 '+count+' 人，按 T 集火':'武装直升机出动 · 持续掩护');
+    if(item.barrage)return HUD.toast(item.name+(n===14?' · 6 发徐进弹幕':' · 3 发重炮齐射'));
+    HUD.toast(item.team?item.name+' · '+ride+'在途，增援 '+count+' 人':'武装直升机出动 · 持续掩护');
   }else HUD.toast('暂时无法呼叫 · 支援次数已保留');
 }
 
@@ -253,6 +290,14 @@ export function updateSurvival(dt,rdt){
     if(s.deathTime>=1.45)endScreen(s);
     return;
   }
+  if(s.phase==='victory'){
+    s.debrief+=rdt;
+    s.net.update(dt);s.hostiles.update(dt);s.wing.update(dt);
+    // Let the final radio call and any aircraft already spinning out finish.
+    if(s.debrief>4.65&&(!s.hostiles.crashing&&!(s.wing.heloActive&&!s.wing.helo)||s.debrief>8))
+      endScreen(s);
+    return;
+  }
   updateStation(dt);
   if(dt<=0)return;
   // Mines already in the snow stay on the battle clock during a sortie.
@@ -265,29 +310,37 @@ export function updateSurvival(dt,rdt){
     }
   }
   if(!s.engineer.update(dt)&&!G.sortie)stationEquipment(s);
+  s.battery.update(dt);
+  s.battlefield?.update(dt);
   updateIncoming(s,dt);
   s.hostiles.update(dt);
   if(s.phase==='dead')return;
   updateField(s,dt);
   const was=s.phase;
-  advance(s,dt,hit('Enter')||hit('NumpadEnter'),s.spawn);
+  const skip=hit('Enter')||hit('NumpadEnter');
+  if(s.sweepAt!=null&&(skip||s.timer<=dt||s.time>=s.sweepAt))sweep(s);
+  advance(s,dt,skip,s.spawn);
+  if(s.phase==='victory'){victory(s);return;}
   if(G.sortie && s.phase==='prepare')s.timer=Math.min(s.timer,3);
   if(s.phase!==was){
     if(s.phase==='prepare'){
-      s.radio('clear');
+      s.battery.clear();
+      s.sweepAt=s.time+Math.max(2,s.timer-2);
+      if(s.waveKills)s.radio('clear');
       s.record=saveRecord(s)||s.record;
-      musicMode('p5calm'); play('ui',{vol:.45,rate:1.34,rev:0});
+      watchMusic('prep',s.cleared+1); play('ui',{vol:.45,rate:1.34,rev:0});
       W.fogTarget=.0128;
     } else {
       s.radio('wave');
-      musicMode(s.wave%5===0?'p5final':'p5defend');
+      watchMusic('combat',s.wave);
       play('lock',{vol:.4,rate:.8,rev:0});
       W.fogTarget=.0128+Math.min(.0045,s.plan.tempo*.0013);
     }
   }
-  for(let n=5;n<=10 && !G.sortie;n++){
-    const key=n%10;
-    if(hit('Digit'+key)||hit('Numpad'+key))sendSupport(s,n);
+  for(let n=5;n<=SHOP.length&&!G.sortie&&!G.paused;n++){
+    const item=SHOP[n-1],key=n%10;
+    if(item.deploy)continue;
+    if(item.hotkey?hit('Key'+item.hotkey):hit('Digit'+key)||hit('Numpad'+key))sendSupport(s,n);
   }
   s.wing.update(dt);
   s.net.update(dt);

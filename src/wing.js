@@ -112,7 +112,10 @@ function strikePass(kit,world,parent,sound,camera,groundY,strike,effects,random)
     if(elapsed>=PASS-1e-7)stop();
   }
   function stop(){tracked=null;scene.visible=false;turbine?.stop();turbine=null;}
-  function render(renderer){if(scene.visible)monitor.render(renderer,elapsed);}
+  function render(renderer,escort){
+    if(scene.visible)monitor.render(renderer,elapsed);
+    else if(escort)monitor.render(renderer,escort.entry,escort.group);
+  }
   function warm(renderer){monitor.warm(renderer,parent);}
   function dispose(){stop();monitor.dispose();}
   return {call,update,dispose,render,warm,get active(){return scene.visible;}};
@@ -134,7 +137,7 @@ export function createAirWing({scene,camera,getTargets=()=>[],strike,groundY=()=
     traverse(visit){if(!disposed)group.traverse(visit);},
     warm(renderer){if(!disposed&&!jet.active&&!helo.active)jet.warm(renderer);},
     callStrike(pos,armor){return !disposed&&!paused&&jet.call(pos,armor);},
-    renderPass(renderer){if(!disposed&&!paused)jet.render(renderer);},
+    renderPass(renderer){if(!disposed&&!paused)jet.render(renderer,helo.unit);},
     callHelo(seconds){return !disposed&&!paused&&helo.call(seconds);},
     update(dt){
       if(paused||disposed||!Number.isFinite(dt)||dt<=0)return;

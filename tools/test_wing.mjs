@@ -212,7 +212,9 @@ function orbit(){
   assert.ok(!beam.visible&&!foot.visible);
   const y0=root.position.y;
   wing.pause();wing.update(8);assert.equal(y0,root.position.y);wing.pause(false);
-  wing.update(1);assert.ok(root.position.y<y0-4);wing.update(4);
+  wing.update(1);assert.ok(root.position.y<y0&&root.position.y>y0-4);
+  wing.update(3);assert.ok(wing.heloActive);wing.update(4);
+  assert.ok(Math.hypot(root.position.x,root.position.z)>48);
   assert.equal(wing.heloActive,false);assert.equal(root.visible,false);
   const n=hits.length;wing.update(4);assert.equal(hits.length,n);
   b.vehicle={};b.h.pos.set(0,24,-43);b.h.vel=vec(5,0,0);

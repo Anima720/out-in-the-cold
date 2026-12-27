@@ -81,7 +81,7 @@ try {
   reset();
   const held=M().makeBasis(v(-1,0,0),v(0,0,-1),v(0,-1,0)).setPosition(0,1.25,0);
   const models=new Set();let minGap=Infinity,maxGap=0;
-  for(const key of ['m4','ak','ak12','smg','saiga','pkm','svd','rpg','pistol'])
+  for(const key of ['m4','ak','ak12','smg','mp5','saiga','pkm','svd','rpg','pistol'])
     for(const optic of ['iron','reddot','holo','x2'])for(const under of [null,'gl','shotgun']){
       const b=armBounds(key,{optic,under});
       if(models.has(b.id))continue;
@@ -102,7 +102,7 @@ try {
     }
   console.log('PASS',models.size,'indexed near models, underside clearance (mm)',(minGap*1000).toFixed(2),(maxGap*1000).toFixed(2));
   let n=0;
-  for(const id of ['m4','ak','ak12','smg','saiga','pkm','svd','rpg','pistol'])for(const s of [-1,1])for(const ground of [flat,(x,z)=>.13*x-.08*z]){
+  for(const id of ['m4','ak','ak12','smg','mp5','saiga','pkm','svd','rpg','pistol'])for(const s of [-1,1])for(const ground of [flat,(x,z)=>.13*x-.08*z]){
     reset();G.groundFn=ground;
     const b=armBounds(id,scope),h=actor(id,scope);h.phase=s<0?.2:.8;
     const before=M().makeBasis(v(-1,0,0),v(0,0,-1),v(0,-1,0)).setPosition(.12,1.32,0);

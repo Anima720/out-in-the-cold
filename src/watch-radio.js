@@ -67,6 +67,9 @@ const calls={
   'fortify':['W_COVER',2,2,7],
   'helo-on':['W_ESCORT',4,4.6,12],
   'helo-hit':['W_RED',6,2.9,8],
+  'field':['W_FIELD',6,1.6,5],
+  'naval':['W_NAVAL',6,2.5,5],
+  'victory':['W_WIN',10,6,0],
   'strike':['W_STRIKE',6,1.8,8],
   'air-hit':['W_SHACK',2,2.4,14],
   'air-final':['W_FINAL',6,1.5,14],
@@ -77,13 +80,14 @@ function resolve(s,event,info){
   switch(event){
     case 'ready':return ['W_BRIEF',2,4,30];
     case 'wave':{
+      if(s.plan.final)return ['W_LAST',9,4.2,0];
       if(s.wave===1)return ['W_NORTH',4,2.9,15];
       if(s.plan.units.some(u=>u.role==='jugg'))return ['W_ELITE',4,4.6,18];
       const lanes=new Set(s.plan.units.slice(0,8).map(u=>u.lane));
       const both=lanes.has('west')&&lanes.has('east');
       return [both&&s.wave%3?'W_SIDES':s.wave%2?'W_PUSH':'W_WAVE',3,3.4,14];
     }
-    case 'clear':return [['W_CLEAR_C','W_CLEAR','W_CLEAR_B'][s.wave%3],3,3.6,8];
+    case 'clear':return s.wave%4===1?['W_SWEEP',5,4,8]:[['W_CLEAR_C','W_CLEAR','W_CLEAR_B'][s.wave%3],3,3.6,8];
     case 'arrival':return [{heli:'W_AIR',bike:'W_BIKE',suv:'W_CAR'}[info.type],4,3.6,6];
     case 'vehicle-down':return info.kind==='hind'?['W_HDOWN',4,3,8]:null;
     case 'air-up':return ['W_TRANSFER',6,2.1,0];
@@ -103,6 +107,8 @@ export function watchRadio(s){
     warning.textContent=text;warningUntil=clock+3.8;
   }
   function valid(c,started=false){
+    if(s.phase==='victory')return c.event==='victory';
+    if((c.event==='field'||c.event==='naval')&&s.phase!=='combat')return false;
     if(stopped||s.phase==='dead'||(!started&&c.expires<clock))return false;
     if(c.h&&(!c.h.alive||c.h.removed||c.h.hidden||c.h.sit||G.sortie))return false;
     if(c.event.startsWith('hostile-'))return s.hostiles.active.some(v=>v.id===c.info.id&&v.active);
@@ -122,6 +128,9 @@ export function watchRadio(s){
   }
   function announce(event,info={}){
     if(stopped||s.phase==='dead')return;
+    if(event==='victory'){
+      pending.length=0;playing=null;net.clear();warning?.remove();warning=null;
+    }else if(s.phase==='victory')return;
     if(event==='helo-down')return warn('我方武装直升机坠落　·　空中掩护中断');
     const cue=resolve(s,event,info);if(!cue)return;
     const [id,priority,life,gap]=cue;
@@ -133,7 +142,7 @@ export function watchRadio(s){
     // An opening BTR or Hind follows two infantrymen in under 1.1 s.
     // Let its dispatch warning play first, then give the regular order
     // only if it still applies. Later reinforcements never hold up a wave.
-    if(event==='wave')c.opening=s.plan.units.slice(0,3).findIndex(u=>u.vehicle&&(u.role==='btr'||u.role==='hind'))+1;
+    if(event==='wave'&&!s.plan.final)c.opening=s.plan.units.slice(0,3).findIndex(u=>u.vehicle&&(u.role==='btr'||u.role==='hind'))+1;
     A.preloadVoice?.(id);
     pending.push(c);pending.sort((a,b)=>b.priority-a.priority||a.at-b.at);
     if(pending.length>4)pending.length=4;

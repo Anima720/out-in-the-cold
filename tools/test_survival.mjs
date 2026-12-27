@@ -29,7 +29,7 @@ test('formations change, pressure increases and a long run stays within actor li
     assert.ok(w.units.filter(u=>u.role==='jugg').length<=3);
     const vehicles=w.units.filter(u=>u.vehicle);
     const n=i+1;
-    assert.equal(vehicles.length,n===1?0:n>=8&&(n%2===0||n%5===0)?2:1);
+    assert.equal(vehicles.length,n===25?6:n===1?0:n>=8&&(n%2===0||n%5===0)?2:1);
     for(const v of vehicles){
       assert.equal(v.bounty,{suv:75,truck:90,btr:230,hind:260}[v.role]);
       if(v.role==='truck'||v.role==='suv'){
@@ -117,17 +117,24 @@ test('vehicle and driver share one bounty, including half credit for an assisted
     if(n===2)assert.equal(s.money%1,.5);
   }
 });
-test('the live cap holds while reinforcements queue, even over 100 waves', () => {
+test('the live cap holds through a double-strength finale and no wave 26 can start', () => {
   const s=createRun();
   let high=0, withheld=0, total=0;
-  for (let i=0;i<140000 && s.cleared<100;i++) {
+  for (let i=0;i<140000 && s.cleared<25;i++) {
     advance(s,.05,true,()=>{total++;});
     assert.ok(s.live.size<=s.plan.cap);
     high=Math.max(high,s.live.size);
     if (s.live.size===s.plan.cap && s.sent<s.plan.units.length) withheld++;
-    if (s.live.size && i%10===0) resolveEnemy(s,s.live.keys().next().value,'kill');
+    if (s.live.size && i%19===0) resolveEnemy(s,s.live.keys().next().value,'kill');
   }
-  assert.equal(s.cleared,100);
+  assert.equal(s.cleared,25);
+  assert.equal(s.phase,'victory');
+  assert.equal(s.plan.units.length,84);
+  assert.ok(s.plan.units.length>2*wavePlan(24).units.length);
+  const t=s.time;
+  advance(s,100,true,()=>assert.fail('post-victory dispatch'));
+  assert.equal(s.time,t);assert.equal(s.phase,'victory');
+  assert.equal(purchase(s,6,stock()),false);
   assert.equal(total,s.kills);
   assert.ok(high>=12 && high<=16 && withheld>3);
   assert.equal(s.live.size,0);
@@ -164,8 +171,8 @@ function stock() {
 test('store validates affordability and stock, preserves overfill and counts exact debits', () => {
   const s=createRun(), kit=stock(), w=kit.weapon, p=kit.player;
   const start=s.money;
-  assert.equal(SHOP.length,12);
-  assert.deepEqual(SHOP.map(o=>o.id),[1,2,3,4,5,6,7,8,9,10,11,12]);
+  assert.equal(SHOP.length,15);
+  assert.deepEqual(SHOP.map(o=>o.id),[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]);
   assert.equal(purchase(s,0,kit),false);
   assert.equal(purchase(s,1,kit),false);
   assert.equal(purchase(s,2,kit),false);

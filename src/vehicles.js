@@ -39,7 +39,12 @@ export function explodeAt(pos, size = 1, radius = 7, maxDmg = 70, o = {}) {
     const hd = h.j[J.P].distanceTo(pos);
     if (hd < radius * 0.7) {
       _d.subVectors(h.j[J.P], pos).normalize(); _d.y += 0.6; _d.normalize();
-      if (h.alive) { if (!h.invuln) h.hurt(400 * (1 - hd / radius), _d, 'torso', J.P, { force: 14 * size }); }
+      if (h.alive) {
+        if (!h.invuln) {
+          const protection=h.shield?.covers(pos,h.j[J.P]) ? .42 : 1;
+          h.hurt(400 * (1 - hd / radius)*protection, _d, 'torso', J.P, { force: 14 * size*protection });
+        }
+      }
       else if (h.rag) h.rag.impulse(J.P, _d, 12 * size * (1 - hd / radius));
     }
   }

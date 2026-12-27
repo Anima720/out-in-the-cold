@@ -16,7 +16,7 @@ import { updateNades, NADES } from './grenade.js';
 import { buildDShK, updateTrain, T } from './train.js';
 import { initHumans, updateHumans } from './humans.js';
 import { initFX, updateFX } from './fx.js';
-import { prepareAudio, initAudio, resumeAudio, suspendAudio, stopAllLoops, updateListener, loop, A, play, parkScore, enterScore, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
+import { prepareAudio, initAudio, resumeAudio, suspendAudio, stopAllLoops, updateListener, loop, A, play, watchMusic, parkScore, enterScore, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
 import { leaveTitleTheme } from './title-theme.js';
 import { updateSignal } from './signals.js';
 import { initWeapon, renderViewmodel, WP, WDEF } from './weapon.js';
@@ -132,6 +132,7 @@ function stopSortie(){
   clearInput();
 }
 function launchSortie(){
+  watchMusic('prep',1);
   G.state='play';G.paused=false;D.ck=SURVIVAL;
   A.stopVoice?.();A.trainLoop?.setVol(0);A.windLoop?.setVol(0);
   HUD.clearScene();HUD.show(false);HUD.fade(0,0);
@@ -250,7 +251,7 @@ addEventListener('keydown', (e) => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && G.state === 'play' && !G.paused) pause(true);
-  if (G.state === 'cine') {
+  if (G.state === 'cine'||G.state==='end'&&G.survival?.phase==='victory') {
     if(document.hidden)suspendAudio();
     else resumeAudio();
   }
@@ -283,9 +284,10 @@ function tick(rdt, render) {
     G.s += G.v * dt;
     updateWorld(dt);
     if (G.lvl === 2) updateTrain(dt);
+    const finished=G.survival?.phase==='victory'||G.state!=='play';
     if(G.sortie)G.sortie.update?.(dt);
-    else updatePlayer(dt);
-    if(!G.north){
+    else if(!finished)updatePlayer(dt);
+    if(!G.north&&!finished){
       updateOrder(P,render);
       updateAI(dt);
       updateVehicles(dt);
@@ -299,7 +301,7 @@ function tick(rdt, render) {
       G.coldRoad.placeCamera(dt);
     }
     updateHumans(dt);
-    if(!G.north&&!G.coldRoad?.riding)updatePickups();
+    if(!finished&&!G.north&&!G.coldRoad?.riding)updatePickups();
     updateSignal(dt,P,WP,WDEF,!G.north && !G.survival && !G.coldRoad && !(G.lvl===5 && D.p5?.ph==='finale'));
     updateFX(dt);
     ambience(dt);
@@ -320,7 +322,10 @@ function tick(rdt, render) {
       if (!WP.hidden && G.state === 'play' && P.alive) renderViewmodel(r);
     }
     if(G.sortie)G.sortie.render?.(G.renderer);
-    else G.survival?.wing?.renderPass?.(G.renderer);
+    else {
+      G.survival?.wing?.renderPass?.(G.renderer);
+      G.survival?.battery?.render(G.renderer);
+    }
   }
   endFrame();
 }

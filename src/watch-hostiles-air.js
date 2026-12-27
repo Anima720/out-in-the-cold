@@ -4,6 +4,7 @@ import { G, V3, clamp, damp, angDiff, yawOf } from './core.js';
 import { attachBody, syncBody, landingLift, travelBlocked } from './mobile-collision.js';
 import { buildHindHeli } from './rotorcraft.js';
 import { ground5 } from './station.js';
+import { spinOut } from './watch-spin.js';
 import { play, loop } from './audio.js';
 
 export function gunship(s,v){
@@ -12,7 +13,7 @@ export function gunship(s,v){
   pos.set(68*side,32,-94);
   const drift=V3(-side*6,-1.1,15),destination=V3(),course=V3();
   const burnt=new Map();
-  let fallT=0,clearance=0,alone=0,last=0,rotorRate=24;
+  let spin,heading,bank,tilt,fallT=0,clearance=0,alone=0,last=0,rotorRate=24;
   const aim=V3(0,2,-8),phase=v.rollSeed()*1.4;
   v.pitch=0;v.roll=0;v.yaw=yawOf(course.subVectors(aim,pos));
   G.scene.add(group);
@@ -29,19 +30,15 @@ export function gunship(s,v){
   function move(dt){
     if(v.crashing){
       fallT+=dt;
-      // Tail-rotor failure. Lift decays, the helicopter carries its lateral
-      // velocity into a yawing descent and settles on its actual hit boxes.
-      rotorRate=24*Math.exp(-fallT*.67);
-      drift.y-=dt*(3.8+6.01*Math.min(1,fallT));
-      drift.x*=Math.exp(-dt*.14);drift.z*=Math.exp(-dt*.14);
-      pos.addScaledVector(drift,dt);
-      v.yaw+=dt*side*Math.min(2.18,.57+fallT*1.34);
-      v.roll=damp(v.roll,-side*1.06,1.31,dt);
-      v.pitch=damp(v.pitch,-.41,1.14,dt);
+      const state=spin.sample(fallT,pos);
+      rotorRate=24*state.rate;
+      v.yaw=heading+state.spin;
+      v.roll=bank*(1-Math.min(1,fallT))-state.bank;
+      v.pitch=tilt*(1-Math.min(1,fallT))+state.pitch;
       v.snd.setRate(Math.max(.44,rotorRate/24));
       place(dt);
       const lift=landingLift(v,ground5);
-      if(lift>=0){
+      if(lift>=0||fallT>=spin.seconds){
         pos.y+=lift;place(0);v.finish();
       }
       return;
@@ -81,7 +78,8 @@ export function gunship(s,v){
     }
   }
   function fall(){
-    drift.y=Math.min(drift.y,-1.9);
+    spin=spinOut(pos,drift,side,ground5);
+    heading=v.yaw;bank=v.roll;tilt=v.pitch;v.lock=null;
     play('crash',{pos,vol:1,ref:21});
     G.fx.explosion(pos,.83,{wind:.4});
   }

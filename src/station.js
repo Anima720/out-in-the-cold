@@ -14,6 +14,9 @@ import { setIndoor, IN } from './indoor.js';
 import { stationRack, updateRack } from './station-armory.js';
 import { dressStation } from './relay.js';
 import { stationFence, finishStation } from './station-finish.js';
+import { stairRail, radarTruss, crateStack } from './station-yard.js';
+import { perimeterFence, watchPerimeter } from './station-perimeter.js';
+import { stationRock } from './station-rock.js';
 
 export const S = { built: false, cols: [], cover: [], root: null, lights: [], powered: false };
 // Fence geometry and pedestrian gateways share one definition. Wide gates expose several lanes.
@@ -30,9 +33,11 @@ const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t 
 
 // ---------- terrain ----------
 export function ground5(x, z) {
+  const disturbed=G.survival?.earth?.surface(x,z);
+  if(disturbed!==undefined)return disturbed;
   const dOut = Math.hypot(Math.max(Math.abs(x) - 33, 0), Math.max(-z - 33, 0), Math.max(z - 30, 0));
   const k = sstep(0, 16, dOut);
-  if (k <= 0) return G.survival?.earth?.height(x,z) ?? 0;
+  if (k <= 0) return 0;
   const north = 16 * sstep(40, 115, -z);
   const gully = 7 * Math.exp(-(((x - 4) / 8) ** 2)) * sstep(36, 80, -z);
   const ew = 8 * sstep(42, 110, Math.abs(x)) * (1 - 0.4 * sstep(0, 60, z));
@@ -155,7 +160,8 @@ export function buildStation() {
     for (const x of [-6.2, -2.3, 2.3, 6.2]) B.boxC(x, 3.62, z + Math.sign(z) * 0.02, 0.16, 0.16, 0.08, 'pGrey', 0x777b7d, 0, 0, 0, 0.01);
   }
   B.boxC(2.1, 1.55, 5.09, 0.42, 0.55, 0.16, 'pGrey', 0x6d7368, 0, 0, 0, 0.015); B.boxC(2.1, 1.55, 5.18, 0.36, 0.48, 0.01, 'steel', 0x3c3f41);
-  B.cyl(2.1, 2.6, 5.08, 0.02, 0.02, 1.55, 'steel', 0x4a4d50, 0, 0, 0, 6);
+  B.cyl(2.1, 2.702, 5.08, 0.02, 0.02, 1.838, 'steel', 0x4a4d50, 0, 0, 0, 6);
+  for(const y of [2.03,2.87,3.62])B.boxC(2.1,y,5.052,.133,.06,.136,'pGrey',0xffffff);
   for (const [x, z, sz] of [[0, 5.05, 1], [-4.6, -5.05, -1], [4.6, -5.05, -1], [-1.6, -5.05, -1]]) {
     B.boxC(x, 2.62, z + sz * 0.03, 0.22, 0.3, 0.05, 'steel', 0x3d4042);
     B.cyl(x, 2.62, z + sz * 0.1, 0.075, 0.085, 0.1, 'light', 0, Math.PI / 2, 0, 0, 10);
@@ -194,8 +200,7 @@ export function buildStation() {
   }
   solid(8.0, 0, -4.7, 9.7, R, -2.9, 'concrete', CON2, 'concrete', false);
   B.box(8.0,0,-4.7,9.7,R-.024,-2.9,'concrete',CON2);                               // landing
-  for (let i = 0; i <= 7; i++) B.cyl(9.75, 0.5 + i * 0.6, 3.4 - i * 0.95, 0.03, 0.03, 1.1, 'steel', STL);
-  B.add(new THREE.CylinderGeometry(0.03, 0.03, 9.2, 6), 'steel', STL, new THREE.Matrix4().compose(new THREE.Vector3(9.75, 3.0, -0.6), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.58, 0, 0)), new THREE.Vector3(1, 1, 1)));
+  stairRail(B,NS,rise);
   // --- roof: dish pedestal, alignment panel, vents
   solid(-4.25, R, -1.25, -2.75, R + 0.15, 0.25, 'steel', 0x6f7375, 'metal', false);                // dish pedestal base plate (visual built with the dish)
   solid(-4.0, R + 0.15, -1.0, -3.0, R + 2.1, 0.0, 'steel', 0x8a8e8f, 'metal', false);               // pedestal tower
@@ -249,13 +254,8 @@ export function buildStation() {
   S.iglaPos = new THREE.Vector3(-19.7, 0, 10.5);
   // --- radar mast (rotating antenna)
   const mx = 16, mz = -13, MH = 15;
-  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B.cyl(mx + sx * 1.1, MH / 2, mz + sz * 1.1, 0.07, 0.07, MH, 'steel', STL, sz * 0.07, 0, -sx * 0.07, 6);
-  for (let y = 1.5; y < MH; y += 2.2) {
-    const w = 2.2 - (y / MH) * 2.1 * 0.35;
-    for (const [rx, rz, ry] of [[0, -1, 0], [0, 1, 0], [-1, 0, Math.PI / 2], [1, 0, Math.PI / 2]]) B.boxC(mx + rx * w / 2, y, mz + rz * w / 2, w, 0.05, 0.05, 'steel', STL, 0, ry, 0);
-  }
   solid(mx - 1.4, 0, mz - 1.4, mx + 1.4, 0.5, mz + 1.4, 'concrete', CON2);
-  solid(mx - 0.4, 0, mz - 0.4, mx + 0.4, 6, mz + 0.4, 'steel', STL, 'metal', false);
+  radarTruss(B,S.cols,mx,mz,MH);
   // --- yard cover
   const jeep = (cx, cz, ry) => {
     const c = Math.cos(ry), s = Math.sin(ry);
@@ -274,7 +274,15 @@ export function buildStation() {
     coverFor(cx, cz, 0.6, 2);
   };
   barrier(3, -15); barrier(-3.5, -17); barrier(11, -21); barrier(-17, -8, 1); barrier(17, -4, 1); barrier(-7, -26); barrier(7.5, -27);
-  for (const [cx, cz] of [[-6, -12], [8, -17]]) { solid(cx - 0.6, 0, cz - 0.6, cx + 0.6, 1.2, cz + 0.6, 'crate', 0xffffff, 'wood'); B.boxC(cx + 0.1, 1.6, cz, 0.8, 0.8, 0.8, 'crate', 0xffffff, 0, 0.3, 0); coverFor(cx, cz, 0.6, 2); }
+  S.stacks=[];
+  for (const [x,z] of [[-6,-12],[8,-17]]) {
+    coverFor(x,z,.6,2);
+    const stack={x,z,root:new THREE.Group(),spot:S.cover.at(-1)};
+    stack.root.name='Relay crate stack';root.add(stack.root);
+    S.stacks.push(stack);
+    S.cols.push([x-.6,0,z-.6,x+.6,1.2,z+.6,'wood','yardCrate',null,stack]);
+    S.cols.push([x-.3,1.2,z-.4,x+.5,2,z+.4,'wood','yardCrate',null,stack]);
+  }
   for (let i = 0; i < 5; i++) solid(11 + (i % 3) * 0.75, 0, -10.5 + Math.floor(i / 3) * 0.75, 11.65 + (i % 3) * 0.75, 1.1, -9.85 + Math.floor(i / 3) * 0.75, 'paint', [0x6a3a2a, 0x3f5a4a, 0x6a5a3a][i % 3], 'metal');
   coverFor(11.8, -10, 1.2, 2);
   // guard booth by the north gate
@@ -282,45 +290,11 @@ export function buildStation() {
   B.boxC(6.6, 2.6, -31.2, 2.6, 0.15, 2.6, 'steel', 0x5a5d58);
   coverFor(6.6, -31.2, 1.1, 1);
   // --- perimeter fence (10 m north gate, 6 m south gap and side breaches)
-  const FX0 = -30, FX1 = 30, FZ0 = -30, FZ1 = 26;
-  // gate x -5..5 (two truck lanes); breaches: NW, W, E as before + SW, W2, SE and NE-east (snowmobile lanes, assault.js)
-  const gaps = GAPS;
-  const fenceRun = (ax, az, bx, bz, side) => {
-    const L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 3), dx = (bx - ax) / L, dz = (bz - az) / L;
-    for (let i = 0; i <= n; i++) {
-      const t = (i / n) * L, x = ax + dx * t, z = az + dz * t;
-      const u = side === 'n' || side === 's' ? x : z;
-      if (gaps[side].some(([a, b]) => u > a + 0.3 && u < b - 0.3)) continue;
-      // The two cross runs already own all four corner posts.
-      if (dx!==0 || (i>0 && i<n)) B.cyl(x, 1.2, z, 0.05, 0.05, 2.4, 'steel', STL, 0, 0, 0, 6);
-      if (i < n) {
-        const t2 = ((i + 0.5) / n) * L, u2 = side === 'n' || side === 's' ? ax + dx * t2 : az + dz * t2;
-        if (gaps[side].some(([a, b]) => u2 > a && u2 < b)) continue;
-        const cx = ax + dx * t2, cz = az + dz * t2, seg = L / n, ry = side === 'n' || side === 's' ? 0 : Math.PI / 2;
-        B.add(new THREE.PlaneGeometry(seg,2.32),'fence',0xffffff,mat4(cx,1.26,cz,0,ry),0);
-      }
-    }
-    // colliders between gaps
-    let cur = side === 'n' || side === 's' ? Math.min(ax, bx) : Math.min(az, bz);
-    const end = side === 'n' || side === 's' ? Math.max(ax, bx) : Math.max(az, bz);
-    for (const [a, b] of [...gaps[side], [end, end]].sort((p, q) => p[0] - q[0])) {
-      if (a > cur) {
-        if (side === 'n' || side === 's') S.cols.push([cur, 0, az - 0.06, a, 2.4, az + 0.06, 'metal', 'fence']);
-        else S.cols.push([ax - 0.06, 0, cur, ax + 0.06, 2.4, a, 'metal', 'fence']);
-      }
-      cur = Math.max(cur, b);
-    }
-  };
-  fenceRun(FX0, FZ0, FX1, FZ0, 'n'); fenceRun(FX0, FZ1, FX1, FZ1, 's'); fenceRun(FX0, FZ0, FX0, FZ1, 'w'); fenceRun(FX1, FZ0, FX1, FZ1, 'e');
+  perimeterFence(B,S.cols,GAPS);
   S.entries = [{ x: 0, z: -31 }, { x: -20.5, z: -31 }, { x: -31, z: -12.5 }, { x: 31, z: -4.5 }];
-  // open gate leaves
-  for (const sx of [-1, 1]) B.boxC(sx * 5.15, 1.2, -31.55, 0.08, 2.2, 3.0, 'steel', 0x4e5458, 0, sx * 0.12, 0);
   // --- outside cover: rocks + concrete blocks along the approach
   const rockAt = (x, z, s) => {
-    const y = ground5(x, z);
-    const m = new THREE.Mesh(W.geo.rock, W.mat.rock); m.position.set(x, y - 0.2 * s, z); m.scale.set(s * 1.4, s, s * 1.2); m.rotation.y = x * 0.37;
-    m.castShadow = m.receiveShadow = true; root.add(m);
-    S.cols.push([x - s * 0.9, y - 1, z - s * 0.8, x + s * 0.9, y + s * 0.85, z + s * 0.8, 'rock']);
+    stationRock(B,S.cols,x,ground5(x,z),z,s);
     coverFor(x, z, s * 0.9, 0);
   };
   for (const [x, z, s] of [[-18, -42, 1.6], [10, -45, 1.8], [-4, -55, 1.5], [24, -40, 1.7], [-30, -47, 1.9], [33, -52, 1.6], [-12, -66, 1.7], [17, -64, 1.8], [-40, -30, 1.6], [42, -24, 1.7], [-38, -6, 1.5], [40, 4, 1.5]]) rockAt(x, z, s);
@@ -335,9 +309,14 @@ export function buildStation() {
   const rng = mulberry32(55), mtx = [[], []];
   for (let i = 0; i < 420; i++) {
     const a = rng() * Math.PI * 2, r = 46 + Math.pow(rng(), 0.8) * 200;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const x = Math.cos(a) * r;
+    let z = Math.sin(a) * r;
     if (z < -30 && Math.abs(x - 4) < 9) continue; // keep the road clear
     if (z > 26 && Math.abs(x + 1) < 6) continue;
+    // Keep trunks out of the two roofs and crash clearings. Displace
+    // individual trees, preserving the remainder of the seeded forest.
+    if(Math.abs(Math.abs(x)-31.8)<7.1 && Math.abs(z+36.8)<4.4)z=-42;
+    if(Math.hypot(Math.abs(x)-43,z+51)<6.5)z-=10;
     const s = 0.7 + rng() * 0.8;
     mtx[rng() < 0.5 ? 0 : 1].push(new THREE.Matrix4().compose(new THREE.Vector3(x, ground5(x, z) - 0.3, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rng() * 6.28, 0)), new THREE.Vector3(s, s * (0.85 + rng() * 0.3), s)));
   }
@@ -366,6 +345,11 @@ export function buildStation() {
   attachRadio(root,3);
   S.instruments = dressStation(B, root, mats, R);
   finishStation(S,B,ground,R);
+  for(const stack of S.stacks){
+    const b=new Builder();
+    crateStack(b,stack.x,stack.z);
+    b.build(mats,stack.root);
+  }
   for(const mesh of B.build(mats,root))if(mesh.material===mats.fence)mesh.castShadow=false;
   const yb = new Builder();
   yb.cyl(0, 0, 0, 0.62, 0.62, 0.16, 'steel', 0x6f7375, 0, 0, 0, 20);                                    // turntable + gear ring
@@ -442,7 +426,18 @@ export function buildStation() {
 
 export function stationColliders() {
   if (S.jeep) attachBody(S.jeep,'jeep');
-  for (const c of S.cols) { const b = addBox(c[0], c[1], c[2], c[3], c[4], c[5], c[6] || 'concrete'); if (c[7]) b.tag = c[7]; }
+  // The shared station is cached across retries and campaign handoffs.
+  if (G.survival && !S.perimeter) {
+    S.perimeter=watchPerimeter(S.mats,ground5);
+    S.root.add(S.perimeter.root);
+  }
+  if (S.perimeter) S.perimeter.root.visible=!!G.survival;
+  for (const [x0,y0,z0,x1,y1,z1,mat,tag,hull,stack] of S.cols) {
+    const b=addBox(x0,y0,z0,x1,y1,z1,mat,tag);
+    if(hull)b.hull=hull;
+    if(stack){stack.root.visible=true;b.stack=stack;}
+  }
+  if (G.survival) for(const col of S.perimeter.cols)addBox(...col);
   for (const p of S.panes || []) { p.mesh.visible = true; p.box = addBox(...p.col, 'glass', 'glass'); p.box.pane = p; } // every restart: whole panes
   for (const c of S.cover) c.used = null;
 }

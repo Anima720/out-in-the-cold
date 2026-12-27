@@ -58,8 +58,8 @@ function chart(){
   const texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;texture.generateMipmaps=false;texture.minFilter=T.LinearFilter;
   let last='';
-  function show(t,released,landed,compact){
-    const title=landed?'着弹  '+landed+'/5':released?'投放  '+released+'/5':t<1.541?'穿云进场':'攻击航线';
+  function show(t,released,landed,compact,escort){
+    const title=escort?(t<1.95?'低空接近':t<3.85?'进入防区':'掩护就位'):landed?'着弹  '+landed+'/5':released?'投放  '+released+'/5':t<1.541?'穿云进场':'攻击航线';
     const key=title+(t>=3.354?' •':'')+(compact?' s':'');
     if(key===last)return;
     last=key;
@@ -67,12 +67,12 @@ function chart(){
     ctx.clearRect(0,0,768,432);
     ctx.fillStyle='rgba(5,17,26,.86)';ctx.fillRect(0,0,768,61);
     ctx.fillStyle='#f68954';ctx.fillRect(1,1,10,59);
-    ctx.fillStyle='#ffe6b3';ctx.font=compact?'bold 42px Arial':'bold 31px Arial';ctx.fillText('05',29,compact?46:42);
+    ctx.fillStyle='#ffe6b3';ctx.font=compact?'bold 42px Arial':'bold 31px Arial';ctx.fillText(escort?'07':'05',29,compact?46:42);
     ctx.fillStyle=ice;ctx.font='bold '+(compact?42:30)+'px "Microsoft YaHei",sans-serif';
-    ctx.fillText('舰载空袭',compact?102:91,compact?46:42);
+    ctx.fillText(escort?'武装直升机':'舰载空袭',compact?102:91,compact?46:42);
     if(!compact){
-      ctx.fillStyle='#e06245';ctx.beginPath();ctx.arc(258,31,7,0,Math.PI*2);ctx.fill();
-      ctx.fillStyle='#b5ccd4';ctx.font='bold 24px Arial';ctx.fillText('LIVE',278,40);
+      ctx.fillStyle='#e06245';ctx.beginPath();ctx.arc(escort?285:258,31,7,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#b5ccd4';ctx.font='bold 24px Arial';ctx.fillText('LIVE',escort?307:278,40);
     }
     ctx.textAlign='right';ctx.fillStyle=landed?amber:teal;
     ctx.font='bold '+(compact?42:29)+'px "Microsoft YaHei",sans-serif';
@@ -83,14 +83,14 @@ function chart(){
       const x0=s<0?27:741,y0=y<0?86:405;
       ctx.beginPath();ctx.moveTo(x0-39*s,y0);ctx.lineTo(x0,y0);ctx.lineTo(x0,y0-29*y);
       ctx.strokeStyle='rgba(210,241,250,.78)';ctx.lineWidth=3;ctx.stroke();
-      if(t>=3.354){
+      if(!escort&&t>=3.354){
         const x=384+s*88,h=218+y*61;
         ctx.beginPath();ctx.moveTo(x-25*s,h);ctx.lineTo(x,h);ctx.lineTo(x,h-20*y);
         ctx.strokeStyle=amber;ctx.lineWidth=4;ctx.stroke();
       }
     }
     for(let i=0;i<5;i++){
-      ctx.fillStyle=i<landed?amber:i<released?teal:'#b7d5dc8c';
+      ctx.fillStyle=escort?(i<t?'#88f2dd':'#b7d5dc8c'):i<landed?amber:i<released?teal:'#b7d5dc8c';
       ctx.fillRect(280+43*i,406,35,6);
     }
     ctx.shadowBlur=0;texture.needsUpdate=true;
@@ -119,13 +119,13 @@ function display(quality){
   });
   const panel=new T.Mesh(new T.PlaneGeometry(2,2),material);
   panel.name='strike monitor';panel.frustumCulled=false;scene.add(panel);
-  function draw(renderer,size,t,fade,released,landed){
+  function draw(renderer,size,t,fade,released,landed,escort){
     const x=size.x,y=size.y,pad=clamp(.017*y,9,29);
     const w=Math.min(.269*x,.477*y,436),h=w*9/16;
     const margin=pad+(.015*y+12)*(1-fade);
     uniforms.tile.value.set(-1+(2*margin+w)/x,-1+(2*pad+h)/y,w/x,h/y);
     uniforms.time.value=t;uniforms.opacity.value=fade;
-    label.show(t,released,landed,w<267);
+    label.show(t,released,landed,w<267,escort);
     renderer.render(scene,cam);
   }
   function dispose(){
@@ -246,26 +246,42 @@ export function strikeMonitor(world,plane,loads,target,along,across,effects){
     }
   }
   function start(){last=-1;cut=-1;quiet=-1;}
-  function render(renderer,t){
+  function escortAim(t,craft){
+    // Stay level with the horizon as the pilot banks. The second shot
+    // moves past the chin turret, looking back under the main rotor.
+    const next=t>1.95,u=next?(t-1.95)/2.85:t/1.95;
+    const p=camera.position;
+    if(next)p.set(15-9*u,-3.2+1.5*u,-12-7*u);
+    else p.set(-16+4*u,5.7-4*u,15-8*u);
+    p.applyAxisAngle(focus.set(0,1,0),craft.rotation.y).add(craft.position);
+    focus.copy(craft.position);focus.y+=.86;
+    camera.far=2500;camera.fov=next?41:46;
+    camera.lookAt(focus);camera.rotateZ(next?-.046:.072-.09*u);
+    camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+    return next?5:4;
+  }
+  function render(renderer,t,escort){
     const s=G.survival;
-    if(t>=end||t<=0||G.paused||G.sortie||G.state!=='play'||s?.phase==='dead'||s?.building||input.waiting)return;
+    if(s?.battery?.filming||s?.phase==='victory')return;
+    const duration=escort?4.8:end;
+    if(t>=duration||t<=0||G.paused||G.sortie||G.state!=='play'||s?.phase==='dead'||s?.building||input.waiting)return;
     if(input.rmb){quiet=t+.169;return;}
     if(t<quiet)return;
     renderer.getSize(size);
     if(size.x<630||size.y<420||size.x/size.y<1.09)return;
     ensureFeed();
-    const fade=smooth(t/.234)*smooth((end-t)/.449)*smooth((t-quiet)/.132);
+    const fade=smooth(t/.234)*smooth((duration-t)/.449)*smooth((t-quiet)/.132);
     const clear=renderer.autoClear;
     try{
       renderer.autoClear=false;
-      const shot=aim(t);
+      const shot=escort?escortAim(t,escort):aim(t);
       if(shot!==cut||t-last>=feed.period-1e-6)capture(renderer,t,shot);
       let released=0,landed=0;
       for(const b of loads){
         if(t>=b.release)released++;
         if(t>=b.impact)landed++;
       }
-      feed.draw(renderer,size,t,fade,released,landed);
+      feed.draw(renderer,size,t,fade,released,landed,escort);
     }finally{renderer.autoClear=clear;}
   }
   function dispose(){feed?.dispose();feed=null;warmed=null;}

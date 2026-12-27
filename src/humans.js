@@ -371,6 +371,7 @@ export class Human {
   }
   remove() {
     const f = HR.f[this.faction];
+    this.shield?.group.removeFromParent();
     if (this.av) { this.av.dispose(); this.av = null; }
     this.writeZero();
     if (this.slot >= 0) { f.used.delete(this.slot); f.free.push(this.slot); f.free.sort((a, b) => b - a); fitCount(f); } // lowest slot is reused first
@@ -474,7 +475,9 @@ export class Human {
         _g1.lerp(_t1, mk);
       }
     }
-    if (this.sidearm) { // pistol: low ready -> arm(s) extended along the aim (1 = one-handed, 2 = two hands)
+    if (this.shield) {
+      if (!this.sit && !this.grips && !this.noWeapon) this.shield.pose(j[J.SL],j[J.SR],_g2,_g1);
+    } else if (this.sidearm) { // pistol: low ready -> arm(s) extended along the aim (1 = one-handed, 2 = two hands)
       _s0.copy(j[J.SR]).addScaledVector(tr, -0.09 * at).addScaledVector(_tu, lerp(-0.34, -0.03, at)).addScaledVector(tf, lerp(0.2, 0.0, at)).addScaledVector(_a, 0.5 * at);
       _dir.copy(tf).multiplyScalar(0.55).addScaledVector(UP, -0.83).normalize().lerp(_a, at).normalize();
       _s0.addScaledVector(_dir, -0.05 * this.recoil);
@@ -592,6 +595,7 @@ export class Human {
   render() {
     if (this.slot < 0) return;
     const f = HR.f[this.faction], M = f.meshes, s = this.slot, j = this.j;
+    if (this.shield) this.shield.group.visible=false;
     if (this.av) this.av.mesh.visible = false;
     if (this.hidden) { this.writeZero(); return; }
     // nobody's shoulder fills the screen: a body pressed into the first-person camera is skipped for that frame
@@ -623,6 +627,7 @@ export class Human {
     _fw.subVectors(j[J.KL], j[J.AL]); pr('foot', 0, j[J.AL], j[J.TL], _fw);
     _fw.subVectors(j[J.KR], j[J.AR]); pr('foot', 1, j[J.AR], j[J.TR], _fw);
     }
+    if(this.shield)this.shield.group.visible=this.alive&&!this.firstPose&&!this.noWeapon&&!this.grips&&!this.sit;
     const dropped=this.sidearm&&this.dropM;
     if ((!this.noWeapon||this.loosePrimary) && !this.weaponGone && (!this.sidearm||dropped)) {
       const held=dropped||segMatrix(j[J.W0],j[J.W1],rag?UP:this.weaponUp);
@@ -766,6 +771,7 @@ export class Human {
 
   die(dir, joint = J.P, force = 5, part = 'torso') {
     if (!this.alive) return;
+    this.shield?.group.removeFromParent();
     this.alive = false; this.deadT = 0;
     beginLoose(this, !!this.sidearm, segMatrix(this.j[J.W0], this.j[J.W1], this.weaponUp), dir, force);
     this.rag = new Ragdoll(this, dir, joint, force);

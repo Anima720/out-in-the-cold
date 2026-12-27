@@ -1,5 +1,5 @@
 // A square of original station terrain is 3.11 m wide. Replace only the
-// cells intersecting a foxhole, keeping adjacent cells and their UVs intact.
+// cells intersecting foxholes or impacts, keeping adjacent cells and UVs intact.
 // The same indexed triangles drive footsteps, terrain rays and low sightlines.
 import {G,THREE,V3,clamp} from './core.js';
 import {insideBody} from './mobile-collision.js';
@@ -44,67 +44,136 @@ function shape(p,x,z){
     (1-smooth(.49,1.17,Math.abs(a)))*(.205+.068*rough)*smooth(.05,.4,edge);
   return cut+pile;
 }
-function updateCells(earth,pits){
-  const {terrain,cells,cols,scale,mid}=earth;
+// One contiguous vertex block per dirty 3.11 m square. Neighbouring cells
+// evaluate the same fine edge samples. A new round only updates the blocks
+// it changes, without rebuilding all the previous shell holes.
+const VERTS=ROW*ROW,INDICES=SUB*SUB*6;
+function reserve(earth,count){
+  const {mesh}=earth;
+  let capacity=8;
+  while(capacity<count)capacity*=2;
+  const g=new THREE.BufferGeometry();
+  for(const [key,n] of [['position',3],['normal',3],['color',3],['uv',2],['scar',4]])
+    g.setAttribute(key,new THREE.BufferAttribute(new Float32Array(capacity*VERTS*n),n).setUsage(THREE.DynamicDrawUsage));
+  const index=capacity*VERTS>65535?new Uint32Array(capacity*INDICES):new Uint16Array(capacity*INDICES);
+  let k=0;
+  for(let id=0;id<capacity;id++)for(let j=0;j<SUB;j++)for(let i=0;i<SUB;i++){
+    const a=id*VERTS+j*ROW+i,b=a+ROW;
+    index[k++]=a;index[k++]=b;index[k++]=a+1;
+    index[k++]=b;index[k++]=b+1;index[k++]=a+1;
+  }
+  g.setIndex(new THREE.BufferAttribute(index,1));
+  mesh.geometry.dispose();mesh.geometry=g;earth.capacity=capacity;
+}
+function visitCells(terrain,patches,visit){
+  const {width,widthSegments:cols}=terrain.geometry.parameters;
+  const coarse=x=>Math.floor((x+width/2)*cols/width);
+  for(const p of patches)for(let j=coarse(p.z-p.rz);j<=coarse(p.z+p.rz);j++)
+    for(let i=coarse(p.x-p.rx);i<=coarse(p.x+p.rx);i++)visit(j*cols+i,i,j,p);
+}
+export function snowCellCount(terrain,patches){
+  const keys=new Set();
+  visitCells(terrain,patches,key=>keys.add(key));
+  return keys.size;
+}
+function updateCells(earth,patches){
+  const {terrain,cells}=earth;
   // RidgeView packs visible index ranges at the front of this buffer.
-  // Edit the full grid, then update its persistent source in place. Those
-  // same subarrays feed the next camera turn and the next campaign launch.
   const view=PP.scene?.surfaceViews?.get(terrain);
   view?.restore();
   const index=terrain.geometry.index;
-  for(const [i,cell] of cells)index.array.set(cell.original,i*6);
-  cells.clear();
-  const coarse=x=>Math.floor((x+mid)*scale/SUB);
-  for(const p of pits)for(let j=coarse(p.z-p.rz);j<=coarse(p.z+p.rz);j++)
-    for(let i=coarse(p.x-p.rx);i<=coarse(p.x+p.rx);i++){
-      const key=j*cols+i,start=key*6;
-      if(cells.has(key))continue;
-      cells.set(key,{i,j,ids:new Uint16Array(ROW*ROW),original:index.array.slice(start,start+6)});
-      // Degenerate the two coarse triangles in place, without orphaning
-      // a renderer-owned index buffer or shifting unrelated draw ranges.
+  for(const [key,cell] of cells)index.array.set(cell.original,key*6);
+  const next=new Map();
+  visitCells(terrain,patches,(key,i,j,p)=>{
+    if(!next.has(key)){
+      const old=cells.get(key),start=key*6;
+      next.set(key,{i,j,key,patches:[],slot:old?.slot,original:old?.original??index.array.slice(start,start+6)});
       index.array.fill(index.array[start],start,start+6);
     }
+    next.get(key).patches.push(p);
+  });
   view?.source.set(index.array);
   index.clearUpdateRanges();index.needsUpdate=true;
+  return next;
 }
-function repave(earth){
-  const {mesh,pits,cells,cols,scale,mid}=earth;
-  updateCells(earth,pits);
-  const positions=[],uv=[],colors=[],indices=[],shared=new Map();
-  const stride=cols*SUB+1;
-  function vertex(i,j){
-    const key=i+j*stride;
-    if(shared.has(key))return shared.get(key);
-    const id=positions.length/3,x=i/scale-mid,z=j/scale-mid;
+
+function pave(earth,cell){
+  const {terrain,scale,mid,cols,mesh}=earth,{i,j,slot,patches}=cell;
+  const {position,normal,color,uv,scar}=mesh.geometry.attributes;
+  const original=terrain.geometry.attributes.position,id=j*(cols+1)+i;
+  const read=k=>original.getY(k)+SINK;
+  const ul=read(id),ur=read(id+1),ll=read(id+cols+1),lr=read(id+cols+2);
+  let min=Infinity,max=-Infinity;
+  const offset=slot*VERTS,stamp={};
+  for(let b=0,k=offset;b<=SUB;b++)for(let a=0;a<=SUB;a++,k++){
+    const x=(i*SUB+a)/scale-mid,z=(j*SUB+b)/scale-mid,u=a/SUB,v=b/SUB;
+    // Sample the original diagonal, including on the uneven north ridge.
+    const base=u+v<1?ul*(1-u-v)+ur*u+ll*v:lr*(u+v-1)+ll*(1-u)+ur*(1-v);
     let h=0;
-    for(const p of pits)h+=shape(p,x,z);
-    positions.push(x,h-SINK,z);uv.push(x/9,z/9);
+    stamp.pit=stamp.lip=stamp.char=stamp.ice=stamp.shards=0;
+    for(const p of patches){
+      if(p.imprint)p.imprint(stamp,x,z);
+      else h+=shape(p,x,z);
+    }
     const grain=.5+.29*Math.sin(x*17+z*9)+.21*Math.sin(z*25-x*7);
     const soil=smooth(.005,.18,h)*(.14+.71*grain);
     const shade=1-smooth(.032,DEPTH,-h)*(.43+.15*grain);
-    colors.push(shade*(1-soil*.47),shade*(1-soil*.66),shade*(1-soil*.78));
-    shared.set(key,id);return id;
+    color.setXYZ(k,shade*(1-soil*.47),shade*(1-soil*.66),shade*(1-soil*.78));
+    scar.setXYZW(k,stamp.char,stamp.ice,stamp.shards,h);
+    // Overlapping impacts keep the deepest floor and cannot build a
+    // vertical wall from repeated deposits. A dug trench stays open.
+    const y=base+Math.max(-.97,h-stamp.pit+stamp.lip*(1-smooth(.01,.13,stamp.pit+Math.abs(h))));
+    min=Math.min(min,y);max=Math.max(max,y);
+    position.setXYZ(k,x,y-SINK,z);uv.setXY(k,x/9,z/9);
   }
-  for(const {i,j,ids} of cells.values()){
-    for(let z=0;z<ROW;z++)for(let x=0;x<ROW;x++)ids[z*ROW+x]=vertex(i*SUB+x,j*SUB+z);
-    for(let z=0;z<SUB;z++)for(let x=0;x<SUB;x++){
-      const a=x+z*ROW,b=a+ROW;
-      indices.push(ids[a],ids[b],ids[a+1],ids[b],ids[b+1],ids[a+1]);
+  cell.min=min;cell.max=max;
+  const n=V3();
+  for(let b=0,k=offset;b<=SUB;b++)for(let a=0;a<=SUB;a++,k++){
+    const x0=a?1:0,x1=a<SUB?1:0,z0=b?1:0,z1=b<SUB?1:0;
+    n.set((position.getY(k-x0)-position.getY(k+x1))*scale/(x0+x1),1,
+      (position.getY(k-z0*ROW)-position.getY(k+z1*ROW))*scale/(z0+z1)).normalize();
+    normal.setXYZ(k,n.x,n.y,n.z);
+  }
+  for(const attr of Object.values(mesh.geometry.attributes)){
+    // Offscreen batteries can fire for several waves between two uploads.
+    if(attr.updateRanges.length>32){
+      attr.clearUpdateRanges();attr.addUpdateRange(0,attr.array.length);
+    }else attr.addUpdateRange(offset*attr.itemSize,VERTS*attr.itemSize);
+    attr.needsUpdate=true;
+  }
+}
+
+function repave(earth){
+  const patches=earth.patches=[...earth.pits,...earth.craters],old=earth.cells;
+  const next=updateCells(earth,patches),used=new Set();
+  const rebuild=next.size>earth.capacity;
+  if(rebuild)reserve(earth,next.size);
+  for(const c of next.values())if(c.slot<next.size)used.add(c.slot);
+  let free=0;
+  const bounds=new THREE.Box3(),point=V3(),step=SUB/earth.scale;
+  for(const c of next.values()){
+    if(c.slot===undefined||c.slot>=next.size){
+      while(used.has(free))free++;
+      c.slot=free++;
     }
+    const prev=old.get(c.key);
+    if(rebuild||prev?.slot!==c.slot||prev.patches.length!==c.patches.length||prev.patches.some((p,i)=>p!==c.patches[i]))
+      pave(earth,c);
+    else{c.min=prev.min;c.max=prev.max;}
+    const x=c.i*step-earth.mid,z=c.j*step-earth.mid;
+    bounds.expandByPoint(point.set(x,c.min-.02,z));bounds.expandByPoint(point.set(x+step,c.max+.02,z+step));
   }
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  g.setIndex(indices);g.computeVertexNormals();g.computeBoundingSphere();
-  mesh.geometry.dispose();mesh.geometry=g;
+  earth.cells=next;earth.high=bounds.max.y;earth.low=bounds.min.y;
+  const g=earth.mesh.geometry;
+  g.setDrawRange(0,next.size*INDICES);
+  g.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
 }
 const ray=new THREE.Ray(),a=V3(),b=V3(),c=V3(),d=V3(),pt=V3(),sight=V3(),normal=V3();
 // Clip to the disturbed piece of snow before walking through the fine grid.
 function hitPatch(earth,p,o,dir,max){
   let lo=0,hi=max;
   for(const key of ['x','z','y']){
-    const center=key==='y'?-.1:p[key],half=key==='y'?.39:(key==='x'?p.rx:p.rz)+1/earth.scale;
+    const center=key==='y'?(p.y??-.1):p[key],half=key==='y'?(p.ry??.39):(key==='x'?p.rx:p.rz)+1/earth.scale;
     if(Math.abs(dir[key])<1e-9){if(Math.abs(o[key]-center)>half)return null;continue;}
     const near=(center-half-o[key])/dir[key],far=(center+half-o[key])/dir[key];
     lo=Math.max(lo,Math.min(near,far));hi=Math.min(hi,Math.max(near,far));
@@ -118,12 +187,13 @@ function hitPatch(earth,p,o,dir,max){
   let tx=sx?lo+(sx>0?i+1-x:x-i)*dx:Infinity;
   let tz=sz?lo+(sz>0?j+1-z:z-j)*dz:Infinity;
   ray.origin.copy(o);ray.origin.y-=SINK;ray.direction.copy(dir);
-  for(let step=0;step<96;step++){
+  const limit=8+Math.ceil(2*scale*(p.rx+p.rz));
+  for(let step=0;step<limit;step++){
     const cell=cells.get(Math.floor(i/SUB)+Math.floor(j/SUB)*cols);
     if(cell){
-      const ids=cell.ids,k=i%SUB+(j%SUB)*ROW;
-      a.fromBufferAttribute(position,ids[k]);b.fromBufferAttribute(position,ids[k+ROW]);
-      c.fromBufferAttribute(position,ids[k+ROW+1]);d.fromBufferAttribute(position,ids[k+1]);
+      const k=cell.slot*VERTS+i%SUB+(j%SUB)*ROW;
+      a.fromBufferAttribute(position,k);b.fromBufferAttribute(position,k+ROW);
+      c.fromBufferAttribute(position,k+ROW+1);d.fromBufferAttribute(position,k+1);
       const first=ray.intersectTriangle(a,b,d,true,pt);
       if(first||ray.intersectTriangle(b,c,d,true,pt)){
         const t=pt.distanceTo(ray.origin);
@@ -148,10 +218,10 @@ function cutSnow(base){
   mat.customProgramCacheKey=()=>base.customProgramCacheKey()+'|foxhole';
   mat.onBeforeCompile=(sh,renderer)=>{
     base.onBeforeCompile(sh,renderer);
-    sh.vertexShader='varying vec3 vDig;\n'+sh.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\nvDig=vec3(position.xz,position.y+.01);');
+    sh.vertexShader='attribute vec4 scar; varying vec3 vDig,vScar;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nvDig=vec3(position.xz,scar.w);vScar=scar.rgb;');
     sh.fragmentShader=`
-      varying vec3 vDig;
+      varying vec3 vDig,vScar;
       float digHash(vec2 p){
         vec3 r=fract(p.xyx*vec3(.1031,.1027,.0973));
         r+=dot(r,r.yzx+19.19);
@@ -181,6 +251,29 @@ function cutSnow(base){
         tint=mix(tint,vec3(.28,.186,.092),rubble*(vDig.z>0. ? .78 : .39));
         diffuseColor.rgb*=mix(vec3(1.),tint,cut);
       }
+      // Quenched soil and torn ice. The two noise scales are fixed in
+      // metres, even if several rounds tear into the same shell hole.
+      float iceShine=0.;
+      if(max(max(vScar.x,vScar.y),vScar.z)>.001){
+        vec2 groundP=vDig.xy;
+        float grit=digNoise(groundP*56.);
+        float chip=digNoise(groundP*13.+.37*grit);
+        float clod=digNoise(groundP*4.1+chip*.52);
+        float debris=smoothstep(.4,.82,grit*.19+chip*.43+clod*.38);
+        float soot=clamp(vScar.x*(.88+.4*chip+.21*grit),0.,1.);
+        float rim=clamp(vScar.y*(.57+.8*clod),0.,1.);
+        float ejecta=smoothstep(.46,.82,debris)*vScar.z;
+        float split=1.-smoothstep(.018,.083,abs(chip-.47));
+        vec3 tundra=mix(vec3(.014,.011,.009),vec3(.129,.073,.04),debris);
+        tundra*=.76+.68*grit;
+        vec3 ice=mix(vec3(.153,.249,.29),vec3(.73,.79,.81),chip);
+        diffuseColor.rgb=mix(diffuseColor.rgb,ice,rim*(.87-.43*split));
+        diffuseColor.rgb=mix(diffuseColor.rgb,tundra,max(soot,ejecta*.83));
+        iceShine=(1.-soot)*rim*(.51+.4*grit);
+      }
+    `).replace('#include <lights_physical_fragment>',`
+      roughnessFactor=mix(roughnessFactor,.258,iceShine);
+      #include <lights_physical_fragment>
     `);
   };
   return mat;
@@ -191,29 +284,31 @@ function earthwork(terrain,pits){
   const mat=cutSnow(terrain.material);
   const mesh=new THREE.Mesh(new THREE.BufferGeometry(),mat);
   mesh.name='Watch foxholes';mesh.receiveShadow=true;terrain.add(mesh);
-  return {terrain,cells,mesh,pits,scale,mid,cols,
-    height(x,z){
+  return {terrain,cells,mesh,pits,scale,mid,cols,craters:[],capacity:0,
+    height(x,z){return this.surface(x,z)??0;},
+    surface(x,z){
       const gx=(x+mid)*scale,gz=(z+mid)*scale,i=Math.floor(gx),j=Math.floor(gz);
-      const cell=cells.get(Math.floor(i/SUB)+Math.floor(j/SUB)*cols);
-      if(!cell)return 0;
-      const pos=mesh.geometry.attributes.position,ids=cell.ids,k=i%SUB+j%SUB*ROW;
-      const u=gx-i,v=gz-j,ul=pos.getY(ids[k]),ur=pos.getY(ids[k+1]);
-      const ll=pos.getY(ids[k+ROW]),lr=pos.getY(ids[k+ROW+1]);
+      const cell=this.cells.get(Math.floor(i/SUB)+Math.floor(j/SUB)*cols);
+      if(!cell)return;
+      const pos=mesh.geometry.attributes.position,k=cell.slot*VERTS+i%SUB+j%SUB*ROW;
+      const u=gx-i,v=gz-j,ul=pos.getY(k),ur=pos.getY(k+1);
+      const ll=pos.getY(k+ROW),lr=pos.getY(k+ROW+1);
       const y=SINK+(u+v<1?ul*(1-u-v)+ur*u+ll*v:lr*(u+v-1)+ll*(1-u)+ur*(1-v));
       return Math.abs(y)<1e-6?0:y;
     },
     intersect(o,dir,max){
-      if(max<=0||o.y>.3&&dir.y>=0||o.y>.3&&o.y+dir.y*max>.3)return null;
+      const end=o.y+dir.y*max;
+      if(max<=0||Math.min(o.y,end)>this.high||Math.max(o.y,end)<this.low)return null;
       let hit=null;
       // Include the flat approach immediately before a cut. A shot can
       // cross the original grade between two coarse probes, just as the
       // ground drops below it, then meet the opposite bank much later.
       if(o.y>=0&&dir.y<0){
         const t=-o.y/dir.y,x=o.x+t*dir.x,z=o.z+t*dir.z;
-        if(t<=max&&pits.some(p=>Math.abs(p.x-x)<p.rx+1.6&&Math.abs(p.z-z)<p.rz+1.6)&&!this.height(x,z))
+        if(t<=max&&Math.abs(x)<33&&z> -33&&z<30&&this.patches.some(p=>Math.abs(p.x-x)<p.rx+1.6&&Math.abs(p.z-z)<p.rz+1.6)&&!this.height(x,z))
           hit={t,point:V3(x,0,z),normal:V3(0,1,0),mat:'snow'};
       }
-      for(const p of pits){
+      for(const p of this.patches){
         const h=hitPatch(this,p,o,dir,hit?.t??max);
         if(h)hit=h;
       }
@@ -226,7 +321,7 @@ function earthwork(terrain,pits){
     },
     dispose(){
       updateCells(this,[]);mesh.removeFromParent();mesh.geometry.dispose();mat.dispose();
-      pits.length=0;
+      pits.length=this.craters.length=this.patches.length=0;this.cells.clear();
     }};
 }
 export function excavate(s,terrain,wall,dir){
@@ -249,4 +344,14 @@ export function excavate(s,terrain,wall,dir){
   s.earth??=earthwork(terrain,holes);
   repave(s.earth);
   return pit;
+}
+
+// Shell marks have their own retention budget. They can coexist with a
+// gun pit and never consume or release one of its three construction slots.
+export function stampSnow(s,terrain,craters){
+  if(!s.earth&&!craters.length)return;
+  const earth=s.earth??=earthwork(terrain,s.dug??=[]);
+  if(!craters.length&&!earth.pits.length){earth.dispose();s.earth=null;return;}
+  earth.craters=craters;
+  repave(earth);
 }

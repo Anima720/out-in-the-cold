@@ -1275,6 +1275,11 @@
       "text": "7b8048264e4105d1",
       "lang": "en"
     },
+    "W_FIELD": {
+      "seconds": 2.28,
+      "text": "16d040672b112ef6",
+      "lang": "en"
+    },
     "W_FIGHT": {
       "seconds": 2.904,
       "text": "f044e1d47c5f815b",
@@ -1335,9 +1340,19 @@
       "text": "11fcb09427353b86",
       "lang": "en"
     },
+    "W_LAST": {
+      "seconds": 2.76,
+      "text": "e5d24cd4c0948df7",
+      "lang": "en"
+    },
     "W_LOSS": {
       "seconds": 1.656,
       "text": "df5b9d66af4a0de0",
+      "lang": "en"
+    },
+    "W_NAVAL": {
+      "seconds": 2.376,
+      "text": "cf6a24fb96b0851c",
       "lang": "en"
     },
     "W_NORTH": {
@@ -1385,6 +1400,11 @@
       "text": "4fbd1a1e372d8892",
       "lang": "en"
     },
+    "W_SWEEP": {
+      "seconds": 2.328,
+      "text": "ef3f85e3ba449d8d",
+      "lang": "en"
+    },
     "W_TRANSFER": {
       "seconds": 2.064,
       "text": "740278fa07c56bb9",
@@ -1398,6 +1418,11 @@
     "W_WAVE": {
       "seconds": 1.584,
       "text": "2ecdac2deeb3259d",
+      "lang": "en"
+    },
+    "W_WIN": {
+      "seconds": 3.768,
+      "text": "db6f94c945ea426e",
       "lang": "en"
     }
   }
