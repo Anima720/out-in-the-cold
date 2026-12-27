@@ -1,14 +1,15 @@
-// Spruces built the way games of the era did them: a tapered barked trunk and whorls of boughs, each bough a pair of
+// Boreal spruce, pine and fir. A tapered trunk supports whorls of boughs, each bough a pair of
 // bent alpha-tested cards (one lying along the branch, one standing across it) carrying a drawn spray of needles.
 // Snow settles on the upper side of the cards (shader, world normal + noise), the crowns sway a little in the wind,
 // and the cards keep their coverage in the distance (alpha scaled with the mip level, so far trees do not thin out).
 // One instanced trunk mesh and one instanced crown mesh per variant and placement.
-import { THREE, G, mulberry32, clamp } from './core.js';
+import { THREE, G, mulberry32 } from './core.js';
+import { boreal } from './boreal.js';
 import { TX } from './mats.js';
 import { indoor } from './indoor.js';
 import { FoliageGroup, placements, PlantBatch } from './foliage.js';
 
-export const TREE = { geo: [], mat: null, bark: null, U: { uTime: { value: 0 }, uSnowT: { value: 0.85 } } };
+export const TREE = { geo: [], mat: null, bark: null, U: { uTime: { value: 0 }, uSnowT: { value: 0.94 } } };
 if (typeof window !== 'undefined') window.__TREE = TREE; // test hook
 
 // ---------- needle spray texture (top view of a spruce branch tip: main twig, side twigs, dense short needles) ----------
@@ -61,99 +62,80 @@ function sprayTexture() {
   return t;
 }
 
-// ---------- geometry ----------
-function spruce(seed, H, R) {
-  const r = mulberry32(seed);
-  // trunk: tapered, slightly crooked; UV wraps twice around and tiles every 1.4 m up
-  const tg = new THREE.CylinderGeometry(0.035, 0.2, H, 8, 5, true), tp = tg.attributes.position, tu = tg.attributes.uv;
-  const lean = [(r() - 0.5) * 0.12, (r() - 0.5) * 0.12];
-  for (let i = 0; i < tp.count; i++) {
-    const y = tp.getY(i) + H / 2, u = y / H;
-    tp.setXYZ(i, tp.getX(i) * (1 + (r() - 0.5) * 0.08) + lean[0] * u * u, y, tp.getZ(i) * (1 + (r() - 0.5) * 0.08) + lean[1] * u * u);
-    tu.setXY(i, tu.getX(i) * 2, y / 1.4);
-  }
-  tg.computeVertexNormals();
-  // crown: whorls every ~0.3 m from 0.9 m up; each bough a horizontal card bent down along its length plus a
-  // narrower upright card crossing it
-  const P = [], N = [], UV = [], C = [], I = [];
-  const card = (o, d, p, L, Wd, pitch, droop, roll, tint, dark) => {
-    const S = 2, base = P.length / 3;
-    const up = new THREE.Vector3(0, 1, 0), side = p.clone().applyAxisAngle(d, roll), nrm = new THREE.Vector3();
-    for (let i = 0; i <= S; i++) {
-      const t = i / S, l = t * L;
-      const c = o.clone().addScaledVector(d, l * Math.cos(pitch)).addScaledVector(up, l * Math.sin(pitch) - droop * l * l / L);
-      const dt = d.clone().multiplyScalar(Math.cos(pitch)).addScaledVector(up, Math.sin(pitch) - 2 * droop * l / L).normalize();
-      nrm.crossVectors(side, dt).normalize(); if (nrm.y < 0) nrm.negate();
-      nrm.lerp(d, 0.35).normalize();                                                     // fuller, rounder light on the crown
-      const w = Wd * (0.55 + 0.45 * Math.sin(Math.min(1, t * 1.4) * Math.PI * 0.5));
-      for (const s of [-1, 1]) {
-        const q = c.clone().addScaledVector(side, s * w / 2);
-        P.push(q.x, q.y, q.z); N.push(nrm.x, nrm.y, nrm.z); UV.push(t, s < 0 ? 0 : 1);
-        const k = tint * (dark + (1 - dark) * (0.45 + 0.55 * t));                      // darker inside the crown
-        C.push(k, k, k);
-      }
-    }
-    for (let i = 0; i < S; i++) { const a = base + i * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  };
-  const top = H - 0.15;
-  for (let y = 0.9 + r() * 0.2; y < top - 0.25; y += 0.23 + r() * 0.07) {
-    const u = (y - 0.9) / (top - 0.9), Lb = (R * Math.pow(1 - u, 0.92) + 0.22) * (0.9 + r() * 0.2);
-    const n = u > 0.85 ? 4 : 6 + (r() < 0.4 ? 1 : 0), a0 = r() * 6.28;
-    const dark = 0.55 + u * 0.3;
-    for (let k = 0; k < n; k++) {
-      const a = a0 + (k + (r() - 0.5) * 0.5) / n * Math.PI * 2, d = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), p = new THREE.Vector3(-d.z, 0, d.x);
-      const tr = 0.04 + 0.16 * (1 - u), o = new THREE.Vector3(lean[0] * u * u + d.x * tr * 0.3, y, lean[1] * u * u + d.z * tr * 0.3);
-      const L = Lb * (0.85 + r() * 0.3), pitch = -0.05 + u * 0.45 - (1 - u) * 0.18 + (r() - 0.5) * 0.1, droop = 0.16 + (1 - u) * 0.12, tint = 0.82 + r() * 0.3;
-      card(o, d, p, L, L * 0.62 + 0.15, pitch, droop, (r() - 0.5) * 0.3, tint, dark);
-      card(o, d, p, L * 0.8, L * 0.38 + 0.1, pitch + 0.05, droop * 0.8, Math.PI / 2 + (r() - 0.5) * 0.3, tint * 0.95, dark);
-    }
-  }
-  // leader: crossed upright cards at the top
-  for (let k = 0; k < 3; k++) {
-    const a = k / 3 * Math.PI, d = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-    card(new THREE.Vector3(lean[0], top - 0.75, lean[1]), d, p, 0.95, 0.42, Math.PI / 2 - 1e-3, 0, 0, 1, 0.9);
-  }
-  const cg = new THREE.BufferGeometry();
-  cg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); cg.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  cg.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); cg.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
-  cg.setIndex(I); cg.computeBoundingSphere(); tg.computeBoundingSphere();
-  return { trunk: tg, crown: cg };
+// The same incident colours drive both the live crown and the baked cutout.
+// In the atlas bake, an uninstanced tree sees neutral carrier lighting.
+Object.assign(TREE.U,{
+  treeSun:{value:new THREE.Vector3(.568,.326,-.756)},
+  treeKey:{value:new THREE.Color(1.13,.966,.817)},
+  treeSky:{value:new THREE.Color(.375,.471,.58)}
+});
+export function lightCanopy(w){
+  const u=TREE.U;
+  u.treeSun.value.copy(w.sunDir);
+  u.treeKey.value.copy(w.sun.color).multiplyScalar(w.sun.intensity*.399);
+  u.treeSky.value.copy(w.hemi.color).multiplyScalar(.682*w.hemi.intensity+.077);
 }
-
-// Bark is shaded as a solid. Thin needles scatter sky light and transmit a
-// warm rim on their backs. Evaluate the directional term once per card vertex.
+const canopyCommon=`
+  uniform vec3 treeSun,treeSky,treeKey;
+  varying vec3 vForest;
+  float treeSeed(vec2 xz){
+    vec3 p=fract(xz.xyx*vec3(.137,.213,.174));
+    return fract(dot(p,p.yzx+17.31));
+  }
+`;
 function crownMat() {
   const m = new THREE.MeshBasicMaterial({ map:sprayTexture(), vertexColors:true, alphaTest:.42, side:THREE.DoubleSide });
   m.map.anisotropy=2;
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms,TREE.U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>',`#include <common>
-      uniform float uTime; varying vec3 vPine;`)
+      ${canopyCommon}
+      uniform float uTime;
+      varying vec3 vFrost;`)
     .replace('#include <begin_vertex>',`#include <begin_vertex>
       vec3 np=normal;
+      float seed=.5;
+      float edge=0.;
       #ifdef USE_INSTANCING
         np=normalize(mat3(instanceMatrix)*normal);
-        vec3 ip=instanceMatrix[3].xyz; float ph=ip.x*.37+ip.z*.23;
-        float hh=max(0.,position.y-1.);
-        float sw=(sin(uTime*1.3+ph)*.6+sin(uTime*2.9+ph*1.7)*.25)*.0035*hh*hh;
+        vec3 ip=instanceMatrix[3].xyz;
+        seed=treeSeed(ip.xz);
+        // A coherent, low frequency gust with extra flutter at the tips.
+        float ph=ip.x*.137+ip.z*.088;
+        float hh=max(0.,position.y-.78);
+        float sw=(sin(uTime*1.122+ph)*.57+sin(uTime*2.48+ph*1.7)*.204)*.00232*hh*hh;
         transformed.xz+=vec2(1.,.6)*sw;
+        transformed.y+=sin(uTime*3.4+position.y*3.719+ph)*uv.x*uv.x*.021;
+        vec3 ray=normalize((modelMatrix*vec4(ip,1.)).xyz-cameraPosition);
+        edge=pow(max(0.,dot(ray,treeSun)),5.);
       #endif
-      float wrap=dot(np,vec3(.568,.326,-.756))*.5+.5;
-      vPine=vec3(wrap,abs(np.y),clamp(position.y*.12,0.,1.));`);
+      float wrap=max(0.,.32+.68*dot(np,treeSun));
+      float exposure=mix(.838,1.177,seed);
+      float age=clamp(position.y*.123,0.,1.);
+      vec3 soft=treeSky*(.739+max(0.,np.y)*.26);
+      vForest=(soft+treeKey*(wrap*.87+edge*.34))*(.73+.29*age)*exposure;
+      vFrost=vec3(np.y,seed,age);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>',`#include <common>
-      uniform float uSnowT; varying vec3 vPine;`)
+      uniform float uSnowT;
+      varying vec3 vForest,vFrost;`)
+    .replace('#include <color_fragment>','')
     .replace('#include <alphatest_fragment>',`
       vec2 ap=fwidth(vMapUv)*vec2(512.,256.);
       float mip=clamp(log2(max(max(ap.x,ap.y),1.)),0.,6.);
-      diffuseColor.a*=1.+mip*.24;
+      float body=diffuseColor.a;
+      diffuseColor.a*=1.+mip*.247;
       #include <alphatest_fragment>
-      vec3 lit=mix(vec3(.29,.37,.43),vec3(1.19,1.12,1.02),vPine.x*vPine.x);
-      float frost=smoothstep(.38,.85,vPine.y+.22*(diffuseColor.g-.08))
-        *smoothstep(.031,.16,diffuseColor.g+.018*vPine.z);
-      vec3 white=vec3(.55,.62,.71)*(.65+.35*vColor.r);
-      diffuseColor.rgb=mix(diffuseColor.rgb,white,uSnowT*frost)*lit*(.74+.3*vPine.z);`);
+      // Exposure to snowfall differs from exposure to the sun. Snow
+      // bridges the inner needles but leaves fine dark ends and gaps.
+      float ends=abs(vMapUv.y-.5)*2.;
+      float retention=vFrost.x*.364+vColor.g*.604+vFrost.y*.173+vFrost.z*.061;
+      float load=retention+body*.209-ends*.18+.55*(diffuseColor.g-.091);
+      float frost=smoothstep(.627,1.195,load)*smoothstep(.15,.58,vMapUv.x+.278);
+      vec3 green=diffuseColor.rgb*mix(vec3(1.124,.59,.55),vec3(1.13,.739,.806),vColor.b);
+      vec3 white=mix(vec3(.387,.445,.546),vec3(.703,.786,.878),vColor.r);
+      diffuseColor.rgb=mix(green,white,uSnowT*frost)*vForest*vColor.r;`);
   };
-  m.customProgramCacheKey=()=> 'spruceLit2';
+  m.customProgramCacheKey=()=> 'spruceLoad3';
   return m;
 }
 
@@ -163,7 +145,7 @@ function crownMat() {
 function distantTree(model,H,R) {
   const r=G.renderer;
   if (!r?.render) return model;
-  const sx=R*1.37+.4, h=H+.6;
+  const sx=R*1.52+.64, h=H+.66;
   const cam = new THREE.OrthographicCamera(-sx,sx,h,0,.1,25);
   cam.position.set(0,-.05,12);
   const rt=new THREE.WebGLRenderTarget(256,512,{generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter});
@@ -187,18 +169,28 @@ function distantTree(model,H,R) {
   const mat=new THREE.MeshBasicMaterial({map:rt.texture,alphaTest:.28,side:THREE.DoubleSide});
   // Unpremultiply before the cutout test, avoiding black fringes at the mip levels.
   mat.onBeforeCompile=sh=>{
-    sh.fragmentShader=sh.fragmentShader.replace('#include <alphatest_fragment>',`
+    Object.assign(sh.uniforms,TREE.U);
+    sh.vertexShader=`${canopyCommon}
+    `+sh.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      float seed=.5;
+      #ifdef USE_INSTANCING
+        seed=treeSeed(instanceMatrix[3].xz);
+      #endif
+      // Remove the neutral atlas response, preserving baked self-occlusion.
+      vForest=(treeSky+treeKey*.472)/vec3(.915,.946,.977)*mix(.838,1.177,seed);`);
+    sh.fragmentShader='varying vec3 vForest;\n'+sh.fragmentShader.replace('#include <alphatest_fragment>',`
       #include <alphatest_fragment>
-      diffuseColor.rgb/=max(.25,diffuseColor.a);`);
+      diffuseColor.rgb*=vForest/max(.25,diffuseColor.a);`);
   };
-  mat.customProgramCacheKey=()=> 'spruceMist';
+  mat.customProgramCacheKey=()=> 'spruceMist3';
   return {crown:g,mat,rt};
 }
 
 export function initTrees() {
   if (TREE.mat) return TREE;
-  const species = [[11,8.5,2.1],[23,11,1.75],[37,6.4,1.8]];
-  TREE.geo = species.map(v=>spruce(...v));
+  const species = [[11,8.5,2.07,0],[23,11,2.23,1],[37,6.4,1.85,2]];
+  TREE.geo = species.map(v=>boreal(...v));
   TREE.mat = crownMat();
   const b = TX.bark || TX.wood;
   TREE.bark = new THREE.MeshStandardMaterial({ map: b.map, normalMap: b.normalMap, roughnessMap: b.orm, color: 0x9a8f86, roughness: 1, metalness: 0, envMapIntensity: 0.5 });
@@ -250,7 +242,7 @@ export function treeMeshes(lists,{shadow=false,scrub}={}) {
   const brush=scrub&&new PlantBatch(forest,[[scrub.geo,scrub.mat]],bushes.length);
   forest.userData.refresh=cell.refresh;
   forest.gather=()=>{
-    TREE.U.uTime.value=performance.now()/1000;
+    TREE.U.uTime.value=G.t;
     add(cell.trees);
     if(brush)brush.addAll(bushes);
   };
@@ -272,7 +264,7 @@ export function trackForest(chunks,geo,mat) {
   const brush=new PlantBatch(forest,[[geo.scrub,mat.scrub]],1024);
   const rock=new PlantBatch(forest,[[geo.rock,mat.rock]],256);
   forest.gather=()=>{
-    TREE.U.uTime.value=performance.now()/1000;
+    TREE.U.uTime.value=G.t;
     for(const chunk of chunks.values()){
       if(!chunk.visible)continue;
       const cell=chunk.userData.forest;

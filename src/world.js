@@ -12,6 +12,7 @@ import { cloudLattice, fieldGradient, polarSky } from './atmosphere.js';
 import { configureLights } from './sunlight.js';
 import { drawWires } from './wire-batch.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { shadeTrackSnow,saplings } from './track-snow.js';
 import { initTrees, trackCell, trackForest } from './trees.js';
 
 export const W = { chunks: new Map(), L: 80, fogTarget: 0.0115, fogDensity: 0.0115 };
@@ -364,14 +365,14 @@ function makeDrift() {
 // ploughed shoulders so the rendered snow matches the contact height of skis.
 const shoulderX = [2.8, 4, 4.55, 5.05, 5.5, 5.9, 6.3, 6.62, 6.91, 7.2,
   7.49, 7.78, 8.1, 8.5, 8.9, 9.35, 9.85, 10.4, 11, 16];
-const groundX = [...shoulderX, ...Array.from({ length: 20 }, (_, i) => (i + 1) * 20)];
+const groundX = [...shoulderX, ...Array.from({ length: 15 }, (_, i) => 20 + i*4), ...Array.from({ length: 16 }, (_, i) => 100 + i*20)];
 const groundColumns = [...groundX.map(x => -x).reverse(), 0, ...groundX];
 function groundGeo(d0, d1) {
   const coarse = Math.max(1, Math.round((d1 - d0) / 10));
   const xyz = [], uv = [], idx = [];
   let prev = 0, n = 0;
   for (const x of groundColumns) {
-    const a = Math.abs(x), m = a >= 4 && a <= 11 ? 4 * coarse : coarse;
+    const a = Math.abs(x), m = a >= 4 && a <= 11 ? 4 * coarse : a <= 80 ? 2 * coarse : coarse;
     const cur = xyz.length / 3;
     for (let i = 0; i <= m; i++) {
       const d = d0 + (d1 - d0) * i / m;
@@ -476,8 +477,10 @@ function buildChunk(k,defer=false) {
   const pieces = [];
   if (d1 <= gA || d0 >= gB) pieces.push([d0, d1]);
   else { if (d0 < gA) pieces.push([d0, gA]); if (d1 > gB) pieces.push([gB, d1]); }
+  const fields=[];
   for (const [a, b] of pieces) {
     const m = new THREE.Mesh(groundGeo(a, b), W.mat.snow);
+    fields.push(m);
     m.receiveShadow = true; grp.add(m);
     // track bed
     const shape = new THREE.Shape([new THREE.Vector2(-2.7, 0), new THREE.Vector2(-1.8, 0.3), new THREE.Vector2(1.8, 0.3), new THREE.Vector2(2.7, 0)]);
@@ -533,12 +536,17 @@ function buildChunk(k,defer=false) {
     scrub.push(mat4(x, hill(x, d) - 0.05, -d, 0, r() * 6.28, 0, s, s * (0.7 + r() * 0.6), s));
   }
   trees.push(trees[0].filter((_, i) => i % 3 === 2)); trees[0] = trees[0].filter((_, i) => i % 3 !== 2); // a third, shorter variant
+  saplings(trees,k,d0,d1,hill,(x,d)=>inG(d,4)||clear(x,d));
   grp.userData.forest=trackCell(trees,scrub,rocks,W.geo);
   // telegraph poles + wires
   const pb = new Builder();
   const wires = [];
   const poleD = [];
   for (let d = Math.ceil(d0 / 45) * 45; d < d1; d += 45) if (!inG(d, 2)) poleD.push(d);
+  if(fields.length){
+    const local=grp.userData.shelter=shadeTrackSnow(W.mat.snow,d0,d1,trees,rocks,poleD,halt,hut);
+    for(const m of fields){m.material=local.material;m.userData.snowSurface=true;}
+  }
   for (const d of poleD) {
     const x = -9, lean = Math.sin(d * 0.7) * 0.04;
     pb.cyl(x, 4.2, -d, 0.12, 0.16, 8.4, 'p', 0x5d4c3b, 0, 0, lean, 7);
@@ -575,6 +583,8 @@ function buildChunk(k,defer=false) {
 }
 
 function disposeGroup(g) {
+  const shelter=g.userData.shelter;
+  if(shelter){shelter.tex.dispose();shelter.material.dispose();}
   // Chunk instances own their matrix buffers but share the underlying spruce, sleeper and rock meshes.
   const shared = new Set(Object.values(W.geo));
   pendingBuildings.delete(g);

@@ -12,6 +12,7 @@ import { thermalActive, renderThermal } from './sortie-sensor.js';
 import { IN } from './indoor.js';
 import { G } from './core.js';
 import { prefs } from './preferences.js';
+import { lightCanopy } from './trees.js';
 import { airShader, RidgeView } from './atmosphere.js';
 import { placeRange } from './alpine.js';
 import { prepareFoliage } from './foliage.js';
@@ -74,6 +75,7 @@ class ScenePass extends Pass {
     // Simulation moves the player after updateWorld. Use the camera being
     // drawn for both the light grid and the camera-relative weather.
     placeSun(W,camera);
+    lightCanopy(W);
     prepareFoliage(camera,W.sun);
     updateActorDetail(camera);
     prepareSunCull(W,camera);
