@@ -3,6 +3,11 @@
 // takes the shell origin directly from the moving muzzle in every shot.
 import { THREE as T, mulberry32, smooth } from './core.js';
 import { Skin, mount, TAU, LR, X, Y, Z, ink, seal, nickel } from './airframe-kit.js';
+import { Builder,mat4 } from './geom.js';
+import { fieldPattern,sackMarkings,clothFinish } from './relay-bags.js';
+import { crew } from './gun-crew.js';
+import { packedSnow } from './emplacement-snow.js';
+import { fleetFinish } from './fleet-finish.js';
 import { W } from './world.js';
 import { TREE } from './trees.js';
 import { TX } from './mats.js';
@@ -168,9 +173,13 @@ function finishes(kit){
     crate:make('crate','planks',{}),
     smock:make('camoRU','winter smock',{}),
   };
+  fleetFinish(mats.coat);fleetFinish(mats.metal);
+  if(mats.sand.roughnessMap)clothFinish(mats.sand,kit.own(sackMarkings()),true);
+  mats.sacking=mats.sand;
   return (skin,group)=>{
     const first=group.children.length;
-    skin.build(group,mats,false);
+    if(skin instanceof Builder)skin.build(mats,group,{cast:false});
+    else skin.build(group,mats,false);
     for(let j=first;j<group.children.length;j++)kit.own(group.children[j].geometry);
   };
 }
@@ -248,6 +257,7 @@ function snowfield(kit,scene){
     vertexColors:true,roughness:.86,envMapIntensity:.48,
     map:TX.snow?.map||kit.spray,normalMap:TX.snow?.normalMap||null,normalScale:new T.Vector2(.82,.82)
   }));
+  packedSnow(kit,mat,sites);
   const floor=new T.Mesh(g,mat);floor.name='Boreal snowfield';scene.add(floor);
 }
 
@@ -307,6 +317,7 @@ function groundShadow(kit,model){
   stroke(-3.61,-2.42,1.92,-2.42,.19,.29,164);
   stroke(-3.36,2.41,-2.15,2.41,.27,.32,163);
   stroke(-1.36,1.69,-1.87,1.68,.16,.32,127);
+  stroke(-4.39,-.618,-3.986,-.231,.127,.327,172);
   const map=kit.own(new T.DataTexture(data,n,n));
   map.minFilter=map.magFilter=T.LinearFilter;map.needsUpdate=true;
   const m=kit.own(new T.MeshBasicMaterial({map,color:0x102236,depthWrite:false,transparent:true}));
@@ -314,25 +325,27 @@ function groundShadow(kit,model){
   plane.position.set(0,.006,2);plane.renderOrder=-2;model.add(plane);
 }
 
-function emplacement(){
-  const b=new Skin(),rnd=mulberry32(277);
-  const wall=(x,z,ax,az,n,layers)=>{
-    for(let i=0;i<n;i++)for(let j=0;j<layers;j++){
-      const u=.775*i+(j%2 ? .27 : 0),y=.104+.17*j;
-      const p=[x+u*ax+.07*rnd(),y,z+u*az+.06*rnd()];
-      const dir=[ax,0,az];
-      b.lathe(p,dir,[[-.422,0],[-.406,.042,.026],[-.365,.162,.086],[-.238,.194,.11],
-        [.144,.202,.124],[.351,.166,.089],[.413,.04,.032],[.414,0]],rnd()>.51?0xc5c6b7:0xa4aaa1,'sand',9,0,TAU,true);
-      if(j===layers-1&&rnd()>.18)
-        b.ball([p[0],y+.085,p[2]],[.176+.21*ax,.043+rnd()*.027,.168+.21*az],ice,'snow',8,4);
+function emplacement(model,finish){
+  const b=new Skin(),rnd=mulberry32(277),cloth=new Builder(),sew=fieldPattern(cloth);
+  const wall=(x,z,ax,az,n)=>{
+    for(let j=0;j<3;j++){
+      let edge=-.38;
+      for(let i=0;i<n+(j%2);i++){
+        const w=j%2&&(i===0||i===n)?.3875:.775;
+        const u=edge+.5*w;edge+=w;
+        sew(mat4(x+u*ax+.054*(rnd()-.5),.048+.172*j,z+u*az+.056*(rnd()-.5),
+          .074*(rnd()-.5),-Math.atan2(az,ax)+.157*(rnd()-.5),.054*(rnd()-.5),
+          .579*w,.122,.226),j===2);
+      }
     }
   };
-  wall(2.64,-1.79,0,1,5,3);wall(-3.39,-2.46,1,0,8,3);
+  wall(2.64,-1.79,0,1,5);wall(-3.39,-2.46,1,0,8);
+  finish(cloth,model);
   // Broken powder along the foot of each parapet, and disturbed snow at the tires.
   for(let i=0;i<29;i++){
     const side=i%2===0;
     b.ball([side?2.84+.3*rnd():rnd()*5.9-3.59,0,side?rnd()*3.36-1.56:-2.5-rnd()*.35],
-      [.23+rnd()*.47,.12+rnd()*.2,.25+rnd()*.35],ice,'snow',7,3);
+      [.217+rnd()*.32,.053+rnd()*.094,.226+rnd()*.293],ice,'snow',7,3);
   }
   for(let i=0;i<14;i++){
     const z=(i%2?1:-1)*(.93+.38*rnd());
@@ -345,52 +358,18 @@ function emplacement(){
     for(const s of LR)b.box([x+s*.383,y,z],[.06,.31,.443],seal,'metal');
     b.box([x,y+.04,z+.21],[.24,.068,.009],0xb4b595);
   }
+  // Open transport sleeve and two empty cases near the loading point.
+  for(const [x,z,angle] of [[-3.42,.21,.77],[-3.03,.25,-.32],[-2.96,.52,-.47]]){
+    const u=[cos(angle),0,sin(angle)];
+    b.lathe([x,.086,z],u,[[-.276,0],[-.276,.091],[-.259,.091],[-.257,.078],
+      [.211,.075],[.253,.073],[.253,.069],[.073,.069],[.073,0]],
+      [recess,0xb08b45,0x725431,x< -3.4?recess:0xad8743,0x87633b,0xd2b267,0x4b3c31,ink],
+      'metal',12);
+  }
   b.tube([-3.68,0,-2.44],[-3.68,1.32,-2.44],.042,seal);
   b.tube([-3.68,1.21,-2.44],[-3.68,1.38,-2.44],.066,yellow,'lit');
   b.tube([-3.68,1.38,-2.44],[-3.68,1.457,-2.44],.135,steel,'metal',9,.035);
   return b;
-}
-
-// Kneeling number two. His boots and planted knee stay anchored while his
-// shoulders hunch and his gloves seal the ear defenders at each report.
-function crew(model,finish){
-  const base=mount(model,'gunner',[-1.68,0,1.54]);
-  base.rotation.y=.44;
-  const legs=new Skin(),jacket=new Skin(),cloth=0xe6ecef;
-  for(const s of LR){
-    const knee=s<0?[.232,.154,-.17]:[.382,.467,.17];
-    const boot=s<0?[-.165,.126,-.17]:[.365,.115,.17];
-    legs.tube([0,.552,s*.118],knee,.138,cloth,'smock',10,.108);
-    legs.tube(knee,boot,.102,0xb5c4ce,'smock',9,.087);
-    legs.ball(knee,[.125,.121,.109],seal);
-    legs.pad([boot[0]+.037,.096,boot[2]],[.3,.166,.164],.043,ink,'rubber');
-    legs.box([boot[0]+.042,.027,boot[2]],[.315,.041,.176],rubber,'rubber');
-  }
-  finish(legs,base);
-  const upper=mount(base,'brace',[0,.566,0]);
-  jacket.lathe([0,0,0],Y,[[-.089,.19,.217],[.056,.174,.209],[.345,.178,.234],
-    [.422,.181,.246],[.49,.138,.178],[.51,.109,.112]],[cloth,paint,paint,cloth,seal],'smock',12);
-  jacket.pad([-.16,.261,0],[.116,.337,.35],.055,paint);
-  jacket.ball([.038,.602,0],[.129,.16,.129],seal);
-  jacket.ball([.045,.661,0],[.165,.14,.16],cloth,'smock',14,8);
-  jacket.ball([.161,.6,0],[.068,.057,.129],0x17242d,'metal');
-  jacket.box([.163,.666,0],[.093,.032,.256],recess);
-  jacket.box([.197,.698,0],[.034,.091,.058],ink);
-  jacket.tube([-.197,.297,-.114],[-.266,.705,-.114],.006,ink);
-  for(const s of LR){
-    jacket.pad([.118,.179,s*.189],[.143,.164,.106],.022,recess);
-    jacket.box([.118,.228,s*.246],[.151,.047,.021],paint);
-    const elbow=[.183,.214,s*.315],hand=[.034,.584,s*.174];
-    jacket.ball([.02,.392,s*.228],.099,cloth,'smock');
-    jacket.tube([.02,.394,s*.228],elbow,.101,cloth,'smock',10,.082);
-    jacket.tube([.063,.346,s*.251],[.094,.312,s*.268],.099,0xc97a2b,'coat',10,.096);
-    jacket.ball(elbow,.084,recess);
-    jacket.tube(elbow,hand,.084,cloth,'smock',10,.054);
-    jacket.tube([.035,.597,s*.119],[.035,.597,s*.172],.088,recess);
-    jacket.ball(hand,[.071,.088,.048],ink,'rubber');
-    jacket.tube([.087,.536,s*.18],[.091,.601,s*.18],.023,seal,'rubber');
-  }
-  finish(jacket,upper);
 }
 
 function frame(camera,t,shock){
@@ -424,8 +403,8 @@ export function howitzers(kit,scene,camera){
   const finish=finishes(kit),sky=skyLight(kit,scene);
   snowfield(kit,scene);treeline(kit,scene);
   const model=new T.Group();
-  finish(carriage(),model);finish(emplacement(),model);
-  crew(model,finish);groundShadow(kit,model);
+  finish(carriage(),model);finish(emplacement(model,finish),model);
+  crew(model,finish);crew(model,finish,true);groundShadow(kit,model);
   kit.halo(model,[-3.68,1.292,-2.44],0xff9d44,.92,.52);
   const saddle=mount(model,'elevation',[0,1.373,0]);
   finish(cradle(),saddle);
@@ -438,6 +417,8 @@ export function howitzers(kit,scene,camera){
     const operator=gun.getObjectByName('gunner');
     operator.rotation.y=.44-.14*i;
     operator.position.x-=.09*i;
+    const loader=gun.getObjectByName('loader');
+    loader.position.z+=.096*i;loader.rotation.y+=.284*i;
     // Painted recognition bands go with their barrel through recoil.
     const bands=new Skin();
     for(let j=0;j<=i;j++){
@@ -446,12 +427,12 @@ export function howitzers(kit,scene,camera){
     }
     finish(bands,gun.getObjectByName('recoil'));
     return {saddle:gun.getObjectByName('elevation'),slide:gun.getObjectByName('recoil'),
-      brace:gun.getObjectByName('brace')};
+      brace:gun.getObjectByName('brace'),carry:gun.getObjectByName('carry')};
   });
   const origins=sites.map(()=>({pos:new T.Vector3(),dir:new T.Vector3()}));
   function pose(t){
     let shock=0;
-    guns.forEach(({saddle,slide,brace},i)=>{
+    guns.forEach(({saddle,slide,brace,carry},i)=>{
       const offset=t-(.75+i*.52);
       const age=max(0,offset%1.56);
       const recoil=smooth(age/.061)*(1-smooth((age-.064)/.53));
@@ -459,6 +440,10 @@ export function howitzers(kit,scene,camera){
       shock=max(shock,smooth(age/.023)*exp(-9*age));
       const lead=offset>1.12?offset-1.56:offset;
       brace.rotation.z=-.24-.34*smooth((lead+.31)/.29)*(1-smooth((lead-.09)/.54))-.025*sin(4*t+i);
+      const tuck=smooth((lead+.198)/.196)*(1-smooth((lead-.082)/.616));
+      carry.rotation.z=-.092-.263*tuck+.027*sin(3.1*t+2*i);
+      carry.rotation.y=-.14*cos(3*t+i)+.089*tuck;
+      carry.position.y=.87-.047*tuck;
       saddle.rotation.z=sites[i][2]+.013*vibration;
       saddle.position.y=1.373-.024*recoil;
       slide.position.x=-.66*recoil;

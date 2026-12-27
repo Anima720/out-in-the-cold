@@ -3,6 +3,7 @@
 // vertices belong to the same destructible rows as the twine and bindings.
 import { THREE as T,mulberry32 } from './core.js';
 import { mat4,canvasTex } from './geom.js';
+import { crust } from './winter-crust.js';
 import { section } from './station-sections.js';
 
 const tan=[0xe1d9ba,0xe8d8ad,0xcccbac,0xd6c7a2,0xbabc99];
@@ -133,6 +134,49 @@ export function sandbagRing(b,y){
       .053*(rng()-.5),-a+.072*(rng()-.5),.053*(rng()-.5),.258,.177,.201);
     bag(b,form,rng,m,true,true);
   }
+}
+
+// The field breastwork uses the same compressed pattern as the relay.
+// Retain a single form and one RNG for a complete course of bags.
+export function fieldPattern(b){
+  const rng=mulberry32(12793),form=pattern();
+  return (matrix,top)=>bag(b,form,rng,matrix,top,false);
+}
+
+export function clothFinish(mat,stamps,field=false){
+  mat.onBeforeCompile=sh=>{
+    sh.uniforms.wovenIce={value:crust()};
+    sh.uniforms.bagPrint={value:stamps};
+    sh.vertexShader='varying vec4 vBag;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nvBag=vec4(position,normal.y);');
+    sh.fragmentShader='varying vec4 vBag;uniform sampler2D wovenIce,bagPrint;\n'+sh.fragmentShader
+      .replace('#include <lights_physical_fragment>',`
+        vec4 fleck=texture2D(wovenIce,(vBag.xz+vBag.y*.22)*.68);
+        vec4 large=texture2D(wovenIce,vBag.xz*.184+vBag.y*.07);
+        float ridges=texture2D(roughnessMap,vRoughnessMapUv*1.46).g;
+        float nest=step(4.,vBag.y),hBag=vBag.y-nest*4.3;
+        float pile=hBag+.098*(large.b-.5)+.061*(fleck.b-.5);
+        float snowLine=mix(${field?'.469':'.851'},.186,nest);
+        float exposed=smoothstep(snowLine-.051,snowLine+.085,pile)*smoothstep(.27,.861,vBag.w);
+        float frost=.281*sin(vBag.x*15.67+vBag.z*7.11)+.156*sin(vBag.z*36.89-vBag.x*9.);
+        float ice=smoothstep(.23,.856,exposed*(.723+frost+.32*fleck.b)+.128*ridges);
+        float grime=smoothstep(.01,.503,hBag)+.137*sin(3.17*vBag.x);
+        float n=floor(vMapUv.x);
+        float ink=texture2D(bagPrint,vec2((vMapUv.x-1.)*.5,vMapUv.y)).r*min(n,1.);
+        vec3 stencil=mix(vec3(.199,.239,.167),vec3(.364,.164,.104),step(2.,n));
+        diffuseColor.rgb*=mix(vec3(.532,.479,.396),vec3(1.23,1.271,1.213),grime);
+        diffuseColor.rgb*=mix(vec3(1.),stencil,clamp(ink*(.72+.352*fleck.b),0.,1.));
+        float fray=(large.b-.48)*.433+(fleck.b-.51)*.412;
+        diffuseColor.rgb*=1.+fray;
+        vec3 frostColor=vec3(.57,.616,.687)*(.724+.31*ridges+fray*.85);
+        diffuseColor.rgb=mix(diffuseColor.rgb,frostColor,ice);
+        normal=normalize(mix(normal,nonPerturbedNormal,ice*.78)
+           +mat3(viewMatrix)*vec3(fleck.r-.5,0.,fleck.g-.5)*ice*.29);
+        roughnessFactor=mix(roughnessFactor,.76,ice);
+        #include <lights_physical_fragment>
+      `);
+  };
+  mat.customProgramCacheKey=()=> field?'field-woven-2':'relay-woven-2';
 }
 
 export function sackMarkings(){
