@@ -16,7 +16,7 @@ import { updateNades, NADES } from './grenade.js';
 import { buildDShK, updateTrain, T } from './train.js';
 import { initHumans, updateHumans } from './humans.js';
 import { initFX, updateFX } from './fx.js';
-import { prepareAudio, initAudio, resumeAudio, suspendAudio, stopAllLoops, updateListener, loop, A, play, watchMusic, parkScore, enterScore, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
+import { prepareAudio, initAudio, resumeAudio, suspendAudio, stopAllLoops, updateListener, loop, A, play, musicMode, watchMusic, parkScore, enterScore, loadVO, loadAllVO, loadMusic, loadSFX } from './audio.js';
 import { leaveTitleTheme } from './title-theme.js';
 import { updateSignal } from './signals.js';
 import { initWeapon, renderViewmodel, WP, WDEF } from './weapon.js';
@@ -34,6 +34,7 @@ import { leaveColdRoad } from './cold-road.js';
 import { SURVIVAL, startSurvival, leaveSurvival } from './survival.js';
 import './sortie.js';
 import { deckRadio } from './watch-radio.js';
+import { mineOpening } from './opening.js';
 import { startWingIntro } from './wing-intro.js';
 import { NORTH, startNorth, leaveNorth } from './north.js';
 import { updateCrowd } from './crowd.js';
@@ -156,7 +157,40 @@ function tickSortie(dt,render){
   }
   endFrame();
 }
+function stopOpening(wake=false){
+  const film=G.opening;
+  if(!film)return;
+  G.opening=null;
+  film.stop();
+  clearInput();
+  if(!wake)return;
+  G.stats.t0=G.real;
+  D.cv.waking=true;
+  HUD.fadeEl.style.transition='none';
+  HUD.fadeEl.style.opacity='1';
+  HUD.show(true);
+  musicMode('p1dark');
+}
+function tickOpening(dt,render){
+  const film=G.opening;
+  if(!G.paused&&!document.hidden&&!input.waiting){
+    if(input.pressed.has('Space'))film.skip();
+    else if(input.pressed.has('Enter'))film.cut();
+    if(film.advance(dt)){
+      stopOpening(true);
+      return;
+    }
+  }
+  if(render){
+    // Keep the gameplay buffers resident under the blackout without
+    // polling the player's controls or running the AI, even at dt=0.
+    if(film.black)renderPost(0,0,0);
+    else film.draw();
+  }
+  endFrame();
+}
 function leaveExtras(){
+  stopOpening();
   detachLamp();D.lamp=null;HUD.root.classList.remove('letterbox');
   stopSortie();
   leaveSurvival();
@@ -239,7 +273,12 @@ function begin(k,step,keysOnly=false) {
     invalidateStage();
     if(step==='sortie')launchSortie();else startSurvival();
   }else if(k===NORTH)startNorth(step);
-  else startCheckpoint(k);
+  else if(k===10 && step==='opening'){
+    G.opening=mineOpening(G.renderer);
+    startCheckpoint(k);
+    A.windLoop?.setVol(0);A.trainLoop?.setVol(0);
+    HUD.show(false);HUD.fade(0,0);
+  }else startCheckpoint(k);
   if (A.on) play('ui', { vol: 0.5, rev: 0 });
 }
 
@@ -276,7 +315,8 @@ function ambience(dt) {
   }
 }
 
-function tick(rdt, render) {
+function tick(rdt, render, primeGame=false) {
+  if(G.opening&&!primeGame)return tickOpening(rdt,render);
   if(G.wingFilm)return tickSortie(rdt,render);
   if (G.state === 'play' && !G.paused) {
     if (input.waiting) rdt = 0;
@@ -307,7 +347,7 @@ function tick(rdt, render) {
     if(!finished&&!G.north&&!G.coldRoad?.riding)updatePickups();
     updateSignal(dt,P,WP,WDEF,!G.north && !G.survival && !G.coldRoad && !(G.lvl===5 && D.p5?.ph==='finale'));
     updateFX(dt);
-    ambience(dt);
+    if(!G.opening)ambience(dt);
   } else if (G.state === 'cine') {
     if(document.hidden){endFrame();return;}
     updateCine(rdt);
@@ -351,6 +391,9 @@ function frame(now) {
   try {
     // Allow a single Space press to bypass the deck, even during its
     // first compilation. Never forward that input to the ground player.
+    if (needsStage() && G.opening && !G.paused && !document.hidden && input.pressed.has('Space')){
+      G.opening.skip();clearInput();
+    }
     if (needsStage() && G.wingFilm && !G.paused && !document.hidden &&
         !input.waiting && input.pressed.has('Space')) {
       tickSortie(0,false);
@@ -365,7 +408,8 @@ function frame(now) {
     else frameTime(raw);
     if (window.__freeze) rdt = 0;
     G.real += rdt;
-    tick(rdt, true);
+    // Prime the playable camera once, behind the same gate as the opening.
+    tick(rdt, true, loading===-1);
     if (needsStage()) return;
     if (loading === -1) { submitted(); return; }
     if (loading === -2) { staged(); last = performance.now(); }

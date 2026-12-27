@@ -2,6 +2,13 @@
 
 发布分支为 `v6-sandman`。[更新说明](docs/LONG_WATCH.md)收录两章战役、雷达站演习和空中支援的实机截图、价格与操作。`npm ci` 后执行 `npm run build`，`dist/index.html` 即离线版，开局 200 军费。
 
+## 坍塌序章
+
+- 新战役和手选章节 01 调用 `begin(10,'opening')`。检查点 10 的继续、重试和测试入口仍走 `begin(10)`。前情 4 页，每页 12 秒。文字期间回车直达 15.6 秒实时动画，空格从加载期起可跳过整个序章。
+- `src/opening.js` 统一调度矿场、天轮、井筒和坍塌。`src/preflight.js` 在同一次加载时预绘这组镜头、实际关卡与持枪视角。黑场先释放专用场景并恢复实战后处理，切回第一人称时才启动关卡计时、队友喊话及矿井配乐。
+- 电台混音见 [录音说明](assets/radio/README.md)。[剧情概述](https://en.wikipedia.org/wiki/Call_of_Duty:_Modern_Warfare_3#Plot)与[矿区任务流程](https://howcast.com/videos/497732-modern-warfare-3-walkthrough-down-the-rabbit-hole-2-of-2/)用于核对时间顺序。矿场外景与变电设施连爆为本作新增演出。
+- 构建后运行 `python tools/test_opening.py` 检查完整播放、暂停、跳过、继续和重播。指定 `CHROME` 和 `NATIVE_GPU=high` 可实测高画质。运行 `python tools/benchmark_entry.py prologue opening --quality high --width 1920 --frames 2240`，第二帧自动按回车，从移动镜头开始统计。
+
 ## 风暴前线
 
 - `src/front-album.js` 区分六幅战役背景和小队留影。`assets/art/portraits/index.json` 列出六张彩色任务照和题注，采用背影、侧拍及远景。角色沿用仓库中已有的 Rocketbox 派生模型。

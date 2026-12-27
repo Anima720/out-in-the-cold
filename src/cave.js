@@ -750,14 +750,17 @@ G.startCave = (k, cont) => {
   resetWeapons();
   if (CV.laptopGrp) CV.laptopGrp.visible = k === 10;
   if (!G.stats || (!cont && k === 10)) G.stats = { shots: 0, hits: 0, kills: 0, deaths: G.stats ? G.stats.deaths || 0 : 0, t0: G.real };
-  HUD.fade(1, 0); setTimeout(() => HUD.fade(0, k === 10 ? 4 : 1.5), 50);
+  if (!G.opening) {
+    HUD.fade(1, 0);
+    setTimeout(() => { if (D.cv === C && D.phase === 'cave' && G.state === 'play') HUD.fade(0, k === 10 ? 4 : 1.5); }, 50);
+  }
   if (k === 10) {
     resetPlayer(new THREE.Vector3(-0.5, 0, -2.5), 0);
     P.prone = true; P.getUp = true; P.pitch = 0.5;
     placeMate(t, 0.9, -3.9); placeMate(g, -1.2, -6.8);
     t.h.crouchT = 1; t.p5 = 'kneel'; t.look = new THREE.Vector3(-0.5, 0, -2.5);
     C.ph = 'wake';
-    musicMode('p1dark');
+    if (!G.opening) musicMode('p1dark');
     after(1.0, () => HUD.locCard(['坍塌', '西伯利亚 · 钻石矿 · 地下 430 米', '“睡魔” 军士长 · 三角洲部队 · Metal 0-1', '“弃于寒冬” · 第一部分']));
     say('P1_TRUCK_00', 1.5); say('P1_GRIN_01', 0.6); say('P1_SAND_02', 0.4);
     after(3.0, () => { P.prone = false; P.crouched = true; });
@@ -803,6 +806,11 @@ function updateMine(dt) {
   const C = D.cv; if (!C) return;
   C.t += dt;
   let prompt = null, holdK = null;
+  if (C.waking) {
+    // Keep the return from black locked to game time, including pause and retry.
+    HUD.fadeEl.style.opacity = String(1-smooth((C.t-.25)/3.3));
+    if(C.t>=3.55) C.waking=false;
+  }
   mineLights(C.t);
   if (C.ph === 'adv1' && P.pos.z < -20 && !C.encA) {
     C.encA = true; C.ph = 'fightA';

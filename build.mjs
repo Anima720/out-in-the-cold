@@ -15,7 +15,7 @@ const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const cover = fs.readFileSync('assets/art/threshold.webp').toString('base64');
 const lobby = fs.readFileSync('src/lobby.css', 'utf8').replace('/*COVER*/', () => cover)
   + '\n' + fs.readFileSync('src/reel.css','utf8') + '\n' + fs.readFileSync('src/north.css','utf8')
-  + '\n' + fs.readFileSync('src/survival.css','utf8') + '\n' + fs.readFileSync('src/cold-road.css','utf8')+'\n'+fs.readFileSync('src/front.css','utf8');
+  + '\n' + fs.readFileSync('src/survival.css','utf8') + '\n' + fs.readFileSync('src/cold-road.css','utf8')+'\n'+fs.readFileSync('src/front.css','utf8')+'\n'+fs.readFileSync('src/opening.css','utf8');
 const fieldPhotos=Object.fromEntries(['extraction','pit','ridge','shore','river','iron'].map(id=>
   [id,fs.readFileSync('assets/art/front/'+id+'.webp').toString('base64')]));
 // The album is only shown when the project has actual team photographs.
@@ -37,6 +37,7 @@ const {vo,durations}=process.env.WITH_VO==='0'&&!process.argv.includes('--voices
 const titleTheme=fs.existsSync('assets/music/THRESHOLD.mp3')?fs.readFileSync('assets/music/THRESHOLD.mp3').toString('base64'):'';
 const mus = {};
 if (fs.existsSync('assets/music')) for (const f of fs.readdirSync('assets/music').sort()) if (f.endsWith('.mp3') && f!=='THRESHOLD.mp3') mus[f.replace('.mp3', '')] = fs.readFileSync('assets/music/' + f).toString('base64');
+const bulletin = fs.readFileSync('assets/radio/bulletin.mp3').toString('base64');
 const sfx = {}; // packaged effects and loops, see assets/sfx/README.md
 if (fs.existsSync('assets/sfx')) for (const f of fs.readdirSync('assets/sfx').sort()) if (f.endsWith('.mp3')) sfx[f.replace('.mp3', '')] = fs.readFileSync('assets/sfx/' + f).toString('base64');
 const av = {}; // skinned soldier avatars (Rocketbox, MIT), see tools/make_avatars.py
@@ -50,7 +51,7 @@ if (fs.existsSync('assets/tex')) for (const f of fs.readdirSync('assets/tex').so
   tex[n] = { c: rd('_c.jpg'), n: rd('_n.jpg'), r: rd('_r.jpg') };
 }
 const anim = fs.existsSync('assets/motion/anims.json') ? fs.readFileSync('assets/motion/anims.json', 'utf8') : 'null'; // motion-capture clips (Rocketbox, MIT)
-const html = tpl.replace('/*VO*/', () => 'window.__PORTRAITS='+JSON.stringify(portraits)+';window.__FRONT='+JSON.stringify(fieldPhotos)+';window.__TITLE_THEME='+JSON.stringify(titleTheme)+';window.__STILLS=' + JSON.stringify(stills) + ';window.__VOICE_SECONDS=' + JSON.stringify(durations) + ';window.__VO=' + JSON.stringify(vo) + ';window.__MUSIC=' + JSON.stringify(mus) + ';window.__SFX=' + JSON.stringify(sfx) + ';window.__AV=' + JSON.stringify(av) + ';window.__AVANIM=' + anim + ';window.__TEX=' + JSON.stringify(tex) + ';').replace('/*SCRIPT*/', () => js);
+const html = tpl.replace('/*VO*/', () => 'window.__BULLETIN='+JSON.stringify(bulletin)+';window.__PORTRAITS='+JSON.stringify(portraits)+';window.__FRONT='+JSON.stringify(fieldPhotos)+';window.__TITLE_THEME='+JSON.stringify(titleTheme)+';window.__STILLS=' + JSON.stringify(stills) + ';window.__VOICE_SECONDS=' + JSON.stringify(durations) + ';window.__VO=' + JSON.stringify(vo) + ';window.__MUSIC=' + JSON.stringify(mus) + ';window.__SFX=' + JSON.stringify(sfx) + ';window.__AV=' + JSON.stringify(av) + ';window.__AVANIM=' + anim + ';window.__TEX=' + JSON.stringify(tex) + ';').replace('/*SCRIPT*/', () => js);
 fs.mkdirSync('dist', { recursive: true });
 // The Windows offline file and the GitHub Pages build use the same bytes,
 // even when a checkout converted the template and CSS to CRLF.

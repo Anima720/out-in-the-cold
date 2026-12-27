@@ -11,6 +11,7 @@ from benchmark_play import SETUP, summarize
 
 CASES = {
     'mine': ('10', ''),
+    'opening': ("10,'opening'", ''),
     'lift': ('20',''),
     'yard': ('20','__sim(21,.035)'),
     'train': ('1',''),
@@ -42,6 +43,9 @@ Object.assign(window,{
   },
   traceAction:(frame)=>{
     const name=__case,s=__G.survival,p=__P, tap=key=>__input.pressed.add(key);
+    // Use the player's Enter shortcut so a short sample covers the moving
+    // cameras and pyro instead of 48 seconds of title cards.
+    if(name==='opening'&&frame===2)tap('Enter');
     if(s){
       if(name==='lastwave'&&s.phase!=='victory'){
         if(frame===42)tap('Enter');

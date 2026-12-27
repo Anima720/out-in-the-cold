@@ -148,8 +148,8 @@ export function showTitle(q, setQuality, begin) {
     '[data-film]': e=>G.replayFilm(e.currentTarget.dataset.film),
     '[data-north]': e => begin(8,e.currentTarget.dataset.north),
     '[data-p]': e => select(e.currentTarget.dataset.p), '[data-close]': closePanel,
-    '[data-go]': e => { G.setDiff(e.currentTarget.dataset.go); begin(10); },
-    '[data-a=cont]': () => begin(last), '.chap': e => begin(+e.currentTarget.dataset.k),
+    '[data-go]': e => { G.setDiff(e.currentTarget.dataset.go); begin(10,'opening'); },
+    '[data-a=cont]': () => begin(last), '.chap': e => { const k=+e.currentTarget.dataset.k; begin(k,k===10?'opening':undefined); },
   });
   bindSettings(setQuality);
   bindAlbum(HUD.menu);

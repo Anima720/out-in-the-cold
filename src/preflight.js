@@ -34,6 +34,7 @@ function banner(show) {
   badge.hidden = !show;
   if (show) {
     badge.classList.toggle('deck-loading',!!G.wingFilm);
+    badge.classList.toggle('mine-loading',!!G.opening&&!G.opening.skipped);
     badge.querySelector('b').textContent = G.wingFilm?'长夜守望 · 北太平洋':
       (G.survival?'长夜守望 · 联合演习':G.north?.location) || labels[G.lvl] || '行动准备';
   }
@@ -207,6 +208,15 @@ function launch(r, vm, key) {
       });
       r.compile(scene,camera);
     } else {
+      if(G.opening&&!G.opening.skipped){
+        for(const {scene,camera,target} of G.opening.layers){
+          r.setRenderTarget(target);
+          scene.traverse(o=>{
+            if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])material(m);
+          });
+          r.compile(scene,camera);
+        }
+      }
       r.setRenderTarget(PP.scene.rt);
       compile(G.scene,G.camera);
       if(vm)compile(vm.scene,vm.cam,true);
@@ -374,7 +384,7 @@ export function stage(vm) {
   if (badge.hidden) banner(true);
   const r=G.renderer;
   if (!job.programs) {
-    const flight=G.wingFilm?.prepare() || G.survival?.flightRig?.prepare(r) || G.survival?.battery?.prepare(r);
+    const flight=G.opening?.prepare() || G.wingFilm?.prepare() || G.survival?.flightRig?.prepare(r) || G.survival?.battery?.prepare(r);
     if(flight){note.textContent=flight;return 1;}
     if(!G.wingFilm&&G.state==='play'&&G.lvl!==8){
       const deadline=performance.now()+7;
@@ -387,6 +397,15 @@ export function stage(vm) {
   }
   const pending=advance(r,job,performance.now()+7);
   if(pending){note.textContent=pending;return 1;}
+  if(G.opening&&!G.opening.skipped&&!G.opening.black){
+    const shots=[4.45,6.19,9.94,11.98,12.9];
+    job.shot??=0;
+    if(job.shot<shots.length){
+      note.textContent='预渲染矿区与井巷';
+      G.opening.draw(shots[job.shot++]);
+      return 1;
+    }
+  }else if(G.opening)badge.classList.toggle('mine-loading',false);
   if(G.wingFilm && !deckSubmitted(r,job)){
     note.textContent='检查起飞甲板';
     return 1;
