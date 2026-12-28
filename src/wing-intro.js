@@ -1,6 +1,7 @@
 // Independent North Pacific exercise. All cuts and effects are evaluated
 // against the same playhead, including when resuming or skipping frames.
 import { THREE as T, clamp, smooth } from './core.js';
+import { prefs, shockScale } from './preferences.js';
 import { aircraftKit } from './wing-kit.js';
 import { buildJet } from './wing-aircraft.js';
 import { vaporPair } from './wing-fx.js';
@@ -62,10 +63,10 @@ function cinematography(t,plane,camera,aspect){
     focus.set(p.x+5.74+1.43*smooth(u),p.y+1.591+1.46*pull,p.z-1.39);
     lens=39.81-3.96*u+1.17*Math.sin(Math.PI*u);bank=-.053+.127*smooth(u);
   }
-  const shake=.0021+.047*Math.exp(-Math.abs(t-launch)*3.98)+.034*Math.exp(-Math.abs(t-16.788)*5.7);
+  const shake=shockScale()*(.0021+.047*Math.exp(-Math.abs(t-launch)*3.98)+.034*Math.exp(-Math.abs(t-16.788)*5.7));
   eye.y+=shake*Math.sin(43*t);eye.x+=shake*Math.sin(31*t);
   camera.position.copy(eye);
-  camera.lookAt(focus);camera.rotateZ(bank+.00156*Math.sin(1.46*t));
+  camera.lookAt(focus);if(!prefs.steady)camera.rotateZ(bank+.00156*Math.sin(1.46*t));
   camera.aspect=aspect;
   camera.fov=Math.min(93,2*Math.atan(Math.tan(lens*Math.PI/360)*Math.max(1,1.595/aspect))*180/Math.PI);
   camera.updateProjectionMatrix();camera.updateMatrixWorld(true);

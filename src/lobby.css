@@ -68,6 +68,11 @@
 .option .seg { flex:auto; }
 .option .seg button { font-size:inherit; flex:1; min-width:0; border-color:#8299a555; height:clamp(28px,4vh,40px); }
 .option .seg button:hover { color:var(--flare); }
+.motion-hint { color:#adc3d1; font-size:clamp(12px,1.45vh,15px); line-height:1.55; padding:.45em 0; }
+.aim-anchor { left:50%; top:50%; transform:translate(-50%,-50%); width:4px; height:4px; border-radius:50%;
+  background:#fff; box-shadow:0 0 0 1px #0b1722ce,0 0 3px #02080c80; pointer-events:none; }
+#ui:not(.hud-on) .aim-anchor, #ui:is(.letterbox,.fin-min,.airborne) .aim-anchor,
+#ui:has(.menu.on) .aim-anchor, .aim-anchor[hidden] { display:none; }
 .keys { font-size:clamp(12px,1.55vh,15px); color:#b4cbd8; }
 .keys summary { padding-top:14px; cursor:pointer; letter-spacing:.1em; color:white; }
 .keys > div { display:grid; grid-template-columns:repeat(2,auto 1fr); gap:8px 12px; margin-top:16px; }

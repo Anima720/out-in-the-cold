@@ -977,7 +977,7 @@ function updateSurface(dt) {
         C.braking=true;
         play('brake',{vol:.78,rate:.84,rev:.3,vary:.01});
       }
-      P.addShake(0.0016 * C.v);
+      P.addShake(0.0016 * C.v * 60 * dt);
       setCageY(y, sway);
       if (C.rideSnd) { C.rideSnd.setVol(.066+C.v*.062); C.rideSnd.setRate(.52+C.v*.12); }
       blendLook(smooth((y + 13) / 12));

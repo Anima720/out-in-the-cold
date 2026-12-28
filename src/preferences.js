@@ -33,9 +33,28 @@ export const sliders = {
   effects: ['环境与音效', 0, 100, 1, 100],
   captions: ['字幕大小', 90, 140, 5, 110],
 };
-export const prefs = {};
-for (const [k, [, min, max, , fallback]] of Object.entries(sliders)) {
-  const v = read(k);
-  prefs[k] = v != null && v !== '' && Number.isFinite(+v) && +v >= min && +v <= max ? +v : fallback;
+// Existing players keep their exact camera settings under Classic. The other
+// sliders and the checkpoint remain shared between the two profiles.
+const steadyDefaults = { shake: 0, focus: 25, dot: 1 };
+export const prefs = { steady: read('motion') !== 'classic' };
+const prefKey = k => prefs.steady && Object.hasOwn(steadyDefaults,k) ? 'steady_' + k : k;
+function readPref(k) {
+  const [, min, max, , fallback] = sliders[k] || ['',0,1,1,0];
+  const v = read(prefKey(k));
+  return v != null && v !== '' && Number.isFinite(+v) && +v >= min && +v <= max
+    ? +v : (prefs.steady ? steadyDefaults[k] ?? fallback : fallback);
 }
+for (const k of [...Object.keys(sliders),'dot']) prefs[k] = readPref(k);
+export function setMotion(steady) {
+  prefs.steady = steady;
+  save('motion',steady ? 'steady' : 'classic');
+  for (const k of Object.keys(steadyDefaults)) prefs[k] = readPref(k);
+}
+export function setPref(k,v) {
+  prefs[k] = v;
+  save(prefKey(k),v);
+}
+// Extra shake in authored shots was previously at full power for the
+// original 75% default. Give those shots the same zero as the player camera.
+export const shockScale = () => Math.min(1,prefs.shake / 75);
 export const formatted = k => k === 'sens' ? prefs[k].toFixed(2) : prefs[k] + (k === 'fov' ? '°' : '%');

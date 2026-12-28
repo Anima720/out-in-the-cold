@@ -6,6 +6,8 @@ Logs and summary.json are written under shots/regression/ (ignored by git).
 import argparse, json, os, pathlib, signal, subprocess, sys, time
 from runtime import ROOT
 CASES = {
+    'comfort': ['test_comfort.py'],
+    'trigger': ['test_trigger.py'],
     'opening': ['test_opening.py'],
     'mine_surface': ['playtest_mine_surface.py'],
     'train': ['playtest_train.py'],

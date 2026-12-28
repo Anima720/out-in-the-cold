@@ -26,6 +26,8 @@ export function initHUD() {
   HUD.obj = $('div', 'obj', ui, '<div class="obj-k">目标</div><div class="obj-t"></div>');
   HUD.objT = HUD.obj.querySelector('.obj-t');
   HUD.cross = $('div', 'cross', ui, '<i></i><i></i><i></i><i></i>');
+  HUD.anchor = $('div', 'aim-anchor', ui);
+  HUD.anchor.hidden = true;
   // The arc measures arm strength only. Keep it inside the nearest danger arrow.
   HUD.charge = $('div', 'throw-charge', ui, `
     <svg viewBox="0 0 100 100" aria-hidden="true" fill="none">
@@ -311,6 +313,10 @@ export function updateHUD(dt) {
   // crosshair spread
   const spr = P.mounted ? 10 : 8 + (1 - WP.adsT) * (14 + WP.bloom * 30 + (P.moving ? 10 : 0));
   HUD.cross.style.setProperty('--s', `${spr}px`);
+  // Independent of spread and sprint fading. Never draw over a sight, tool or photograph.
+  HUD.anchor.hidden = !prefs.dot || G.state!=='play' || !P.alive || !!G.photo || !!G.north ||
+    !!G.sortie || P.mounted || WP.hidden || WP.scoped || WP.adsT>.1 || WP.checkT>=0 ||
+    !HUD.charge.hidden || !!G.survival?.hands || !!G.survival?.building?.valid;
   HUD.cross.style.opacity = !HUD.charge.hidden || WP.checkT>=0 ? '0' : P.mounted ? 0.9 : String(clamp(1 - WP.adsT * 1.6 - WP.sprintT - (P.wake?.low||0), 0, 1));
   HUD.hitT -= dt;
   HUD.hitm.style.opacity = HUD.hitT > 0 ? '1' : '0';

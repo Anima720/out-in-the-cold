@@ -2,6 +2,7 @@
 // These are independent sets. Nothing here can alter the checkpoint, random
 // encounter stream, player camera, lighting state or collision volumes.
 import { G, THREE as T, smooth } from './core.js';
+import { prefs, shockScale } from './preferences.js';
 import { renderSunScene } from './sunlight.js';
 import { buildTransportHeli } from './rotorcraft.js';
 import { buildQuarry } from './opening-quarry.js';
@@ -81,8 +82,8 @@ function cameraMove(c,t,aspect){
   let lens,roll;
   const p=c.position;
   const shock=(at,k)=>t<at?0:Math.exp(-(t-at)*k);
-  const shake=.002+.009*shock(4.8,3)+.042*shock(5.26,5)+.032*shock(5.79,4)+.012*shock(7.04,7)+.018*shock(7.7,4)+.068*shock(8.8,2.2)
-    +.024*shock(11.69,5)+.113*shock(12.5,1.7)+.036*shock(13.19,2);
+  const shake=shockScale()*(.002+.009*shock(4.8,3)+.042*shock(5.26,5)+.032*shock(5.79,4)+.012*shock(7.04,7)+.018*shock(7.7,4)+.068*shock(8.8,2.2)
+    +.024*shock(11.69,5)+.113*shock(12.5,1.7)+.036*shock(13.19,2));
   if(t<6.6){
     const f=t/6.6,track=smooth((t-.8)/3.21),leave=smooth((t-4.68)/1.21);
     p.set(55-27*f,42-17*f,95-38*f);
@@ -97,8 +98,11 @@ function cameraMove(c,t,aspect){
     // Cut on the jolt. Keep the lens between the descending hoist ropes.
     const f=(t-9.24)/1.26;
     p.set(1.54-.48*f,23-26*f-55*f*f,.32-.55*f);
-    focus.set(.26,p.y-12,-.75);
-    lens=61+15*f;roll=.26-.68*f;
+    // A fixed downward direction prevents an apparent spin as the crane
+    // crosses the shaft. Keep the scripted descent and the cut intact.
+    if(prefs.steady)focus.set(p.x-1,p.y-12,p.z-.85);
+    else focus.set(.26,p.y-12,-.75);
+    lens=prefs.steady?68:61+15*f;roll=.26-.68*f;
   }else{
     const f=t-10.5,hit=smooth((t-12.46)/.735);
     p.set(-.78+.36*f+.23*hit,.39+.23*f-.58*hit,-2.1+2.15*f+.84*hit);
@@ -109,7 +113,7 @@ function cameraMove(c,t,aspect){
   p.y+=shake*Math.sin(47.7*t);
   c.lookAt(focus);
   c.rotateX(shake*.43*Math.cos(t*38));
-  c.rotateZ(roll+shake*.76*Math.sin(t*56));
+  c.rotateZ((prefs.steady?0:roll)+shake*.76*Math.sin(t*56));
   c.fov=Math.min(110,360/Math.PI*Math.atan(Math.tan(lens*Math.PI/360)*Math.max(1,1.62/aspect)));
   c.aspect=aspect;c.updateProjectionMatrix();c.updateMatrixWorld(true);
 }

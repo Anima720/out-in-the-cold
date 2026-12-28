@@ -5,6 +5,8 @@
   "scripts": {
     "test": "node tools/check_all.mjs",
     "build": "node build.mjs",
+    "build:win": "node build.mjs && node desktop/package-win.mjs",
+    "test:win": "node desktop/test-win.mjs",
     "build:vo": "node build.mjs --voices"
   },
   "author": "",

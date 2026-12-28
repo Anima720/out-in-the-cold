@@ -25,6 +25,7 @@ import { lightArmsInMine } from './mine-lights.js';
 import { sampleWorkLight } from './station-night.js';
 import { driveHands, rigArm } from './hand-motion.js';
 import { input, key } from './input.js';
+import { prefs } from './preferences.js';
 import { beginCast, clearCast, stepCast } from './throw-clock.js';
 import { buildThrowArm, moveThrowArm } from './throw-motion.js';
 import { hand, gloveMats } from './hands.js';
@@ -549,7 +550,7 @@ export function fireWeapon(player) {
     play('rocket', { vol: 1.2, rev: 0.3, prio: true });
     return;
   }
-  W.ammo--; W.cool = D.rate; W.shotN++; G.stats.shots++; if (!D.ub) W.cyc = 0;
+  W.ammo--; W.cool = nextInterval(D.rate, W.cool, D.auto); W.shotN++; G.stats.shots++; if (!D.ub) W.cyc = 0;
   const cam = G.camera;
   cam.getWorldDirection(_d);
   const spread = player.braced ? D.spreadAds*.55+W.bloom*.001 :
@@ -587,9 +588,21 @@ export function fireWeapon(player) {
 }
 export const fireRifle = fireWeapon;
 
+// Carry only the fraction of the last held frame that overshot the timer.
+// Never bank missed shots across an idle interval, a click or a pause.
+function nextInterval(rate, remaining, automatic) {
+  const held = automatic && input.lmb && !input.lmbPressed && input.epoch === WP.coolEpoch;
+  return rate + (held ? clamp(remaining,-.05,0) : 0);
+}
+function tickInterval(remaining,dt) {
+  if (remaining <= 0) return 0;
+  const next=remaining-dt;
+  return next>1e-9 ? next : input.lmb ? Math.min(0,next) : 0;
+}
+
 export function fireDShK(player) {
   const W = WP, Dk = T.dshk;
-  W.dCool = 0.095; G.stats.shots++; W.shotN++;
+  W.dCool = nextInterval(.095,W.dCool,true); G.stats.shots++; W.shotN++;
   W.heat = Math.min(1, W.heat + 0.032);
   if (W.heat >= 1) { W.overheated = true; play('dry', { vol: 0.7 }); }
   const cam = G.camera;
@@ -775,7 +788,8 @@ export function updateViewmodel(dt, p) {
   if(G.north){W.attm.scope.visible=false;updateWork(W,p,VM,dt);return;}
   // Cant the complete gun/optic around the eye's view axis, not the weapon's grip origin.
   W.root.rotation.z = W.inspect ? 0 : -(p.leanOff || 0) * 0.3 * (1 - W.adsT);   // hip: gun cants with the lean; ADS: rigid with the eye so sight/reticle stay on the crosshair
-  W.cool = Math.max(0, W.cool - dt); W.dCool = Math.max(0, W.dCool - dt);
+  W.cool = tickInterval(W.cool,dt); W.dCool = tickInterval(W.dCool,dt);
+  W.coolEpoch = input.epoch;
   W.bloom = damp(W.bloom, 0, 5, dt);
   W.heat = Math.max(0, W.heat - dt * (W.overheated ? 0.32 : 0.22));
   if (W.overheated && W.heat < 0.35) W.overheated = false;
@@ -784,7 +798,8 @@ export function updateViewmodel(dt, p) {
   const perFrame=.0009 * clamp(1/Math.max(dt*60,.2),.45,2.4);
   W.swayX = damp(W.swayX, clamp(-p.lookDX * perFrame, -0.04, 0.04), 8, dt);
   W.swayY = damp(W.swayY, clamp(p.lookDY * perFrame, -0.04, 0.04), 8, dt);
-  const bobA = p.bobAmt * (1 - ads * 0.85);
+  const stride = prefs.steady ? .35 : 1;
+  const bobA = p.bobAmt * (1 - ads * 0.85) * stride;
   const bx = Math.sin(p.bobPhase * Math.PI * 2) * 0.012 * bobA, by = -Math.abs(Math.cos(p.bobPhase * Math.PI * 2)) * 0.012 * bobA;
   const breathe = (p.braced?.16:1)*Math.sin(G.real * 1.6) * 0.0015 * (1 - ads * 0.7);
   const hip = mdl.hip, sp = mdl.sprint;
@@ -809,12 +824,12 @@ export function updateViewmodel(dt, p) {
   W.fallLag=damp(W.fallLag,clamp(p.vel.y,-7,6),8,dt);
   W.landing=damp(W.landing,p.landDip,12,dt);
   const step=p.bobPhase*Math.PI*2;
-  x+=free*(-.0022*W.sideLag+spr*.009*Math.cos(step-.4));
+  x+=free*(-.0022*W.sideLag+stride*spr*.009*Math.cos(step-.4));
   y+=free*(-.0022*W.fallLag+.31*p.landDip-.36*W.landing);
-  z+=free*.011*spr*Math.cos(2*step-.43);
-  rx+=free*(.0065*W.fallLag+.6*p.landDip-.78*W.landing+.024*spr*Math.sin(step*2));
-  ry+=free*(.006*W.sideLag-.015*Math.sin(step-.3)*p.bobAmt);
-  rz+=free*(-.012*W.sideLag+(.013+spr*.029)*Math.cos(step)*p.bobAmt);
+  z+=free*.011*spr*Math.cos(2*step-.43)*stride;
+  rx+=free*(.0065*W.fallLag+.6*p.landDip-.78*W.landing+.024*spr*Math.sin(step*2)*stride);
+  ry+=free*(.006*W.sideLag-.015*Math.sin(step-.3)*p.bobAmt*stride);
+  rz+=free*(-.012*W.sideLag+(.013+spr*.029)*Math.cos(step)*p.bobAmt*stride);
   if (p.kneeT>0) {
     const lower=Math.sin(Math.PI*p.kneeT/.55)*(1-ads);
     rz-=lower*.26; x-=.021*lower; y-=.013*lower;

@@ -1,4 +1,5 @@
 import { G, THREE as T, clamp, damp } from './core.js';
+import { prefs } from './preferences.js';
 import { input, key, hit, clearInput } from './input.js';
 import { P } from './player.js';
 import { WP } from './weapon.js';
@@ -69,7 +70,8 @@ function flyView(f,dt){
     thrust:command('KeyW','KeyS'),rejoin,track:rejoin?trackTarget(f):null,
   },dt);
   cam.position.set(f.x,f.alt,f.z);
-  cam.rotation.set(f.pitch,-f.heading*Math.PI/180,-f.bank,'YXZ');
+  // Only the view is stabilized. Navigation still uses the real bank.
+  cam.rotation.set(f.pitch,-f.heading*Math.PI/180,-f.bank*(prefs.steady?.2:1),'YXZ');
   cam.fov=78*f.zoom;
 }
 function preserve(){

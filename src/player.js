@@ -238,10 +238,12 @@ function updateSpace(dt, cam) {
 export function riseFromRubble() {
   P.prone = P.getUp = true;
   P.eyeY = .42;
-  P.pitch = .39;
+  // Moving immediately cancels the guided rise. Start near the tunnel axis
+  // so an early W press doesn't leave the player looking at the rafters.
+  P.pitch = prefs.steady ? .105 : .39;
   P.yaw = -.34;
   P.roll = -.115 * prefs.shake / 100;
-  P.wake = { t:0, pitch:P.pitch, yaw:P.yaw, low:1, follow:true };
+  P.wake = { t:0, startPitch:P.pitch, pitch:P.pitch, yaw:P.yaw, low:1, follow:true };
 }
 
 function updateRise(dt) {
@@ -260,7 +262,7 @@ function updateRise(dt) {
      key('ArrowDown') || w.pitch!==P.pitch || w.yaw!==P.yaw) w.follow=false;
   if(w.follow) {
     const lift=smooth((t-2.15)/1.87), stand=smooth((t-4.04)/1.45);
-    w.pitch=P.pitch=.39-.345*lift-.063*stand;
+    w.pitch=P.pitch=lerp(w.startPitch,.045,lift)-.063*stand;
     w.yaw=P.yaw=-.34*(1-smooth((t-2.48)/2.83));
   }
   w.low=1-smooth((t-2.94)/2.18);
@@ -282,7 +284,7 @@ export function updatePlayer(dt) {
     P.deadT += dt;
     const k = smooth(P.deadT / 1.2);
     cam.position.set(P.pos.x, P.pos.y + lerp(P.eyeY, 0.35, k), P.pos.z);
-    cam.rotation.set(P.pitch + 0.3 * k, P.yaw, 0.7 * k);
+    cam.rotation.set(P.pitch + (prefs.steady ? 0 : 0.3 * k), P.yaw, prefs.steady ? 0 : 0.7 * k);
     WP.hidden = true; P.lean = P.leanOff = 0; P.tbNade = null; updateViewmodel(dt, P); updateWUI('', false, false, 0);
     return;
   }
@@ -299,7 +301,12 @@ export function updatePlayer(dt) {
   const ads = active && !G.north && !G.survival?.hands && P.kneeT<.32 && input.rmb && !P.sprinting && !busy() && !P.mounted;
   // ---- look
   if (!P.lockLook && G.state === 'play' && !G.paused) {
-    const s = 0.0021 * input.sens * (ads ? (adsFov() < 40 ? 0.42 : 0.62) : 1) * (P.mounted ? 0.75 : 1);
+    // Match movement near screen centre to the actual lens during both
+    // halves of ADS. Do not add a frame of mouse filtering.
+    const zoom = prefs.steady && !P.mounted && !G.north
+      ? clamp(Math.tan(cam.fov*Math.PI/360)/Math.tan(prefs.fov*Math.PI/360), .18, 1)
+      : ads ? (adsFov() < 40 ? 0.42 : 0.62) : 1;
+    const s = 0.0021 * input.sens * zoom * (P.mounted ? 0.75 : 1);
     let mdx = input.mdx, mdy = input.mdy;
     if(!G.north?.tuning){
       if (key('ArrowLeft')) mdx -= 900 * dt;
@@ -328,7 +335,10 @@ export function updatePlayer(dt) {
     const f = fwdYaw(P.yaw, _f);
     P.pos.set(GUN_PIVOT.x - f.x * 0.95, GUN_PIVOT.y - 0.95, GUN_PIVOT.z - f.z * 0.95);
     P.eye.copy(cam.position); P.chest.copy(P.pos).setY(GUN_PIVOT.y + 0.25);
-    if (active && input.lmb && WP.dCool <= 0 && !WP.overheated) fireDShK(P);
+    if (active && (input.lmb || input.lmbPressed) && WP.dCool <= 0 && !WP.overheated) {
+      cam.rotation.set(P.pitch + P.recoilP,P.yaw + P.recoilY,0);
+      fireDShK(P);
+    }
     if (active && P.canDismount && hit('KeyF')) dismount();
     WP.adsT = damp(WP.adsT, 0, 10, dt); WP.sprintT = 0;
   } else if (P.mantle) {
@@ -336,6 +346,12 @@ export function updatePlayer(dt) {
     const u = smooth(m.t / m.dur);
     P.pos.lerpVectors(m.from, m.to, u); P.pos.y += Math.sin(u * Math.PI) * 0.18;
     P.landDip = -0.05 * Math.sin(u * Math.PI);
+    // Rebuild the eye throughout the vault. Previously the view stayed at
+    // takeoff for .42 s and snapped to the ledge on the next walking frame.
+    P.camY = P.pos.y;
+    cam.position.set(P.pos.x,P.camY + P.eyeY + P.landDip,P.pos.z);
+    P.eye.copy(cam.position);
+    P.chest.copy(P.pos).y += P.crouched ? .8 : 1.25;
     if (m.t >= m.dur) { P.mantle = null; P.vel.set(0, 0, 0); P.grounded = true; P.onTrain = true; P.carryZ = 0; }
   } else {
     // ---- move
@@ -414,10 +430,13 @@ export function updatePlayer(dt) {
     P.bobAmt = damp(P.bobAmt, P.grounded && !P.kneeT ? clamp(hs / 5, 0, 1.4) : 0, 8, dt);
     if (P.onTrain) P.wasOnTrain = true;
     // eye
-    P.eyeY = damp(P.eyeY, P.prone ? 0.42 : P.kneeT ? .87 : P.crouched ? 1.08 : 1.62, P.kneeT ? 17 : P.prone ? 14 : P.getUp ? 3 : 10, dt);
+    const aimHeight = P.prone ? .42 : P.kneeT ? .87 : P.crouched ? 1.08 : 1.62;
+    const nextEye = damp(P.eyeY, aimHeight, P.kneeT ? 17 : P.prone ? 14 : P.getUp ? 3 : 10, dt);
+    // Limit only the rise, leaving instant clearance when taking cover.
+    P.eyeY = prefs.steady ? Math.min(nextEye,P.eyeY+2.8*dt) : nextEye;
     const lastY = P.camY ?? P.pos.y;
     P.camY = P.grounded ? damp(lastY, P.pos.y, 18, dt) : P.pos.y; // smooth step-ups
-    cam.position.set(P.pos.x, P.camY + P.eyeY + P.landDip, P.pos.z);
+    cam.position.set(P.pos.x, P.camY + P.eyeY + P.landDip * (prefs.steady ? .12 : 1), P.pos.z);
     updateLean(dt, active, cam);
     updateRest(P,WP,dt,ads,key('ShiftLeft')||key('ShiftRight'),free&&!busy()&&!G.survival?.hands);
     // ---- weapon
@@ -426,7 +445,9 @@ export function updatePlayer(dt) {
     WP.sprintT = damp(WP.sprintT, P.sprinting ? 1 : 0, 9, dt);
     if (active && !G.north && !G.survival?.hands && !G.survival?.building?.valid) {
       const D = curDef();
-      if ((D.auto ? input.lmb : input.lmbPressed) && WP.cool <= 0 && !busy() && P.kneeT<.36 && WP.sprintT < 0.35) {
+      if ((input.lmbPressed || (D.auto && input.lmb)) && WP.cool <= 0 && !busy() && P.kneeT<.36 && WP.sprintT < 0.35) {
+        // Apply this frame's aim before the raycast and the new shot's kick afterwards.
+        cam.rotation.set(P.pitch + P.recoilP,P.yaw + P.recoilY,cam.rotation.z);
         if (WP.ammo > 0) fireWeapon(P);
         else if (input.lmbPressed) { play('dry', { vol: 0.6 }); startReload(); }
       }
@@ -472,9 +493,11 @@ export function updatePlayer(dt) {
   if (sh > 0.0005) cam.position.add(_w.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(sh * 0.06));
   const strafeRoll = P.mounted ? 0 : -clamp(P.vel.dot(rightYaw(P.yaw, _r)) * 0.004, -0.02, 0.02);
   P.roll = damp(P.roll, P.wake?.follow ? -.115 * (1-smooth((P.wake.t-2.1)/1.54)) * prefs.shake/100 : P.slide ? Math.sin(G.t * 9) * 0.06 : P.kneeT ? -.065 * prefs.shake/100 : 0, 8, dt);
-  cam.rotation.set(P.pitch + P.recoilP + (sh > 0.0005 ? rr(-1, 1) * sh * 0.01 : 0), P.yaw + P.recoilY, strafeRoll + P.roll - P.leanOff * 0.5);
+  const bank = prefs.steady ? -P.leanOff * .06 : strafeRoll + P.roll - P.leanOff * .5;
+  cam.rotation.set(P.pitch + P.recoilP + (sh > 0.0005 ? rr(-1, 1) * sh * 0.01 : 0), P.yaw + P.recoilY, bank);
   // fov
-  const fovT = G.north?.vision || (P.mounted ? 66 : lerp(prefs.fov, adsFov(), WP.adsT)) + WP.sprintT * 4 + P.fovKick;
+  const fovT = G.north?.vision || (P.mounted ? 66 : lerp(prefs.fov, adsFov(), WP.adsT)) +
+    (prefs.steady ? 0 : WP.sprintT * 4 + P.fovKick);
   P.fovKick = damp(P.fovKick, 0, 4, dt);
   if (Math.abs(cam.fov - fovT) > 0.01) { cam.fov = damp(cam.fov, fovT, 16, dt); cam.updateProjectionMatrix(); }
   if(G.north?.shot){
@@ -529,15 +552,15 @@ export function updateDowned(dt, cam) {
   moveChar(P, dt, true);
   P.h = 1.75;
   P.moving = false; P.sprinting = false; P.crouched = false;
-  const u = d.pulse % 1, crawlK = d.crawl ? 1 : 0;
-  const sw = d.sway ?? 1, t = G.real;
+  const u = d.pulse % 1, crawlK = d.crawl && !prefs.steady ? 1 : 0;
+  const sw = prefs.steady ? 0 : d.sway ?? 1, t = G.real;
   const bob = -Math.abs(Math.sin(u * Math.PI)) * 0.06 * crawlK;
   const eye = lerp(d.eye ?? 0.35, 0.16, d.sag || 0);
   cam.position.set(P.pos.x, P.pos.y + eye + bob + Math.sin(t * 0.7) * 0.015 * sw, P.pos.z);
   const sh = P.shake * P.shake * prefs.shake / 100;
   if (sh > 0.0005) cam.position.add(_w.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(sh * 0.06));
-  const roll = Math.sin(t * 0.43) * 0.03 * sw + Math.sin(u * Math.PI * 2) * 0.05 * crawlK + (d.sag || 0) * 0.42;
-  cam.rotation.set(P.pitch + P.recoilP + Math.sin(t * 0.61) * 0.012 * sw - (d.sag || 0) * 0.35, P.yaw + P.recoilY + Math.sin(t * 0.37) * 0.015 * sw, roll);
+  const roll = prefs.steady ? 0 : Math.sin(t * 0.43) * 0.03 * sw + Math.sin(u * Math.PI * 2) * 0.05 * crawlK + (d.sag || 0) * 0.42;
+  cam.rotation.set(P.pitch + P.recoilP + Math.sin(t * 0.61) * 0.012 * sw - (d.sag || 0) * (prefs.steady ? .08 : .35), P.yaw + P.recoilY + Math.sin(t * 0.37) * 0.015 * sw, roll);
   P.eye.copy(cam.position); P.chest.copy(P.pos).setY(P.pos.y + 0.25);
   // weapon: pistol only, raised/lowered by vmDrop, no switching
   const ads = active && d.gun && input.rmb && !busy();
@@ -547,7 +570,7 @@ export function updateDowned(dt, cam) {
     if (input.lmbPressed && WP.cool <= 0 && !busy()) { if (WP.ammo > 0) fireWeapon(P); else { play('dry', { vol: 0.6 }); startReload(); } }
     if (hit('KeyR')) startReload();
   }
-  const fovT = lerp(72, adsFov(), WP.adsT);
+  const fovT = lerp(prefs.fov, adsFov(), WP.adsT);
   if (Math.abs(cam.fov - fovT) > 0.01) { cam.fov = damp(cam.fov, fovT, 16, dt); cam.updateProjectionMatrix(); }
   P.bobAmt = 0; P.lookDX *= 0.4; P.lookDY *= 0.4;
   updateViewmodel(dt, P);

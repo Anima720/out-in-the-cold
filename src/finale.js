@@ -1,4 +1,5 @@
 import { clearCast } from './throw-clock.js';
+import { prefs, shockScale } from './preferences.js';
 import { sendCoordinates } from './signals.js';
 // Part 4 finale: the 99% RPG, blackout, Grinch's drag, waking on the ops-room floor (checkpoint 7),
 // Krasin's breach, bullet time (after COD4's last scene), the crawl to the console, the manual send, the monologue.
@@ -48,7 +49,7 @@ function ui() {
 }
 function ov(name, o) { const u = ui(); o = Math.round(clamp(o, 0, 1) * 100) / 100; if (u.last[name] !== o) { u.last[name] = o; u[name].style.opacity = o; } }
 function look(blur, sat) {
-  const b = Math.round(blur * 10) / 10, s = Math.round(sat * 100) / 100;
+  const b = prefs.steady ? 0 : Math.round(blur * 10) / 10, s = Math.round(sat * 100) / 100;
   if (F.lookBlur === b && F.lookSat === s) return;
   F.lookBlur = b; F.lookSat = s;
   G.renderer.domElement.style.filter = b > 0.05 || s < 0.99 ? `blur(${b.toFixed(1)}px) saturate(${s.toFixed(2)})` : '';
@@ -248,7 +249,7 @@ function boom() {
   play('explosion', { vol: 1.8, rev: 0.6, prio: true, noSlow: true });
   play('tinnitus', { bus: A.master, rev: 0, vol: 0.55, noSlow: true });
   muffle(240, 0.04);
-  P.addShake(1.5); P.pitch += 0.32; P.yaw += rr(-0.25, 0.25); P.roll = 0.35; P.enabled = false; P.lockLook = true;
+  P.addShake(1.5); P.pitch += 0.32*shockScale(); P.yaw += rr(-0.25, 0.25)*shockScale(); P.roll = 0.35*shockScale(); P.enabled = false; P.lockLook = true;
   F.ph = 'blast'; F.t = 0;
 }
 
@@ -339,9 +340,10 @@ function updateDrag(dt, rdt) {
   P.pos.copy(s.a).addScaledVector(move, L * Math.min(1, w)); P.pos.y = floorY(P.pos.x, P.pos.z);
   P.vel.set(0, 0, 0);
   // lying on the back, dragged head-first: the camera sits low and looks back past the own legs at the yard; each pull jerks it
-  const pl = Math.sin(clamp((pu % 1) / 0.55, 0, 1) * Math.PI);
+  const pl = prefs.steady ? 0 : Math.sin(clamp((pu % 1) / 0.55, 0, 1) * Math.PI);
   P.downed.eye = 0.4 - pl * 0.03;
-  P.yaw = yawOf(_b.copy(move).negate()) + 0.1 + Math.sin(T * 0.9) * 0.04 + pl * 0.03; P.pitch = 0.2 + pl * 0.05 + Math.sin(T * 1.7) * 0.02; P.lockLook = true; P.autoLook = null;
+  P.yaw = yawOf(_b.copy(move).negate()) + 0.1 + (prefs.steady ? 0 : Math.sin(T * 0.9) * 0.04 + pl * 0.03);
+  P.pitch = 0.2 + (prefs.steady ? 0 : pl * 0.05 + Math.sin(T * 1.7) * 0.02); P.lockLook = true; P.autoLook = null;
   if ((pu % 1) < 0.05) P.addShake(0.05);
   reach(0);
   // Grinch backs toward the door at the player's head, facing the yard, left fist in the vest collar (arm kept within reach), pistol in the right.

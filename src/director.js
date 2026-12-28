@@ -1,4 +1,5 @@
 import { SPAN_DISTANCE } from './track14.js';
+import { prefs } from './preferences.js';
 import { G, THREE, rr, clamp, damp, smooth, pick, reseed, angDiff } from './core.js';
 import { input, hit } from './input.js';
 import { roadLamp, pulseLamp, detachLamp } from './repair-lamp.js';
@@ -518,7 +519,8 @@ export function updateDirector(dt, rdt) {
     if (D.f.t4 && !D.f.side && P.pos.x > 1.45 && !P.mounted) { D.f.side = 1; HUD.setMarker(null); }
     if (!D.f.salvo && dLoco < 138) { // ripple of rockets into the near span; the camera is drawn to it for a moment
       D.f.salvo = 1; D.f.lookT = D.t + 2.4;
-      if (!P.autoLook) { P.autoLook = { target: new THREE.Vector3(0, 3, spanZ(0.3)), rate: 1.3 }; D.f.lookSalvo = true; }
+      // Leave aim in the player's hands until the actual jump.
+      if (!prefs.steady && !P.autoLook) { P.autoLook = { target: new THREE.Vector3(0, 3, spanZ(0.3)), rate: 1.3 }; D.f.lookSalvo = true; }
       for (let i = 0; i < 6; i++) after(i * 0.17, () => {
         const from = G.hind ? G.hind.pod(i, new THREE.Vector3()) : new THREE.Vector3(-40, 22, spanZ(0.9));
         const u = 0.12 + (i % 3) * 0.28, x = (i % 2 ? 1 : -1) * 1.2;

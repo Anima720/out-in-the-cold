@@ -5,6 +5,7 @@ import { G, THREE as T, clamp, lerp, smooth, V3 } from './core.js';
 import { W } from './world.js';
 import { HUD } from './hud.js';
 import { crossingClouds } from './watch-clouds.js';
+import { prefs } from './preferences.js';
 
 export const UP=3.6, DOWN=2.6;
 const missions=['舰载机引导','舰载机驾驶','空中炮艇'];
@@ -48,7 +49,7 @@ export function transfer(mode){
       const back=smooth((1-p)*2);
       const roll=mode===10?-.21:.12;
       camera.fov=lerp(camera.fov,81,back);
-      camera.rotateZ(roll*back);
+      if(!prefs.steady)camera.rotateZ(roll*back);
       if(mode===9){
         camera.translateZ(144*back);camera.position.y+=28*back;
         camera.rotateX(-.055*back);
@@ -63,8 +64,9 @@ export function transfer(mode){
       if(p<.115){
         const a=smooth(p/.115);
         camera.position.copy(anchor);camera.position.y+=a*.123;
-        camera.quaternion.copy(origin);camera.rotateX(.48*a);camera.rotateZ(-.064*a);
-        camera.fov=lerp(oldFov,92,a);
+        camera.quaternion.copy(origin);
+        if(!prefs.steady){camera.rotateX(.48*a);camera.rotateZ(-.064*a);}
+        camera.fov=lerp(oldFov,prefs.steady?71:92,a);
       }else{
         const z=clamp((p-.115)/.385,0,1);
         const k=.066*z+.934*z*z;
@@ -73,8 +75,8 @@ export function transfer(mode){
         point.set(anchor.x*(1-z),1.58,-8*z+anchor.z*(1-z));
         delta.set(rad*Math.sin(angle),8.13+173*k,rad*Math.cos(angle));
         camera.position.copy(point).add(delta);
-        camera.lookAt(point);camera.rotateZ(-.065-.129*z);
-        camera.fov=71+18*smooth(z);
+        camera.lookAt(point);if(!prefs.steady)camera.rotateZ(-.065-.129*z);
+        camera.fov=71+(prefs.steady?10:18)*smooth(z);
       }
       const fog=lerp(.0128,.00225,smooth(p*2.1));
       W.fogDensity=G.scene.fog.density=fog;

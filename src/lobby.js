@@ -4,7 +4,7 @@ import { countSignals, journal } from './signals.js';
 import { G, DIFF, mulberry32 } from './core.js';
 import { HUD } from './hud.js';
 import { input } from './input.js';
-import { CHECKPOINT, previous, save, prefs, sliders, formatted } from './preferences.js';
+import { CHECKPOINT, previous, prefs, sliders, formatted, setMotion, setPref } from './preferences.js';
 import { recordCount,ribbons } from './watch-ribbons.js';
 import { survivalBest } from './survival-rules.js';
 import { setMix } from './audio.js';
@@ -32,8 +32,14 @@ const KEYS = [
 ];
 const group = (title, tag, values, active) => `<div class="option"><span>${title}</span><div class="seg">${values.map(([k, label]) =>
   `<button data-${tag}="${k}" aria-pressed="${active === k}">${label}</button>`).join('')}</div></div>`;
+const motionHint = () => prefs.steady
+  ? '冲刺不变焦，横移不侧倾，减轻落地和载具颠簸。'
+  : '保留冲刺变焦、镜头侧倾和落地起伏。';
 export function settings(q) {
   return `<div class="pref-list">
+    ${group('镜头模式','motion',[['steady','舒适'],['classic','原版']],prefs.steady?'steady':'classic')}
+    <div class="motion-hint" aria-live="polite">${motionHint()}</div>
+    ${group('中心参考点','dot',[['1','开'],['0','关']],String(prefs.dot))}
     ${G.survival?'<div class="option"><span>演习难度</span><b>'+G.diff.name+'　·　本轮已锁定</b></div>':group('难度', 'd', Object.entries(DIFF).map(([k,d]) => [k,d.name]), G.diffKey)}
     ${group('画质', 'q', [['low','低'],['medium','中'],['high','高']], q)}
     ${group('渲染分辨率','rate',[['1','动态 · 60 帧'],['0','固定']],DYN.enabled?'1':'0')}
@@ -57,12 +63,24 @@ export function bindSettings(setQuality) {
     }
   }
   optics(G.renderQuality);
-  for (const tag of ['q', 'd', 'rate']) {
+  for (const tag of ['q', 'd', 'rate', 'motion', 'dot']) {
     const buttons = HUD.menu.querySelectorAll(`[data-${tag}]`);
     for (const b of buttons) b.addEventListener('click', e => {
       e.stopPropagation();
       if (tag === 'q') {setQuality(b.dataset.q);optics(b.dataset.q);}
       else if (tag === 'rate') setAdaptive(b.dataset.rate==='1');
+      else if (tag === 'dot') setPref('dot',+b.dataset.dot);
+      else if (tag === 'motion') {
+        setMotion(b.dataset.motion==='steady');
+        HUD.menu.querySelector('.motion-hint').textContent=motionHint();
+        for (const el of HUD.menu.querySelectorAll('[data-dot]'))
+          el.setAttribute('aria-pressed',+el.dataset.dot===prefs.dot);
+        for (const el of HUD.menu.querySelectorAll('[data-pref=shake],[data-pref=focus]')) {
+          el.value=prefs[el.dataset.pref];
+          el.nextElementSibling.textContent=formatted(el.dataset.pref);
+        }
+        optics(G.renderQuality);
+      }
       else {
         G.setDiff(b.dataset.d);
         const el = HUD.menu.querySelector('[data-panel=chap] .chap-diff'); if (el) el.textContent = G.diff.name;
@@ -73,7 +91,7 @@ export function bindSettings(setQuality) {
   }
   for (const r of HUD.menu.querySelectorAll('[data-pref]')) r.addEventListener('input', () => {
     const k = r.dataset.pref;
-    prefs[k] = +r.value; save(k, prefs[k]); applyPrefs();
+    setPref(k,+r.value); applyPrefs();
     r.nextElementSibling.textContent = formatted(k);
   });
 }
@@ -153,7 +171,7 @@ export function showTitle(q, setQuality, begin) {
   ${panel('chap','章节选择',chapters,`<span class="chap-diff">${G.diff.name}</span>`)}
   ${panel('log','留灯人',journal(),`<span class="chap-diff">夜班电报　${countSignals()} / 4</span>`)}
   ${panel('watch','长夜守望',challengeBrief(),'<span class="chap-diff">生存挑战</span>')}
-  ${panel('set','设置与按键',settings(q),'<span class="chap-diff">雪线之光 R1</span>')}`, {
+  ${panel('set','设置与按键',settings(q),'<span class="chap-diff">雪线之光 R2</span>')}`, {
     '[data-a=survival]': () => begin(90,'sortie'),
     '[data-film]': e=>G.replayFilm(e.currentTarget.dataset.film),
     '[data-north]': e => begin(8,e.currentTarget.dataset.north),

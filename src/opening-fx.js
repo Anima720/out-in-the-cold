@@ -1,7 +1,7 @@
 import { THREE as T, mulberry32, G } from './core.js';
 import { Combustion,resolveFlame } from './combustion.js';
 import { HorizonAO,resolveAO } from './horizon.js';
-import { prefs } from './preferences.js';
+import { prefs, shockScale } from './preferences.js';
 import { lensGLSL, focusUniforms, openingFocus } from './focus.js';
 import { TEX } from './geom.js';
 import { noiseMap, noise } from './cinematic-sky.js';
@@ -127,7 +127,7 @@ export function lens(renderer){
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
   const u={
     volume:gas.u.volume,hasGas:{value:false},...focusUniforms(),zBuf:{value:target.depthTexture},depthFit:{value:new T.Vector2()},
-    source:{value:target.texture},pixel:{value:new T.Vector2()},time:{value:0},fade:{value:0},
+    source:{value:target.texture},pixel:{value:new T.Vector2()},time:{value:0},fade:{value:0},shock:{value:0},
     scenePixels:{value:size},projectionInv:{value:new T.Matrix4()},
     reflected:{value:null},bounce:{value:false},
     shade:{value:false},contact:{value:null},occlusion:{value:1},worldScale:{value:1}
@@ -140,7 +140,7 @@ export function lens(renderer){
     vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
     fragmentShader:`
       varying vec2 v;uniform sampler2D source;
-      uniform vec2 pixel;uniform float time,fade;
+      uniform vec2 pixel;uniform float time,fade,shock;
       uniform highp sampler2D zBuf;
       uniform vec2 depthFit;
       ${lensGLSL}
@@ -150,7 +150,7 @@ export function lens(renderer){
       uniform float occlusion,worldScale;
       void main(){
         vec2 p=v-.5;
-        float shake=exp(-3.*abs(time-8.8))+.9*exp(-4.*abs(time-12.55));
+        float shake=shock*(exp(-3.*abs(time-8.8))+.9*exp(-4.*abs(time-12.55)));
         vec2 uv=v+.018*p*dot(p,p)-p*.006;
         vec3 rgb=texture2D(source,uv).rgb;
         vec3 glow=vec3(0.);
@@ -209,7 +209,7 @@ export function lens(renderer){
       gas.u.keyDir.value.copy(key);
       u.hasGas.value=gas.render(renderer,view,target,size.x,size.y,quality);
       relief.render(renderer,view,key,t<9.24?1:0,prefs.occlusion*.009,set);
-      u.time.value=t;u.fade.value=fade;
+      u.time.value=t;u.fade.value=fade;u.shock.value=shockScale();
       renderer.setRenderTarget(null);renderer.clear();renderer.render(scene,camera);
     },
     dispose(){gas.dispose();relief.dispose();plane.geometry.dispose();plane.material.dispose();target.dispose();}

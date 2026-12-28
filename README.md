@@ -1,10 +1,16 @@
 # 弃于寒冬 · OUT IN THE COLD
 
-一部《使命召唤：现代战争 3》（2011）的非官方同人战役，在浏览器里运行。
+一部《使命召唤：现代战争 3》（2011）的非官方同人战役，支持 Windows 桌面版和浏览器。
 模型、贴图、特效用 three.js 程序化生成；枪声、换弹声、坠毁、爆炸与脚步声用 CC0 实录素材（见下方致谢）；最后打包成一个单文件 `index.html`。
 作者：**Anima720**。当前开发分支为 `v6-sandman`，验收状态与剩余问题见 `HANDOFF.md`。
 
-**[在线游玩](https://anima720.github.io/out-in-the-cold/)**　[最新离线版](https://github.com/Anima720/out-in-the-cold/releases/latest)　[《长夜守望》更新说明](docs/LONG_WATCH.md)
+**[Windows x64 下载](https://github.com/Anima720/out-in-the-cold/releases/download/winter-light-20261228-r2/out-in-the-cold-win-x64.zip)**　[在线游玩](https://anima720.github.io/out-in-the-cold/)　[单文件 HTML](https://github.com/Anima720/out-in-the-cold/releases/download/winter-light-20261228-r2/out-in-the-cold-winter-light-r2.html)　[所有版本与校验值](https://github.com/Anima720/out-in-the-cold/releases)　[《长夜守望》更新说明](docs/LONG_WATCH.md)
+
+<img src="desktop/icon.png" align="right" alt="雪线上的信标" width="96" height="96">
+
+**雪线之光 R2**　完整解压 ZIP，在 OutInTheCold 文件夹内双击 **弃于寒冬.exe**。游戏自带运行环境，可离线游玩。请保留同目录的运行库和资源。Windows 版未经代码签名，首次启动时系统可能提示未知发布者。打包与存档说明见[桌面版说明](desktop/README.md)。
+
+主菜单「设置与按键」或游戏中按 Esc 即可切换「舒适」和「原版」。默认的舒适模式关闭冲刺变焦和横移侧倾，减轻落地、载具及过场晃动。中心参考点在冲刺时保留，瞄准时让位给瞄具。两种模式分别记忆参考点、震动和景深。原有网页进度继续保存在原浏览器，Windows 版另存本机进度。
 
 **[「雪线之光」画面更新与战地摄影](docs/WINTER_LIGHT.md)**　主战役和「长夜守望」都能在实战中按 `P` 暂停取景。点选对焦，滚轮调焦距，`H` 隐藏界面，`S` 保存无界面的 PNG。光圈、胶片与构图可以在相机里调整。
 

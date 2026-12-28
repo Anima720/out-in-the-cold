@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512">
+  <title>弃于寒冬 · 雪线上的信标</title>
+  <defs>
+    <linearGradient id="night" x2="0" y2="1">
+      <stop stop-color="#07111e"/>
+      <stop offset=".48" stop-color="#123454"/>
+      <stop offset=".77" stop-color="#4383a3"/>
+      <stop offset="1" stop-color="#122b4a"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#ffad47" stop-opacity=".58"/>
+      <stop offset=".44" stop-color="#fc5822" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#ff5418" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wave" x2="0" y2="1">
+      <stop stop-color="#ffcf66"/>
+      <stop offset=".44" stop-color="#ff9528"/>
+      <stop offset="1" stop-color="#ff5f19"/>
+    </linearGradient>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#ff9c24"/>
+      <stop offset=".55" stop-color="#ffb532"/>
+      <stop offset="1" stop-color="#ff5d16"/>
+    </linearGradient>
+    <linearGradient id="snow" x2="0" y2="1">
+      <stop stop-color="#f6ffff"/>
+      <stop offset=".52" stop-color="#b4e7ff"/>
+      <stop offset="1" stop-color="#57a7d9"/>
+    </linearGradient>
+    <linearGradient id="rock" x2="0" y2="1">
+      <stop stop-color="#3a78a4"/>
+      <stop offset=".85" stop-color="#0e2e50"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".25" y2="1">
+      <stop stop-color="#cbeaff" stop-opacity=".56"/>
+      <stop offset=".7" stop-color="#71c9fd" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#81b7d8" stop-opacity=".46"/>
+    </linearGradient>
+    <clipPath id="edge"><rect x="3" y="3" width="250" height="250" rx="49"/></clipPath>
+    <style>
+      .mini, .medium { display: none }
+      .small .fine, .tiny .fine, .small .full, .tiny .full, .tiny .regular { display: none }
+      .tiny .mini, .small .medium { display: inline }
+      .small .waves { stroke-width: 13 }
+    </style>
+  </defs>
+  <g clip-path="url(#edge)">
+    <path fill="url(#night)" d="M0 0H256V256H0Z"/>
+    <circle cx="128" cy="76" r="86" fill="url(#halo)"/>
+
+    <!-- Snow moving across the signal from upper right to lower left. -->
+    <g class="fine" fill="#c3edff">
+      <path opacity=".21" d="m-6 79 66-53-40 37ZM190 33l64-46-48 39ZM224 90l53-42-27 25ZM9 112l48-34-32 26ZM80 15l18-15-8 10Z"/>
+      <path opacity=".72" d="M17 75 47 53 29 68ZM14 94l14-11-6 7ZM37 38l10-9-2 5ZM215 53l26-20-13 13ZM222 105l12-11-4 7ZM204 84l9-8-2 4ZM198 30l13-9-6 6ZM140 19l9-7-3 4Z"/>
+      <path opacity=".55" d="m7 55 8-8-2 5Zm35 15 5-5v3Zm8 14 5-5v4Zm17-60 6-5-1 3Zm38 10 4-5v4Zm54 53 6-5-1 3Zm45-26 7-6-1 4Zm10 36 6-6-1 4Zm22-42 6-5v3Zm7 40 7-6-1 4Z"/>
+    </g>
+    <path fill="#5286a7" d="M0 160 35 136 50 141 79 127 116 161 144 158 167 130 193 148 221 122 256 148V256H0Z"/>
+    <path fill="#87c6dd" d="m57 143 22-16 16 18-16-10-7 8 1-5Zm88 22 22-35 18 16-18-7-5 13-2-6Z"/>
+
+    <!-- The dark faces leave negative space behind the orange tower. -->
+    <path fill="url(#rock)" d="M0 138 21 125 29 126 52 99 76 136 84 134 115 178 135 195 171 148 179 146 202 106 219 124 227 122 256 149V256H0Z"/>
+    <path fill="url(#snow)" d="M0 138 21 125 29 126 52 99 76 136 84 134 104 163 82 148 81 153 68 139 64 143 52 111 44 143 41 134 12 165 18 148 0 166Z"/>
+    <path fill="url(#snow)" d="M140 190 171 148 179 146 202 106 219 124 227 122 256 149V168L224 137 215 139 201 118 191 153 189 146 168 171 172 157Z"/>
+    <path fill="#143454" d="M0 191 26 168 22 181 44 156 41 168 52 136 56 148 58 145 74 175 76 173 119 199 161 184 179 163 175 180 202 136 207 155 212 150 233 179 227 164 256 192V256H0Z"/>
+    <g class="fine">
+      <path fill="#5998b9" d="m0 170 20-23-8 18 29-31-22 35 1-8L0 187Zm54-53 14 39-9-15-1 3Zm159 17 28 28-15-9 23 26-18-14 2 5Z"/>
+      <path fill="#8ed4fc" d="m0 201 52-65-13 31-2-7-16 24 1-6Zm167-3 35-62-13 36-1-10Zm56-25-10-19 22 28-12-12Z"/>
+      <path fill="#d6f6ff" d="m22 132 11-10-4 6ZM2 117l19-15-10 10ZM214 113l14-10-8 8ZM236 130l17-15-6 8Z"/>
+    </g>
+    <path fill="#061729" d="M0 211 31 198 42 187 58 188 75 176 98 177 128 164 157 177 184 175 200 184 208 184 226 196 256 183V256H0Z"/>
+
+    <!-- Two radio pulses. At 16 and 24 px, switch to one wider pulse. -->
+    <g fill="none" stroke="url(#wave)" stroke-linecap="round">
+      <path class="regular waves" stroke-width="12" d="M87 32a60 60 0 0 0 0 88M169 32a60 60 0 0 1 0 88"/>
+      <path class="regular waves" stroke-width="12" d="M103 50a36 36 0 0 0 0 52M153 50a36 36 0 0 1 0 52"/>
+      <path class="mini" stroke-width="23" d="M86 31a57 57 0 0 0 0 82M170 31a57 57 0 0 1 0 82"/>
+    </g>
+    <g class="full">
+      <path fill="#07172a" d="m82 192 32-87V86h28v19l32 87Z"/>
+      <path fill="url(#steel)" fill-rule="evenodd" d="M121 85h14v20l31 87h-15l-23-23-23 23H90l31-87Zm7 32-8 23h16Zm0 39 10-9h-20Zm-12-3-8 21 13-12Zm24 0-5 9 13 12Z"/>
+      <path fill="#ffdf83" d="m122 105-26 87h-6l31-87ZM121 86h4v19h-4Z"/>
+    </g>
+    <g class="medium">
+      <path fill="#07172a" d="m68 200 45-105h30l45 105Z"/>
+      <path fill="url(#steel)" fill-rule="evenodd" d="M117 82h22v23l35 90h-22l-8-22h-32l-8 22H82l35-90Zm11 45-10 30h20Z"/>
+    </g>
+    <g class="mini">
+      <path fill="#07172a" d="m57 200 50-106h42l50 106Z"/>
+      <path fill="url(#steel)" d="M114 88h28l40 104h-29l-25-72-25 72H74Z"/>
+    </g>
+    <circle class="regular" cx="128" cy="76" r="17" fill="#ff7a17"/>
+    <circle class="mini" cx="128" cy="72" r="22" fill="#ff941d"/>
+    <path class="regular" fill="#fffbd8" d="m128 63 12 13-12 13-12-13Z"/>
+    <path class="mini" fill="#fffbd8" d="m128 54 18 18-18 18-18-18Z"/>
+
+    <!-- The ridge under the tower recedes into the blue foreground. -->
+    <path fill="url(#snow)" d="M0 211 23 208 31 204 37 206 68 191 77 192 108 179 117 180 128 176 157 180 166 186 182 188 204 200 227 194 256 183V256H0Z"/>
+    <path fill="#28618a" d="m0 224 31-13-7 9 53-23-9 10 47-20 16-2-18 14 26-10 51 16-6 3 72-25v73H0Z"/>
+    <path fill="#0a203a" d="M0 233 48 213 35 223 92 201 81 212 113 199 88 221 167 203 148 214 202 204 230 195 256 184V256H0Z"/>
+    <g class="fine">
+      <path fill="#89d0f2" d="m2 235 45-22-12 10Zm95-35 34-15-20 2 17-7 13 4-8 1Zm94 10 19-11 43-15-26 15 5-5Z"/>
+      <path fill="#4880a1" d="m38 239 75-40-25 22 24-3-58 19 24-11Zm76-7 53-22-19 11Zm72-4 77-36-28 19 2-4Z"/>
+      <path fill="#a6e1ff" d="m42 178 32-19-20 15Zm9 51 22-8-9 6Zm122-43 18-12-8 7Zm49-34 28-20-14 13Zm-41 82 31-14-13 9Z"/>
+    </g>
+  </g>
+  <rect class="regular" x="4" y="4" width="248" height="248" rx="48" fill="none" stroke="url(#rim)" stroke-width="2"/>
+</svg>

@@ -5,6 +5,7 @@ import { THREE as T, V3, clamp, mulberry32, yawOf } from './core.js';
 import { H, TAU, sides, Panels, pivot as mount, runWheels, releaseRig, driveSeat, seated } from './motor-kit.js';
 import { roadRig } from './motor-vehicles.js';
 import { driveCab } from './driver-motion.js';
+import { prefs } from './preferences.js';
 
 const floor=3.6,gunY=floor+.968,gunZ=1.204;
 const iron=0x354343,pine=0x49573e,olive=0x697857,soot=0x20292a,steel=0x8b9595;
@@ -232,7 +233,8 @@ export function buildRoadTruck(parent){
     bend=clamp(steer,-1,1);
     group.position.set(x,0,0);
     group.rotation.set(0,-bend*.093,0);
-    const travel=Math.min(1,Math.max(0,distance*.26));
+    // Body, gun pivot and eye must share the same suspension.
+    const travel=Math.min(1,Math.max(0,distance*.26))*(prefs.steady?.15:1);
     const heave=(.011*Math.sin(distance*.467)+.006*Math.sin(distance*1.129))*travel;
     const pitch=(.0052*Math.sin(distance*.423)+.0032*Math.sin(distance*1.16))*travel;
     const roll=.021*bend+.0047*Math.sin(distance*.843)*travel;

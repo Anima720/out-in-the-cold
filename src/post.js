@@ -15,7 +15,7 @@ import { smokeShadows } from './soot-shadow.js';
 import { thermalActive, renderThermal } from './sortie-sensor.js';
 import { IN } from './indoor.js';
 import { G } from './core.js';
-import { prefs } from './preferences.js';
+import { prefs, shockScale } from './preferences.js';
 import { SunVolume } from './sun-volume.js';
 import { lightCanopy } from './trees.js';
 import { airShader, RidgeView } from './atmosphere.js';
@@ -106,13 +106,13 @@ class ScenePass extends Pass {
       this.ridges.update(camera);
     }
     u.refraction.value=0;
-    if(wave&&G.quality!=='low'&&wave.age<.26) {
+    if(wave&&G.quality!=='low'&&wave.age<.26&&prefs.shake>0) {
       const q=u.pressure.value;
       q.set(wave.p.x,wave.p.y,wave.p.z,1).applyMatrix4(camera.matrixWorldInverse);
       if(q.z<-.6&&q.z>-55) {
         const t=wave.age/.26;
         q.w=(.63+8.1*t*(1.32-.41*t))*wave.size;
-        u.refraction.value=.014*(1-t)*Math.min(1,12/-q.z);
+        u.refraction.value=.014*(1-t)*Math.min(1,12/-q.z)*shockScale();
       }
     }
     // Three clears colour and depth for a solid scene background. Only copy
@@ -337,7 +337,7 @@ export function resizePost(scale) {
 export function renderPost(dt, low, slow, glass=null) {
   const u = PP.film.uniforms;
   u.uPixel.value.set(1/PP.scene.width, 1/PP.scene.height);
-  u.uLow.value = low; u.uSlow.value = slow;
+  u.uLow.value = low; u.uSlow.value = prefs.steady ? 0 : slow;
   u.uThermal.value=thermalActive()?1:0;
   PP.output.uniforms.toneMappingExposure.value=G.renderer.toneMappingExposure;
   if(!glass){PP.composer.render(dt);return;}

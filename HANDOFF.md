@@ -4,9 +4,13 @@
 
 ## 雪线之光
 
+- R2 同步发布网页、单文件 `out-in-the-cold-winter-light-r2.html` 和 Windows x64 包。构建、存档与实机验证见 [desktop/README.md](desktop/README.md)。后续更新沿用同一桌面应用名和来源地址。
+- 镜头偏好见 `src/preferences.js`，进入游戏默认使用舒适模式。旧版震动和景深键仍归原版使用。原版保留变焦与侧倾，翻越、射击方向、连发节奏和升井按时间计震的修复作用于两档。
+- 新增 `python tools/test_comfort.py` 和 `python tools/test_trigger.py`。前者对照冲刺、横移、翻越、瞄准和持久化，后者按模拟步长比较首弹与连发。真实帧率需另跑 `tools/benchmark_play.py`。自动测试不能代替玩家对舒适度的反馈。
+
 - [画面与战地摄影](docs/WINTER_LIGHT.md)记录实际控制和画质档位。战役与演习均沿用现有存档。战地摄影只在允许暂停的实战画面开启。相机在离开后释放采样缓冲区并还原镜头、双手、界面与时间。
 - `node tools/check_all.mjs` 执行所有本地脚本检查。浏览器检查包括 `test_station_ready.py`、`test_field_camera.py`、`test_optics.py`、`test_light_volumes.py`、`test_flood_light.py`、`test_blast_light.py`、`test_sky_cover.py`、`test_battery_optics.py` 和 `test_daybreak.py`，均在 `tools` 下。先构建，再用安装了 Playwright、Pillow 的 Python 运行。光照测试应使用 WebGL 2。
-- 单文件由 `node build.mjs` 生成。资料、文档截图和测试输出不会被打包进 HTML。离线文件名为 `out-in-the-cold-winter-light-r1.html`。
+- 单文件由 `node build.mjs` 生成。资料、文档截图和测试输出不会被打包进 HTML。
 
 ## 坍塌序章
 
