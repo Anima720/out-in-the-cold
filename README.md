@@ -6,7 +6,7 @@
 
 **[Windows x64 下载](https://github.com/Anima720/out-in-the-cold/releases/download/winter-light-20261228-r2/out-in-the-cold-win-x64.zip)**　[在线游玩](https://anima720.github.io/out-in-the-cold/)　[单文件 HTML](https://github.com/Anima720/out-in-the-cold/releases/download/winter-light-20261228-r2/out-in-the-cold-winter-light-r2.html)　[所有版本与校验值](https://github.com/Anima720/out-in-the-cold/releases)　[《长夜守望》更新说明](docs/LONG_WATCH.md)
 
-<img src="desktop/icon.png" align="right" alt="雪线上的信标" width="96" height="96">
+<img src="desktop/icon.png" align="right" alt="雪中士兵侧像" width="96" height="96">
 
 **雪线之光 R2**　完整解压 ZIP，在 OutInTheCold 文件夹内双击 **弃于寒冬.exe**。游戏自带运行环境，可离线游玩。请保留同目录的运行库和资源。Windows 版未经代码签名，首次启动时系统可能提示未知发布者。打包与存档说明见[桌面版说明](desktop/README.md)。
 

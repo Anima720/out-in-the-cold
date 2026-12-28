@@ -41,4 +41,4 @@ npm run test:win
 
 Python 浏览器测试使用 Playwright 和 Chromium。Windows 测试用独立临时存档启动打包后的程序，走新战役、跳过、移动、暂停与恢复，再启动核对检查点和设置。也可将解压后的 EXE 路径作为参数传给 `npm run test:win -- "路径"`，第二次会从构建目录启动。打包保留 Electron、Chromium 和游戏所用的素材声明。
 
-应用图标来自本目录的原创 `icon.svg`。更改图案后运行 `python desktop/make_icon.py` 重建预览与七档 Windows 图标。常规打包直接使用仓库里的 ICO 和 PNG。
+应用图标为冬装士兵侧像，源图 `portrait.png` 由 OpenAI ImageGen 生成。更改源图后在 Windows PowerShell 中运行 `./desktop/make-icon.ps1`，可生成窗口图标、网页标签图标与七档 Windows 图标。常规打包直接使用仓库里的 ICO 和 PNG。

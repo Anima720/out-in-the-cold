@@ -30,7 +30,9 @@ const portraits=photos.map(({file,title,caption})=>{
 });
 const stills=Object.fromEntries(['span','desk','relay','gulf','flight','vigil','lamps','descent','extract','lanterns'].map(key=>
   [key,fs.readFileSync(`assets/art/epilogue/${key}.webp`).toString('base64')]));
-const tpl = fs.readFileSync('template.html', 'utf8').replace('/*LOBBY*/', () => lobby);
+const tpl = fs.readFileSync('template.html', 'utf8')
+  .replace('/*FAVICON*/', fs.readFileSync('assets/art/portrait-icon.png').toString('base64'))
+  .replace('/*LOBBY*/', () => lobby);
 // Keep dialogue in the offline file and reject stale or truncated takes.
 // Only an explicit opt-out makes a subtitle-only development build.
 const {vo,durations}=process.env.WITH_VO==='0'&&!process.argv.includes('--voices')?{vo:{},durations:{}}:readVoicePack();
