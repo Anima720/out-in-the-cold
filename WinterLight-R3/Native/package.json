@@ -1,0 +1,7 @@
+{
+  "name": "winter-light-runtime",
+  "private": true,
+  "version": "3.0.0",
+  "main": "host.cjs",
+  "description": "Out in the Cold - campaign logic and interface"
+}

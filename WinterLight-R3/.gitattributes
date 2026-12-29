@@ -1,0 +1,7 @@
+# Preserve the tested byte sequences of generated shader sources and launcher files.
+* -text
+*.png binary
+*.ico binary
+*.webp binary
+*.dll binary
+*.res binary

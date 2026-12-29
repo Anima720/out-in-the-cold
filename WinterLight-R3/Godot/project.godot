@@ -1,0 +1,79 @@
+; Godot Engine 4.5.1
+config_version=5
+[application]
+config/name="弃于寒冬 · 雪线之光"
+config/version="3.0.0"
+run/main_scene="res://winter.tscn"
+config/features=PackedStringArray("4.5", "Forward Plus")
+boot_splash/image="res://icon.png"
+boot_splash/fullsize=false
+boot_splash/bg_color=Color(0.017,0.037,0.061,1)
+config/icon="res://icon.png"
+config/windows_native_icon="res://icon.ico"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="OutInTheCold-GodotR3"
+[display]
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/stretch/mode="disabled"
+window/vsync/vsync_mode=1
+window/dpi/allow_hidpi=true
+[rendering]
+renderer/rendering_method="forward_plus"
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality=1
+anti_aliasing/quality/screen_space_aa=1
+textures/default_filters/anisotropic_filtering_level=3
+environment/ssao/quality=1
+environment/volumetric_fog/volume_size=64
+environment/volumetric_fog/volume_depth=64
+environment/defaults/default_clear_color=Color(0.012,0.02,0.03,1)
+[shader_globals]
+wl_field={
+"type": "vec4",
+"value": Vector4(0,0,0,0)
+}
+wl_crust={
+"type": "sampler2D",
+"value": ""
+}
+wl_grain={
+"type": "sampler2D",
+"value": ""
+}
+wl_bed={
+"type": "sampler2D",
+"value": ""
+}
+wl_shift={
+"type": "sampler2D",
+"value": ""
+}
+snow_irradiance={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+sky_filter={
+"type": "sampler2D",
+"value": ""
+}
+sky_axis_u={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+sky_axis_v={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+sky_light={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+sky_eye={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+[debug]
+file_logging/enable_file_logging=true
+

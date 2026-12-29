@@ -1,0 +1,33 @@
+/* Keep the final words of the two longer chapter summaries together. */
+.title .chap span { text-wrap:balance }
+/* Align each key to its complete label even with Windows font fallback.
+   At 1080p the original full-width separator could strand 援 on a new row. */
+.watch-status .watch-wallet { container-type:inline-size }
+.watch-status .watch-wallet .watch-command {
+  display:flex; align-items:center; justify-content:space-between;
+  white-space:nowrap; font-size:clamp(10px,min(10.35cqw,.91em),15px);
+}
+.watch-status .watch-wallet .watch-command kbd {
+  padding-inline:.25em; margin-right:0;
+}
+/* Resolve narrow corners without changing hotkeys or hiding any stock. */
+.watch-status .watch-wave { width:max(var(--watch-width),15.25em) }
+@media (max-height:480px) {
+ .watch-status:not(.front-compact) .watch-quick div {
+  padding-block:.18em;line-height:1.14;
+ }
+ .watch-status:not(.front-compact) .watch-quick span { margin-top:.02em }
+}
+@media (max-height:425px) {
+ #ui:has(.watch-status) .compass { width:min(560px,calc(100vw - 342px)) }
+}
+/* Preserve all R2 labels when the user drags the game window down to 640x360.
+   Allow the complete compass strip and the manual upload line a separate row. */
+@media (max-width: 1050px), (max-height: 480px) {
+ #ui .upl {top:calc(var(--edge) + 31px)}
+ #ui:not(.letterbox):not(.airborne):not(.on-ice) .loc {top:calc(var(--edge) + 32px)}
+ #ui:not(.letterbox):not(.airborne):has(.upl.on) .loc {top:calc(var(--edge) + 63px)}
+}
+@media (max-width: 720px) {
+ #ui:not(.letterbox):has(.upl.on) .loc {max-width:41vw;padding:5px 7px 5px 15px}
+}
